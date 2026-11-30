@@ -23,6 +23,9 @@ export default function ReviewManagement({ destinations }: ReviewManagementProps
       fetched.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
       setReviews(fetched);
       setLoading(false);
+    }, (error) => {
+      console.warn("Could not load reviews from Firestore:", error);
+      setLoading(false);
     });
     return () => unsubscribe();
   }, []);

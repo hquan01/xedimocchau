@@ -1,0 +1,42 @@
+name: Daily Automated Backup (QT Limousine)
+
+on:
+  schedule:
+    # Runs daily at 20:00 UTC = 03:00 AM Vietnam time (UTC+7)
+    - cron: '0 20 * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger-daily-backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check backup cron secrets configuration
+        id: check
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::APP_URL hoặc CRON_SECRET chưa được cấu hình trong GitHub Actions Secrets. Bỏ qua bước gọi API từ xa."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Trigger POST /api/cron/daily-backup
+        if: steps.check.outputs.configured == 'true'
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          BASE_URL="${APP_URL%/}"
+          HTTP_STATUS=$(curl -sS -o /tmp/backup-resp.json -w "%{http_code}" \
+            -X POST "${BASE_URL}/api/cron/daily-backup" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json")
+          cat /tmp/backup-resp.json
+          echo ""
+          if [ "$HTTP_STATUS" -lt 200 ] || [ "$HTTP_STATUS" -ge 300 ]; then
+            echo "::error::Daily backup endpoint returned HTTP ${HTTP_STATUS}"
+            exit 1
+          fi

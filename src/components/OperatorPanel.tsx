@@ -1,10 +1,15 @@
-import React, { useState, useEffect } from "react";
-import { BlockedSeat, Booking, Seat, LimousineTrip, TourCombo, LimousineConfig, SharedCarConfig, Coupon, LocationPoint, Accommodation, Destination, GuideArticle, User as UserType, AppNotification, Driver, ZaloGroup } from "../types";
-import { Check, X, Shield, Calendar, Clock, ArrowRight, User, Phone, Tag, Trash2, ListFilter, Search, Award, Lock, Unlock, Compass, ShieldCheck, Newspaper, MapPin, Star, Edit3, DollarSign, FileText, Banknote, Calculator, CalendarDays, ArrowUpDown, Layers, Bus, TrendingUp, Car, PhoneCall, UserCheck, MessageSquare } from "lucide-react";
+import React, { useState, useEffect, useMemo } from "react";
+import { BlockedSeat, Booking, Seat, LimousineTrip, TourCombo, LimousineConfig, SharedCarConfig, Coupon, LocationPoint, Accommodation, Destination, GuideArticle, User as UserType, AppNotification, Driver, ZaloGroup, VehicleItem, TripOperationConfig } from "../types";
+import { Check, X, Shield, Calendar, Clock, ArrowRight, User, Phone, Tag, Trash2, ListFilter, Search, Award, Lock, Unlock, Compass, ShieldCheck, Newspaper, MapPin, Star, Edit3, DollarSign, FileText, Banknote, Calculator, CalendarDays, ArrowUpDown, Layers, Bus, TrendingUp, Car, PhoneCall, UserCheck, MessageSquare, AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
 import { motion } from "motion/react";
 import { getOfficialSchedulesForRoute } from "./LimousineBooking";
 import { getSharedCarSchedules } from "./SharedCarBooking";
 import { INITIAL_DRIVERS } from "../data/drivers";
+import { INITIAL_VEHICLES } from "../data/config";
+import { CustomerProfileNoteRecord, buildCustomerDossiers } from "../lib/customerProfiles";
+import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMeta, isConfirmedOrCompleted, isHoldingSeats, normalizeBookingStatus } from "../lib/bookingStatus";
+import { adminSaveCustomerNoteApi, adminSetBookingStatusApi } from "../lib/bookingApi";
+import TripOperationsPanel from "./operator/TripOperationsPanel";
 import ComboManagement from "./operator/ComboManagement";
 import PricingManagement from "./operator/PricingManagement";
 import CouponManagement from "./operator/CouponManagement";
@@ -32,6 +37,8 @@ import MotorbikeManagement from "./operator/MotorbikeManagement";
 import ServiceInquiryManagement from "./operator/ServiceInquiryManagement";
 import { ServiceInquiry, subscribeServiceInquiries } from "../lib/serviceRequests";
 import SiteContentStudio from "./operator/SiteContentStudio";
+import FinanceReconciliationManagement from "./operator/FinanceReconciliationManagement";
+import type { AdminAuditLogEntry, DebtRecord } from "../types";
 
 // Preset driver fleet for fast selection and autocomplete
 export const DEFAULT_DRIVERS = INITIAL_DRIVERS;
@@ -138,6 +145,14 @@ interface OperatorPanelProps {
   onUpdateDrivers?: (updated: Driver[]) => void;
   zaloGroups?: ZaloGroup[];
   onUpdateZaloGroups?: (updated: ZaloGroup[]) => void;
+  vehicles?: VehicleItem[];
+  tripOps?: Record<string, TripOperationConfig>;
+  customerNotes?: Record<string, CustomerProfileNoteRecord>;
+  debts?: DebtRecord[];
+  auditLogs?: AdminAuditLogEntry[];
+  requestedModuleId?: string | null;
+  onAdminSignOut?: () => Promise<void> | void;
+  onRefreshServerState?: () => Promise<void> | void;
 }
 
 const INITIAL_SEATS_TEMPLATE: Seat[] = [
@@ -189,10 +204,30 @@ export default function OperatorPanel({
   drivers = INITIAL_DRIVERS,
   onUpdateDrivers = () => {},
   zaloGroups = [],
-  onUpdateZaloGroups = () => {}
+  onUpdateZaloGroups = () => {},
+  vehicles = INITIAL_VEHICLES,
+  tripOps = {},
+  customerNotes = {},
+  debts = [],
+  auditLogs = [],
+  requestedModuleId = null,
+  onAdminSignOut,
+  onRefreshServerState = () => {}
 }: OperatorPanelProps) {
-  // Navigation tabs & 16 Modules inside Operator 2.0
+  // Navigation tabs & 17 Modules inside Operator 2.0
   const [activeModuleId, setActiveModuleId] = useState<string>("overview");
+  useEffect(() => {
+    if (requestedModuleId) {
+      setActiveModuleId(requestedModuleId);
+    }
+  }, [requestedModuleId]);
+  const [bookingsSubView, setBookingsSubView] = useState<"operations" | "legacy_list">("operations");
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [showConflictsOnly, setShowConflictsOnly] = useState(false);
+  const [expandedCustomerPhone, setExpandedCustomerPhone] = useState<string | null>(null);
+  const [customerNoteDrafts, setCustomerNoteDrafts] = useState<Record<string, string>>({});
+  const [savingCustomerNotePhone, setSavingCustomerNotePhone] = useState<string | null>(null);
+  const [customerDossierNotice, setCustomerDossierNotice] = useState("");
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const workspaceRef = React.useRef<HTMLDivElement>(null);
   const [serviceInquiries, setServiceInquiries] = useState<ServiceInquiry[]>([]);
@@ -270,7 +305,7 @@ export default function OperatorPanel({
 
   // Booking filtering states
   const [searchTerm, setSearchTerm] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "success" | "completed" | "cancelled">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "awaiting_payment" | "pending_admin_confirmation" | "payment_invalid" | "confirmed" | "completed" | "no_show" | "cancelled">("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "limousine" | "shared_car" | "private_charter" | "combo">("all");
   const [dateFilter, setDateFilter] = useState("");
   const [viewMode, setViewMode] = useState<"grouped" | "table">("grouped");
@@ -455,18 +490,37 @@ export default function OperatorPanel({
   });
 
   const totalRevenue = bookings
-    .filter((b) => b.status === "success" || b.status === "completed")
+    .filter((b) => countsTowardRealizedRevenue(b.status))
     .reduce((val, b) => val + b.totalPrice, 0);
 
-  const pendingBookingsCount = bookings.filter((b) => b.status === "pending").length;
+  const pendingBookingsCount = bookings.filter((b) => {
+    const c = normalizeBookingStatus(b.status, b.paymentReported);
+    return c === "awaiting_payment" || c === "pending_admin_confirmation" || c === "payment_invalid";
+  }).length;
   const activeBookedSeatsCount = bookings
-    .filter((b) => (b.status === "success" || b.status === "completed") && b.seatNumbers)
-    .reduce((sum, b) => sum + (b.seatNumbers?.length || 0), 0);
+    .filter((b) => isConfirmedOrCompleted(b.status))
+    .reduce((sum, b) => sum + (b.seatCount || b.seatNumbers?.length || 1), 0);
 
   // Directional Booking count metrics (Professional Bento statistics)
-  const hnMcCount = bookings.filter(b => b.type === "limousine" && (b.routeSelection || "").includes("Hà Nội") && (b.status === "success" || b.status === "completed")).length;
-  const mcHnCount = bookings.filter(b => b.type === "limousine" && (b.routeSelection || "").includes("Mộc Châu") && (b.status === "success" || b.status === "completed")).length;
-  const comboCount = bookings.filter(b => b.type === "combo" && (b.status === "success" || b.status === "completed")).length;
+  const hnMcCount = bookings.filter(b => b.type === "limousine" && (b.routeSelection || "").includes("Hà Nội") && isConfirmedOrCompleted(b.status)).length;
+  const mcHnCount = bookings.filter(b => b.type === "limousine" && (b.routeSelection || "").includes("Mộc Châu") && isConfirmedOrCompleted(b.status)).length;
+  const comboCount = bookings.filter(b => b.type === "combo" && isConfirmedOrCompleted(b.status)).length;
+
+  const resolveDynamicTripCapacity = (date: string, route: string, time: string): number => {
+    const canonRoute = route.replace(" - ", " ➔ ");
+    const op = tripOps[`${date}__${canonRoute}__${time}`] || tripOps[`${date}__${route}__${time}`];
+    if (op?.capacity && op.capacity > 0) return op.capacity;
+    if (op?.vehicleId) {
+      const v = vehicles.find((item) => item.id === op.vehicleId);
+      if (v?.capacity) return v.capacity;
+    }
+    return 11;
+  };
+
+  const customerDossiers = useMemo(
+    () => buildCustomerDossiers({ bookings, users, profileNotes: customerNotes }),
+    [bookings, users, customerNotes]
+  );
 
   // Filtered booking lists
   const filteredBookings = bookings.filter((bk) => {
@@ -475,13 +529,15 @@ export default function OperatorPanel({
       (bk.passengerName || "").toLowerCase().includes(sTerm) ||
       (bk.passengerPhone || "").includes(sTerm) ||
       (bk.seatNumbers && bk.seatNumbers.join(", ").toLowerCase().includes(sTerm)) ||
+      ((bk.ticketCode || "").toLowerCase().includes(sTerm)) ||
       ((bk.id || "").toLowerCase().includes(sTerm)) ||
       ((bk.driverName || "").toLowerCase().includes(sTerm)) ||
       ((bk.driverPhone || "").includes(sTerm)) ||
       ((bk.vehiclePlate || "").toLowerCase().includes(sTerm)) ||
       ((bk.operatorNotes || "").toLowerCase().includes(sTerm));
 
-    const matchesStatus = statusFilter === "all" || bk.status === statusFilter;
+    const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+    const matchesStatus = statusFilter === "all" || canonical === statusFilter;
     const matchesType = typeFilter === "all" || bk.type === typeFilter;
     const matchesDate = !dateFilter || normalizeToISODate(bk.travelDate) === dateFilter;
 
@@ -591,7 +647,10 @@ export default function OperatorPanel({
 
   // Handle professional dispatch sheet export (UTF-8 Excel CSV Compatible)
   const handleExportCSV = () => {
-    const activeBookings = sortedBookings.filter(b => b.status === "success" || b.status === "completed" || b.status === "pending");
+    const activeBookings = sortedBookings.filter((b) => {
+      const c = normalizeBookingStatus(b.status, b.paymentReported);
+      return c !== "cancelled" && c !== "no_show" && c !== "payment_invalid";
+    });
     if (activeBookings.length === 0) {
       alert("Không có dữ liệu hành khách hoạt động trong bộ lọc hiện tại để xuất danh sách!");
       return;
@@ -616,8 +675,10 @@ export default function OperatorPanel({
       const drName = (b.driverName || "").replace(/"/g, '""');
       const drPhone = (b.driverPhone || "").replace(/"/g, '""');
       const drPlate = (b.vehiclePlate || "").replace(/"/g, '""');
+      const statusLabel = getBookingStatusMeta(b.status, b.paymentReported).shortLabel;
+      const code = (b.ticketCode || b.id || "").toUpperCase();
 
-      csvContent += `"${(b.id || "").toUpperCase()}","${b.passengerName}","${b.passengerPhone}","${serviceType}","${route}","${seatOrRooms}","${formatDisplayDate(b.travelDate)}","${b.departureTime || '-'}","${drName}","${drPhone}","${drPlate}","${b.pickupPoint}","${b.dropoffPoint}","${b.totalPrice}","${deposit}","${remaining}","${opNotes}","${custNotes}","${b.status === 'success' ? 'Đã duyệt (OK)' : b.status === 'completed' ? 'Đã hoàn thành' : 'Chờ xử lý'}"\n`;
+      csvContent += `"${code}","${b.passengerName}","${b.passengerPhone}","${serviceType}","${route}","${seatOrRooms}","${formatDisplayDate(b.travelDate)}","${b.departureTime || '-'}","${drName}","${drPhone}","${drPlate}","${b.pickupPoint}","${b.dropoffPoint}","${b.totalPrice}","${deposit}","${remaining}","${opNotes}","${custNotes}","${statusLabel}"\n`;
     });
     
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -630,9 +691,18 @@ export default function OperatorPanel({
     document.body.removeChild(link);
   };
 
-  // Handle single status updates (Accept Payment / Cancel bookings)
-  const handleUpdateStatus = (bookingId: string, nextStatus: 'pending' | 'success' | 'completed' | 'cancelled') => {
-    onUpdateBookingStatus(bookingId, nextStatus);
+  // Handle single status updates (Accept Payment / Cancel / Complete / No-Show)
+  const handleUpdateStatus = async (bookingId: string, nextStatus: Booking["status"]) => {
+    if (nextStatus === "no_show" || nextStatus === "confirmed") {
+      try {
+        await adminSetBookingStatusApi({ bookingId, status: nextStatus });
+        await onRefreshServerState();
+      } catch (err) {
+        alert((err as Error)?.message || "Không cập nhật được trạng thái vé.");
+      }
+      return;
+    }
+    onUpdateBookingStatus(bookingId, nextStatus as "pending" | "success" | "completed" | "cancelled");
   };
 
   // Handle booking deletion to free up storage
@@ -942,8 +1012,9 @@ export default function OperatorPanel({
           onOpenMobileDrawer={() => setIsMobileDrawerOpen(true)}
           pendingBookingsCount={pendingBookingsCount}
           pendingServiceOrdersCount={pendingServiceInquiriesCount}
-          onRefresh={() => window.location.reload()}
+          onRefresh={() => { void onRefreshServerState(); }}
           onSelectModule={handleSelectModule}
+          onSignOut={onAdminSignOut}
         />
 
         <main className="p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
@@ -1167,10 +1238,12 @@ export default function OperatorPanel({
                   <div key={`dir-row-${direction.route || idx}-${idx}`} className="mb-6">
                     <h4 className="text-xs font-black text-stone-700 uppercase tracking-wider mb-3 border-b border-stone-100 pb-2">{direction.label}</h4>
                     <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-                      {getOfficialSchedulesForRoute(direction.route.split(' - ')[0], direction.route.split(' - ')[1]).map((time, tIdx) => {
-                        const bookedCount = bookings.filter(b => b.type === "limousine" && (b.status === "success" || b.status === "completed") && b.departureTime === time && b.travelDate === lockDate && (b.routeSelection === direction.route || b.routeSelection?.replace(' ➔ ', ' - ') === direction.route)).reduce((sum, b) => sum + (b.seatNumbers?.length || 0), 0);
+                      {getOfficialSchedulesForRoute(direction.route.split(' - ')[0], direction.route.split(' - ')[1], lockDate, limousineConfig).map((time, tIdx) => {
+                        const bookedCount = bookings
+                          .filter(b => b.type === "limousine" && isHoldingSeats(b) && b.departureTime === time && b.travelDate === lockDate && (b.routeSelection === direction.route || b.routeSelection?.replace(' ➔ ', ' - ') === direction.route))
+                          .reduce((sum, b) => sum + (b.seatCount || b.seatNumbers?.length || 1), 0);
                         const blockedCount = blockedSeats.filter(b => b.tripId === `trip_custom_${time.replace(':', '_')}` && b.travelDate === lockDate).length;
-                        const total = 9;
+                        const total = resolveDynamicTripCapacity(lockDate, direction.route, time);
                         const isFull = bookedCount + blockedCount >= total;
                         return (
                           <div key={`limo-grid-${direction.route}-${time}-${tIdx}`} className={`p-3 rounded-xl border text-center transition-all ${isFull ? 'bg-red-50 border-red-200 text-red-900' : 'bg-stone-50 border-stone-200 text-stone-800'}`}>
@@ -1291,7 +1364,49 @@ export default function OperatorPanel({
           </div>
         </div>
 
-      {panelTab === "bookings" && (
+          {/* View Switcher inside Vé & Lịch đặt */}
+          <div className="bg-white rounded-2xl border border-stone-200 p-2 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setBookingsSubView("operations")}
+                className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                  bookingsSubView === "operations"
+                    ? "bg-[#1b4332] text-white shadow-xs"
+                    : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+                }`}
+              >
+                Điều phối chuyến & Đối chiếu cọc
+              </button>
+              <button
+                type="button"
+                onClick={() => setBookingsSubView("legacy_list")}
+                className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                  bookingsSubView === "legacy_list"
+                    ? "bg-[#1b4332] text-white shadow-xs"
+                    : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+                }`}
+              >
+                Bảng lọc tổng hợp & Xuất Excel ({bookings.length})
+              </button>
+            </div>
+            <span className="text-[11px] text-stone-500 font-semibold px-2">
+              Chờ đối chiếu cọc: <strong className="text-amber-700">{bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "pending_admin_confirmation").length}</strong> · Cần xử lý TT:{" "}
+              <strong className="text-rose-700">{bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "payment_invalid").length}</strong>
+            </span>
+          </div>
+
+          {bookingsSubView === "operations" ? (
+            <TripOperationsPanel
+              bookings={bookings}
+              vehicles={vehicles}
+              drivers={drivers}
+              tripOps={tripOps}
+              limousineConfig={limousineConfig}
+              onRefreshServerState={onRefreshServerState}
+              defaultDate={lockDate}
+            />
+          ) : (
         /* TAB 1: BOOKING & TICKETS LIST MANAGER */
         <div className="bg-white rounded-2xl shadow-sm border border-stone-200 overflow-hidden" id="bookings_manager_section">
           {/* Controls Bar */}
@@ -1317,10 +1432,13 @@ export default function OperatorPanel({
                   className="text-xs font-bold text-stone-700 bg-transparent focus:outline-none cursor-pointer"
                 >
                   <option value="all">Tất cả ({bookings.length})</option>
-                  <option value="pending">Đang chờ ({bookings.filter((b) => b.status === "pending").length})</option>
-                  <option value="success">Đã xác nhận ({bookings.filter((b) => b.status === "success").length})</option>
-                  <option value="completed">Đã hoàn thành ({bookings.filter((b) => b.status === "completed").length})</option>
-                  <option value="cancelled">Đã hủy ({bookings.filter((b) => b.status === "cancelled").length})</option>
+                  <option value="awaiting_payment">Chờ thanh toán ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "awaiting_payment").length})</option>
+                  <option value="pending_admin_confirmation">Chờ Admin duyệt ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "pending_admin_confirmation").length})</option>
+                  <option value="payment_invalid">TT không hợp lệ ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "payment_invalid").length})</option>
+                  <option value="confirmed">Đã xác nhận ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "confirmed").length})</option>
+                  <option value="completed">Đã hoàn thành ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "completed").length})</option>
+                  <option value="no_show">Không đến ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "no_show").length})</option>
+                  <option value="cancelled">Đã hủy ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "cancelled").length})</option>
                 </select>
               </div>
 
@@ -1496,10 +1614,10 @@ export default function OperatorPanel({
                 {sortedBookings.map((bk, idx) => {
                   const deposit = bk.depositAmount || 0;
                   const remaining = Math.max(0, bk.totalPrice - deposit);
-                  const isSuccess = bk.status === "success";
-                  const isCompleted = bk.status === "completed";
-                  const isCancelled = bk.status === "cancelled";
-                  const isPending = bk.status === "pending";
+                  const meta = getBookingStatusMeta(bk.status, bk.paymentReported);
+                  const isPendingStage = meta.canonical === "awaiting_payment" || meta.canonical === "pending_admin_confirmation" || meta.canonical === "payment_invalid";
+                  const isConfirmedStage = meta.canonical === "confirmed";
+                  const displayCode = (bk.ticketCode || bk.id || "").toUpperCase();
 
                   return (
                     <div 
@@ -1509,23 +1627,13 @@ export default function OperatorPanel({
                       {/* Top Bar: Code, Date & Status */}
                       <div className="flex items-center justify-between text-xs pb-2 border-b border-stone-100">
                         <div className="flex items-center space-x-1.5 font-mono">
-                          <span className="font-black text-[#1b4332]">#{(bk.id || "").toUpperCase().slice(-6)}</span>
+                          <span className="font-black text-[#1b4332]">{displayCode}</span>
                           <span className="text-stone-300">·</span>
                           <span className="text-stone-500 text-[11px] font-sans font-medium">{formatDisplayDate(bk.travelDate)} {bk.departureTime}</span>
                         </div>
                         <div className="flex items-center gap-1.5">
-                          {bk.paymentReported && isPending && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white font-black text-[9px] uppercase tracking-wider animate-pulse">
-                              ⚡ Đã báo cọc 50%
-                            </span>
-                          )}
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
-                            isSuccess ? "bg-emerald-100 text-emerald-800" :
-                            isCompleted ? "bg-blue-100 text-blue-800" :
-                            isCancelled ? "bg-stone-100 text-stone-600 line-through" :
-                            "bg-amber-100 text-amber-800"
-                          }`}>
-                            {isSuccess ? "Đã duyệt" : isCompleted ? "Hoàn thành" : isCancelled ? "Đã hủy" : "Chờ xử lý"}
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${meta.badgeClass}`}>
+                            {meta.shortLabel}
                           </span>
                         </div>
                       </div>
@@ -1592,22 +1700,30 @@ export default function OperatorPanel({
 
                       {/* Quick Mobile Action Buttons */}
                       <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-100">
-                        {isPending && (
+                        {isPendingStage && (
                           <button
-                            onClick={() => handleUpdateStatus(bk.id, "success")}
+                            onClick={() => setBookingsSubView("operations")}
                             className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center justify-center space-x-1 cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" />
-                            <span>Duyệt vé</span>
+                            <span>Đối chiếu & Xác nhận cọc</span>
                           </button>
                         )}
-                        {isSuccess && (
-                          <button
-                            onClick={() => handleUpdateStatus(bk.id, "completed")}
-                            className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center justify-center space-x-1 cursor-pointer"
-                          >
-                            <span>Hoàn thành</span>
-                          </button>
+                        {isConfirmedStage && (
+                          <>
+                            <button
+                              onClick={() => handleUpdateStatus(bk.id, "completed")}
+                              className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center justify-center space-x-1 cursor-pointer"
+                            >
+                              <span>Hoàn thành</span>
+                            </button>
+                            <button
+                              onClick={() => handleUpdateStatus(bk.id, "no_show")}
+                              className="py-2 px-2.5 bg-stone-200 hover:bg-stone-300 text-stone-800 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                            >
+                              Không đến
+                            </button>
+                          </>
                         )}
                         <button
                           onClick={() => handleOpenDepositModal(bk)}
@@ -1771,7 +1887,7 @@ export default function OperatorPanel({
                                     />
                                   </td>
                                   <td className="py-3.5 px-4 font-mono">
-                                    <span className="font-extrabold text-[#1b4332] block">#{(bk.id || "").replace("bk_", "").toUpperCase()}</span>
+                                    <span className="font-extrabold text-[#1b4332] block">{(bk.ticketCode || bk.id || "").toUpperCase()}</span>
                                     <span className="text-[10px] text-stone-500 mt-0.5 block">Đơn ngày: {formatDisplayDate(bk.bookingDate)}</span>
                                   </td>
                                   <td className="py-3.5 px-6">
@@ -1969,91 +2085,81 @@ export default function OperatorPanel({
                                     </div>
                                   </td>
                                   <td className="py-3.5 px-6">
-                                    {bk.status === "pending" && (
-                                      <div className="space-y-1">
-                                        <span className="px-2 py-0.5 bg-yellow-50 text-yellow-700 border border-yellow-200 rounded-full font-bold text-[10px] block text-center">
-                                          Đang Chờ
+                                    {(() => {
+                                      const meta = getBookingStatusMeta(bk.status, bk.paymentReported);
+                                      return (
+                                        <span className={`px-2 py-1 rounded-full font-bold text-[10px] inline-block text-center ${meta.badgeClass}`}>
+                                          {meta.shortLabel}
                                         </span>
-                                        {bk.paymentReported && (
-                                          <span className="px-1.5 py-0.5 bg-amber-500 text-white rounded font-black text-[9px] block text-center shadow-xs animate-pulse">
-                                            ⚡ Khách báo cọc 50%
-                                          </span>
-                                        )}
-                                      </div>
-                                    )}
-                                    {bk.status === "success" && (
-                                      <span className="px-2 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-bold text-[10px]">
-                                        Đã Đi / OK
-                                      </span>
-                                    )}
-                                    {bk.status === "completed" && (
-                                      <span className="px-2 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full font-bold text-[10px]">
-                                        Đã Đi / Xong
-                                      </span>
-                                    )}
-                                    {bk.status === "cancelled" && (
-                                      <span className="px-2 py-1 bg-stone-100 text-stone-500 border border-stone-200 rounded-full font-bold text-[10px]">
-                                        Đã Hủy
-                                      </span>
-                                    )}
+                                      );
+                                    })()}
                                   </td>
                                   <td className="py-3.5 px-6">
-                                    <div className="flex items-center justify-center gap-1.5">
-                                      {bk.status === "pending" && (
-                                        <>
-                                          <button
-                                            onClick={() => handleUpdateStatus(bk.id, "success")}
-                                            className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] uppercase transition-all flex items-center gap-1 cursor-pointer"
-                                            title="Xác nhận thanh toán thành công & tích điểm cho khách"
-                                          >
-                                            <Check className="w-3.5 h-3.5" />
-                                            Duyệt Đơn
-                                          </button>
-                                          <button
-                                            onClick={() => handleUpdateStatus(bk.id, "cancelled")}
-                                            className="px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-lg font-bold text-[10px] uppercase transition-all flex items-center gap-1 cursor-pointer"
-                                            title="Hủy chuyến giữ chỗ này"
-                                          >
-                                            <X className="w-3.5 h-3.5" />
-                                            Hủy Đơn
-                                          </button>
-                                        </>
-                                      )}
-                                      {bk.status === "success" && (
-                                        <>
-                                          <button
-                                            onClick={() => handleUpdateStatus(bk.id, "completed")}
-                                            className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-[10px] font-bold cursor-pointer transition-colors"
-                                            title="Đánh dấu chuyến đi đã hoàn thành"
-                                          >
-                                            Hoàn thành
-                                          </button>
-                                          <button
-                                            onClick={() => handleUpdateStatus(bk.id, "cancelled")}
-                                            className="px-2 py-1 border border-stone-200 text-stone-400 rounded-md hover:text-red-500 hover:border-red-200 text-[10px] cursor-pointer"
-                                            title="Hủy chuyến"
-                                          >
-                                            Hủy đơn
-                                          </button>
-                                        </>
-                                      )}
-                                      {bk.status === "completed" && (
-                                        <button
-                                          onClick={() => handleUpdateStatus(bk.id, "success")}
-                                          className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-[#1b4332] hover:bg-emerald-50 text-[10px] cursor-pointer"
-                                          title="Khôi phục trạng thái Đã Duyệt"
-                                        >
-                                          Khôi phục 'Duyệt'
-                                        </button>
-                                      )}
-                                      {bk.status === "cancelled" && (
-                                        <button
-                                          onClick={() => handleUpdateStatus(bk.id, "pending")}
-                                          className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-[#1b4332] hover:bg-emerald-50 text-[10px] cursor-pointer"
-                                        >
-                                          Khôi phục 'Chờ'
-                                        </button>
-                                      )}
+                                    <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                                      {(() => {
+                                        const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+                                        if (canonical === "awaiting_payment" || canonical === "pending_admin_confirmation" || canonical === "payment_invalid") {
+                                          return (
+                                            <>
+                                              <button
+                                                onClick={() => setBookingsSubView("operations")}
+                                                className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] uppercase transition-all flex items-center gap-1 cursor-pointer"
+                                                title="Mở bảng đối chiếu ngân hàng & xác nhận cọc"
+                                              >
+                                                <Check className="w-3.5 h-3.5" />
+                                                Đối chiếu cọc
+                                              </button>
+                                              <button
+                                                onClick={() => handleUpdateStatus(bk.id, "cancelled")}
+                                                className="px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-lg font-bold text-[10px] uppercase transition-all flex items-center gap-1 cursor-pointer"
+                                                title="Hủy chuyến giữ chỗ này"
+                                              >
+                                                <X className="w-3.5 h-3.5" />
+                                                Hủy Đơn
+                                              </button>
+                                            </>
+                                          );
+                                        }
+                                        if (canonical === "confirmed") {
+                                          return (
+                                            <>
+                                              <button
+                                                onClick={() => handleUpdateStatus(bk.id, "completed")}
+                                                className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-[10px] font-bold cursor-pointer transition-colors"
+                                                title="Đánh dấu chuyến đi đã hoàn thành"
+                                              >
+                                                Hoàn thành
+                                              </button>
+                                              <button
+                                                onClick={() => handleUpdateStatus(bk.id, "no_show")}
+                                                className="px-2 py-1 bg-stone-200 hover:bg-stone-300 text-stone-800 rounded-md text-[10px] font-bold cursor-pointer"
+                                                title="Khách không đến đi xe (không tính doanh thu hoàn thành)"
+                                              >
+                                                Không đến
+                                              </button>
+                                              <button
+                                                onClick={() => setBookingsSubView("operations")}
+                                                className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-red-600 hover:border-red-200 text-[10px] cursor-pointer"
+                                                title="Xử lý hủy/bảo lưu theo chính sách"
+                                              >
+                                                Hủy / Bảo lưu
+                                              </button>
+                                            </>
+                                          );
+                                        }
+                                        if (canonical === "completed") {
+                                          return (
+                                            <button
+                                              onClick={() => handleUpdateStatus(bk.id, "confirmed")}
+                                              className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-[#1b4332] hover:bg-emerald-50 text-[10px] cursor-pointer"
+                                              title="Khôi phục trạng thái Đã xác nhận"
+                                            >
+                                              Khôi phục 'Xác nhận'
+                                            </button>
+                                          );
+                                        }
+                                        return null;
+                                      })()}
                                       
                                       {/* Permanent Storage Deletion Button */}
                                       {deleteConfirmId === bk.id ? (
@@ -2120,7 +2226,7 @@ export default function OperatorPanel({
                             />
                           </td>
                           <td className="py-3.5 px-4 font-mono">
-                            <span className="font-extrabold text-[#1b4332] block">#{(bk.id || "").replace("bk_", "").toUpperCase()}</span>
+                            <span className="font-extrabold text-[#1b4332] block">{(bk.ticketCode || bk.id || "").toUpperCase()}</span>
                             <span className="text-[10px] text-stone-500 mt-0.5 block">Đơn ngày: {formatDisplayDate(bk.bookingDate)}</span>
                           </td>
                           <td className="py-3.5 px-6">
@@ -2318,91 +2424,81 @@ export default function OperatorPanel({
                             </div>
                           </td>
                           <td className="py-3.5 px-6">
-                            {bk.status === "pending" && (
-                              <div className="space-y-1">
-                                <span className="px-2 py-0.5 bg-yellow-50 text-yellow-700 border border-yellow-200 rounded-full font-bold text-[10px] block text-center">
-                                  Đang Chờ
+                            {(() => {
+                              const meta = getBookingStatusMeta(bk.status, bk.paymentReported);
+                              return (
+                                <span className={`px-2 py-1 rounded-full font-bold text-[10px] inline-block text-center ${meta.badgeClass}`}>
+                                  {meta.shortLabel}
                                 </span>
-                                {bk.paymentReported && (
-                                  <span className="px-1.5 py-0.5 bg-amber-500 text-white rounded font-black text-[9px] block text-center shadow-xs animate-pulse">
-                                    ⚡ Khách báo cọc 50%
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                            {bk.status === "success" && (
-                              <span className="px-2 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full font-bold text-[10px]">
-                                Đã Đi / OK
-                              </span>
-                            )}
-                            {bk.status === "completed" && (
-                              <span className="px-2 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-full font-bold text-[10px]">
-                                Đã Đi / Xong
-                              </span>
-                            )}
-                            {bk.status === "cancelled" && (
-                              <span className="px-2 py-1 bg-stone-100 text-stone-500 border border-stone-200 rounded-full font-bold text-[10px]">
-                                Đã Hủy
-                              </span>
-                            )}
+                              );
+                            })()}
                           </td>
                           <td className="py-3.5 px-6">
-                            <div className="flex items-center justify-center gap-1.5">
-                              {bk.status === "pending" && (
-                                <>
-                                  <button
-                                    onClick={() => handleUpdateStatus(bk.id, "success")}
-                                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] uppercase transition-all flex items-center gap-1 cursor-pointer"
-                                    title="Xác nhận thanh toán thành công & tích điểm cho khách"
-                                  >
-                                    <Check className="w-3.5 h-3.5" />
-                                    Duyệt Đơn
-                                  </button>
-                                  <button
-                                    onClick={() => handleUpdateStatus(bk.id, "cancelled")}
-                                    className="px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-lg font-bold text-[10px] uppercase transition-all flex items-center gap-1 cursor-pointer"
-                                    title="Hủy chuyến giữ chỗ này"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                    Hủy Đơn
-                                  </button>
-                                </>
-                              )}
-                              {bk.status === "success" && (
-                                <>
-                                  <button
-                                    onClick={() => handleUpdateStatus(bk.id, "completed")}
-                                    className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-[10px] font-bold cursor-pointer transition-colors"
-                                    title="Đánh dấu chuyến đi đã hoàn thành"
-                                  >
-                                    Hoàn thành
-                                  </button>
-                                  <button
-                                    onClick={() => handleUpdateStatus(bk.id, "cancelled")}
-                                    className="px-2 py-1 border border-stone-200 text-stone-400 rounded-md hover:text-red-500 hover:border-red-200 text-[10px] cursor-pointer"
-                                    title="Hủy chuyến"
-                                  >
-                                    Hủy đơn
-                                  </button>
-                                </>
-                              )}
-                              {bk.status === "completed" && (
-                                <button
-                                  onClick={() => handleUpdateStatus(bk.id, "success")}
-                                  className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-[#1b4332] hover:bg-emerald-50 text-[10px] cursor-pointer"
-                                  title="Khôi phục trạng thái Đã Duyệt"
-                                >
-                                  Khôi phục 'Duyệt'
-                                </button>
-                              )}
-                              {bk.status === "cancelled" && (
-                                <button
-                                  onClick={() => handleUpdateStatus(bk.id, "pending")}
-                                  className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-[#1b4332] hover:bg-emerald-50 text-[10px] cursor-pointer"
-                                >
-                                  Khôi phục 'Chờ'
-                                </button>
-                              )}
+                            <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                              {(() => {
+                                const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+                                if (canonical === "awaiting_payment" || canonical === "pending_admin_confirmation" || canonical === "payment_invalid") {
+                                  return (
+                                    <>
+                                      <button
+                                        onClick={() => setBookingsSubView("operations")}
+                                        className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] uppercase transition-all flex items-center gap-1 cursor-pointer"
+                                        title="Mở bảng đối chiếu ngân hàng & xác nhận cọc"
+                                      >
+                                        <Check className="w-3.5 h-3.5" />
+                                        Đối chiếu cọc
+                                      </button>
+                                      <button
+                                        onClick={() => handleUpdateStatus(bk.id, "cancelled")}
+                                        className="px-2.5 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-600 rounded-lg font-bold text-[10px] uppercase transition-all flex items-center gap-1 cursor-pointer"
+                                        title="Hủy chuyến giữ chỗ này"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                        Hủy Đơn
+                                      </button>
+                                    </>
+                                  );
+                                }
+                                if (canonical === "confirmed") {
+                                  return (
+                                    <>
+                                      <button
+                                        onClick={() => handleUpdateStatus(bk.id, "completed")}
+                                        className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-[10px] font-bold cursor-pointer transition-colors"
+                                        title="Đánh dấu chuyến đi đã hoàn thành"
+                                      >
+                                        Hoàn thành
+                                      </button>
+                                      <button
+                                        onClick={() => handleUpdateStatus(bk.id, "no_show")}
+                                        className="px-2 py-1 bg-stone-200 hover:bg-stone-300 text-stone-800 rounded-md text-[10px] font-bold cursor-pointer"
+                                        title="Khách không đến đi xe"
+                                      >
+                                        Không đến
+                                      </button>
+                                      <button
+                                        onClick={() => setBookingsSubView("operations")}
+                                        className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-red-600 hover:border-red-200 text-[10px] cursor-pointer"
+                                        title="Xử lý hủy/bảo lưu"
+                                      >
+                                        Hủy / Bảo lưu
+                                      </button>
+                                    </>
+                                  );
+                                }
+                                if (canonical === "completed") {
+                                  return (
+                                    <button
+                                      onClick={() => handleUpdateStatus(bk.id, "confirmed")}
+                                      className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-[#1b4332] hover:bg-emerald-50 text-[10px] cursor-pointer"
+                                      title="Khôi phục trạng thái Đã xác nhận"
+                                    >
+                                      Khôi phục 'Xác nhận'
+                                    </button>
+                                  );
+                                }
+                                return null;
+                              })()}
                               
                               {/* Permanent Storage Deletion Button */}
                               {deleteConfirmId === bk.id ? (
@@ -2450,7 +2546,7 @@ export default function OperatorPanel({
           </>
         )}
         </div>
-      )}
+          )}
 
       {/* Quick Deposit & Operator Notes Modal */}
           {editingDepositBooking && (
@@ -3097,29 +3193,293 @@ export default function OperatorPanel({
         </div>
       )}
       {panelTab === "customers" && (
-        <div className="bg-white rounded-2xl shadow-sm border border-stone-100 p-6 sm:p-8" id="customers_manager_section">
-          <h3 className="text-xl font-black text-stone-900 mb-6">Quản lý khách hàng</h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm text-stone-600 min-w-[500px]">
-              <thead>
-                <tr className="border-b">
-                  <th className="p-3">SĐT</th>
-                  <th className="p-3">Email</th>
-                  <th className="p-3">Điểm</th>
-                  <th className="p-3">Hành động</th>
-                </tr>
-              </thead>
-              <tbody>
-                {users.map((u, i) => (
-                  <tr key={`user-row-${u.phone || i}-${i}`} className="border-b">
-                    <td className="p-3 font-semibold text-stone-900">{u.phone}</td>
-                    <td className="p-3">{u.email}</td>
-                    <td className="p-3">{u.points || 0}</td>
-                      <td className="p-3 text-red-600 font-bold cursor-pointer hover:underline" onClick={() => setUserToDelete(u)}>Hủy TK</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="space-y-6" id="customers_manager_section">
+          <div className="bg-white rounded-2xl shadow-sm border border-stone-200 p-5 sm:p-7 space-y-5">
+            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+              <div>
+                <h3 className="text-xl font-black text-stone-900">Hồ Sơ Khách Hàng (Theo Số Điện Thoại)</h3>
+                <p className="text-xs text-stone-500 mt-1">
+                  Tổng hợp lịch sử chuyến đi, tổng thực thu, hạng thành viên, voucher đã dùng, xung đột trùng SĐT và ghi chú nội bộ nhà xe.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                <div className="relative flex-1 md:w-64">
+                  <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    placeholder="Tìm tên, SĐT khách..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs font-semibold focus:outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowConflictsOnly((p) => !p)}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                    showConflictsOnly
+                      ? "bg-amber-600 text-white border-amber-700"
+                      : "bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100"
+                  }`}
+                >
+                  ⚠️ Xung đột trùng SĐT ({customerDossiers.filter((d) => d.hasCollisionConflict).length})
+                </button>
+              </div>
+            </div>
+
+            {customerDossierNotice && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold">
+                {customerDossierNotice}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200">
+                <span className="text-[11px] font-bold text-stone-500 uppercase">Tổng hồ sơ SĐT</span>
+                <p className="text-xl font-black text-stone-900 font-mono mt-0.5">{customerDossiers.length}</p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                <span className="text-[11px] font-bold text-emerald-800 uppercase">Khách đã hoàn thành chuyến</span>
+                <p className="text-xl font-black text-emerald-900 font-mono mt-0.5">
+                  {customerDossiers.filter((d) => d.completedCount > 0).length}
+                </p>
+              </div>
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+                <span className="text-[11px] font-bold text-amber-900 uppercase">Xung đột cần kiểm tra</span>
+                <p className="text-xl font-black text-amber-950 font-mono mt-0.5">
+                  {customerDossiers.filter((d) => d.hasCollisionConflict).length}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {customerDossiers
+                .filter((d) => {
+                  if (showConflictsOnly && !d.hasCollisionConflict) return false;
+                  const q = customerSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    d.phoneKey.includes(q) ||
+                    d.displayPhone.toLowerCase().includes(q) ||
+                    d.primaryName.toLowerCase().includes(q) ||
+                    d.allNamesFound.some((n) => n.toLowerCase().includes(q)) ||
+                    d.linkedUsers.some((u) => (u.email || "").toLowerCase().includes(q))
+                  );
+                })
+                .map((dossier) => {
+                  const isExpanded = expandedCustomerPhone === dossier.phoneKey;
+                  const draftNote =
+                    customerNoteDrafts[dossier.phoneKey] !== undefined
+                      ? customerNoteDrafts[dossier.phoneKey]
+                      : dossier.adminNote;
+
+                  const handleSaveDossierNote = async (resolveConflict = false) => {
+                    setSavingCustomerNotePhone(dossier.phoneKey);
+                    setCustomerDossierNotice("");
+                    try {
+                      await adminSaveCustomerNoteApi({
+                        phoneKey: dossier.phoneKey,
+                        note: draftNote,
+                        conflictResolved: resolveConflict ? true : dossier.conflictResolved,
+                        resolvedPrimaryName: dossier.primaryName,
+                      });
+                      await onRefreshServerState();
+                      setCustomerDossierNotice(
+                        resolveConflict
+                          ? `Đã xác nhận gộp hồ sơ SĐT ${dossier.displayPhone}.`
+                          : `Đã lưu ghi chú cho khách ${dossier.displayPhone}.`
+                      );
+                    } catch (err) {
+                      alert((err as Error)?.message || "Không lưu được ghi chú khách hàng.");
+                    } finally {
+                      setSavingCustomerNotePhone(null);
+                    }
+                  };
+
+                  return (
+                    <div
+                      key={dossier.phoneKey}
+                      className={`rounded-2xl border p-4 transition-all ${
+                        dossier.hasCollisionConflict
+                          ? "border-amber-300 bg-amber-50/40"
+                          : "border-stone-200 bg-white"
+                      }`}
+                    >
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-black text-sm text-stone-900">{dossier.primaryName}</span>
+                            <span className="font-mono text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                              {dossier.displayPhone}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-stone-900 text-amber-300">
+                              {dossier.membershipTier} · {dossier.points}đ
+                            </span>
+                            {dossier.hasCollisionConflict && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white inline-flex items-center gap-1">
+                                <AlertTriangle className="w-3 h-3" />
+                                Trùng SĐT khác tên/TK
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] text-stone-600">
+                            <span>Hoàn thành: <strong className="text-blue-700">{dossier.completedCount}</strong></span>
+                            <span>Đã XN: <strong className="text-emerald-700">{dossier.confirmedCount}</strong></span>
+                            <span>Hủy: <strong className="text-red-600">{dossier.cancelledCount}</strong></span>
+                            <span>Không đến: <strong className="text-stone-800">{dossier.noShowCount}</strong></span>
+                            <span>Thực thu: <strong className="font-mono text-stone-900">{dossier.totalPaidAmount.toLocaleString("vi-VN")}đ</strong></span>
+                          </div>
+                          {dossier.adminNote && (
+                            <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 px-2 py-1 rounded-lg inline-block">
+                              📌 Ghi chú: {dossier.adminNote}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <a
+                            href={`tel:${dossier.phoneKey}`}
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <PhoneCall className="w-3.5 h-3.5" /> Gọi
+                          </a>
+                          <a
+                            href={`https://zalo.me/${dossier.phoneKey.replace(/^0/, "84")}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2.5 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold"
+                          >
+                            Zalo
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedCustomerPhone(isExpanded ? null : dossier.phoneKey)
+                            }
+                            className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                            {isExpanded ? "Thu gọn" : `Chi tiết (${dossier.totalBookings} vé)`}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="mt-4 pt-4 border-t border-stone-200 space-y-4">
+                          {dossier.hasCollisionConflict && (
+                            <div className="p-3 rounded-xl bg-amber-100/80 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-950">
+                              <div>
+                                <p className="font-black">Cảnh báo xung đột hồ sơ trùng SĐT:</p>
+                                <p>{dossier.collisionReason}</p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={savingCustomerNotePhone === dossier.phoneKey}
+                                onClick={() => handleSaveDossierNote(true)}
+                                className="px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded-xl text-xs font-black shrink-0 cursor-pointer"
+                              >
+                                Xác nhận gộp hồ sơ
+                              </button>
+                            </div>
+                          )}
+
+                          {dossier.voucherHistory.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                              <span className="font-bold text-stone-600">Voucher đã dùng:</span>
+                              {dossier.voucherHistory.map((code) => (
+                                <span key={code} className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-mono font-bold text-[11px]">
+                                  {code}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="space-y-2">
+                            <label className="block text-xs font-black text-stone-700">
+                              Ghi chú nội bộ của Admin cho số {dossier.displayPhone}:
+                            </label>
+                            <div className="flex flex-col sm:flex-row gap-2">
+                              <input
+                                type="text"
+                                value={draftNote}
+                                onChange={(e) =>
+                                  setCustomerNoteDrafts((prev) => ({
+                                    ...prev,
+                                    [dossier.phoneKey]: e.target.value,
+                                  }))
+                                }
+                                placeholder="VD: Khách quen, hay đón tại Ngõ 90 Nguyễn Tuân..."
+                                className="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:border-emerald-600"
+                              />
+                              <button
+                                type="button"
+                                disabled={savingCustomerNotePhone === dossier.phoneKey}
+                                onClick={() => handleSaveDossierNote(false)}
+                                className="px-4 py-2 bg-[#1b4332] hover:bg-emerald-800 text-white rounded-xl text-xs font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                {savingCustomerNotePhone === dossier.phoneKey ? "Đang lưu..." : "Lưu ghi chú"}
+                              </button>
+                            </div>
+                          </div>
+
+                          {dossier.linkedUsers.length > 0 && (
+                            <div className="space-y-1.5">
+                              <p className="text-xs font-black text-stone-700">Tài khoản đăng nhập liên kết:</p>
+                              <div className="flex flex-wrap gap-2">
+                                {dossier.linkedUsers.map((u, idx) => (
+                                  <div key={`${u.id || u.email || idx}`} className="px-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs flex items-center gap-3">
+                                    <span>{u.email || u.name} ({u.points || 0}đ)</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => setUserToDelete(u)}
+                                      className="text-red-600 font-bold hover:underline cursor-pointer"
+                                    >
+                                      Hủy TK
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="space-y-1.5">
+                            <p className="text-xs font-black text-stone-700">Lịch sử vé ({dossier.bookings.length} đơn):</p>
+                            <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                              {dossier.bookings.map((bk) => {
+                                const meta = getBookingStatusMeta(bk.status, bk.paymentReported);
+                                return (
+                                  <div
+                                    key={bk.id}
+                                    className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 flex flex-wrap items-center justify-between gap-2 text-xs"
+                                  >
+                                    <div>
+                                      <span className="font-mono font-black text-[#1b4332] mr-2">
+                                        {bk.ticketCode || bk.id}
+                                      </span>
+                                      <span className="font-bold text-stone-800">
+                                        {bk.travelDate} {bk.departureTime} · {bk.routeSelection || bk.accommodationName}
+                                      </span>
+                                      <span className="text-stone-500 ml-2">({bk.seatCount || bk.seatNumbers?.length || 1} ghế)</span>
+                                    </div>
+                                    <div className="flex items-center gap-2">
+                                      <span className="font-mono font-bold text-stone-900">
+                                        {(bk.totalPrice || 0).toLocaleString("vi-VN")}đ
+                                      </span>
+                                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${meta.badgeClass}`}>
+                                        {meta.shortLabel}
+                                      </span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
           </div>
         </div>
       )}
@@ -3143,12 +3503,14 @@ export default function OperatorPanel({
               <h4 className="text-lg font-bold text-stone-800 mb-4 border-b pb-2">{direction.label}</h4>
               
               <div className="mb-6">
-                <h5 className="text-sm font-bold text-stone-600 mb-2">Xe Limousine (9 ghế)</h5>
+                <h5 className="text-sm font-bold text-stone-600 mb-2">Xe Limousine (Sức chứa linh hoạt theo xe/chuyến)</h5>
                 <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3">
-                  {getOfficialSchedulesForRoute(direction.route.split(' - ')[0], direction.route.split(' - ')[1]).map((time, idx) => {
-                    const bookedCount = bookings.filter(b => b.type === "limousine" && (b.status === "success" || b.status === "completed") && b.departureTime === time && b.travelDate === lockDate && (b.routeSelection === direction.route || b.routeSelection?.replace(' ➔ ', ' - ') === direction.route)).reduce((sum, b) => sum + (b.seatNumbers?.length || 0), 0);
+                  {getOfficialSchedulesForRoute(direction.route.split(' - ')[0], direction.route.split(' - ')[1], lockDate, limousineConfig).map((time, idx) => {
+                    const bookedCount = bookings
+                      .filter(b => b.type === "limousine" && isHoldingSeats(b) && b.departureTime === time && b.travelDate === lockDate && (b.routeSelection === direction.route || b.routeSelection?.replace(' ➔ ', ' - ') === direction.route))
+                      .reduce((sum, b) => sum + (b.seatCount || b.seatNumbers?.length || 1), 0);
                     const blockedCount = blockedSeats.filter(b => b.tripId === `trip_custom_${time.replace(':', '_')}` && b.travelDate === lockDate).length;
-                    const total = 9;
+                    const total = resolveDynamicTripCapacity(lockDate, direction.route, time);
                     return (
                       <div key={`limo-grid-${direction.route}-${time}-${idx}`} className={`p-3 rounded-lg border ${bookedCount + blockedCount >= total ? 'bg-red-50 border-red-100' : 'bg-emerald-50 border-emerald-100'}`}>
                         <p className="text-[10px] font-bold">{time}</p>
@@ -3191,7 +3553,10 @@ export default function OperatorPanel({
         <div className="bg-white rounded-2xl shadow-sm border border-stone-100 p-6 sm:p-8" id="schedule_manager_section">
           <ScheduleManagement 
             limousineConfig={limousineConfig} 
-            onUpdateLimousineConfig={onUpdateLimousineConfig} 
+            onUpdateLimousineConfig={onUpdateLimousineConfig}
+            bookings={bookings}
+            tripOps={tripOps}
+            onRefreshServerState={onRefreshServerState}
           />
         </div>
       )}
@@ -3249,13 +3614,24 @@ export default function OperatorPanel({
       )}
       {panelTab === "locations" && (
         <div className="bg-white rounded-2xl shadow-sm border border-stone-100 p-6 sm:p-8" id="locations_manager_section">
-          <LocationManagement locations={locations} onUpdateLocations={onUpdateLocations} />
+          <LocationManagement
+            locations={locations}
+            onUpdateLocations={onUpdateLocations}
+            limousineConfig={limousineConfig}
+            onUpdateLimousineConfig={onUpdateLimousineConfig}
+            onRefreshServerState={onRefreshServerState}
+          />
         </div>
       )}
 
       {panelTab === "drivers" && (
         <div className="bg-white rounded-2xl shadow-sm border border-stone-100 p-6 sm:p-8" id="drivers_manager_section">
-          <DriverManagement drivers={drivers} onUpdateDrivers={onUpdateDrivers} />
+          <DriverManagement
+            drivers={drivers}
+            onUpdateDrivers={onUpdateDrivers}
+            vehicles={vehicles}
+            onRefreshServerState={onRefreshServerState}
+          />
         </div>
       )}
 
@@ -3350,9 +3726,21 @@ export default function OperatorPanel({
         <PartnerManagement />
       )}
 
+      {/* Module: Tài chính & Đối soát chuyến */}
+      {activeModuleId === "finance_reconciliation" && (
+        <FinanceReconciliationManagement
+          bookings={bookings}
+          vehicles={vehicles}
+          onRefreshAll={onRefreshServerState}
+        />
+      )}
+
       {/* Module: Hoa hồng & Công nợ */}
       {activeModuleId === "commissions_debt" && (
-        <CommissionDebtManagement />
+        <CommissionDebtManagement
+          initialDebts={debts}
+          onRefreshAll={onRefreshServerState}
+        />
       )}
 
       {/* Module: Thống kê & Tăng trưởng */}
@@ -3378,7 +3766,11 @@ export default function OperatorPanel({
 
       {/* Module: Cấu hình & Bảo mật */}
       {activeModuleId === "security_config" && (
-        <SecurityConfigManagement />
+        <SecurityConfigManagement
+          initialAuditLogs={auditLogs}
+          onRefreshAll={onRefreshServerState}
+          onAdminSignOut={onAdminSignOut}
+        />
       )}
 
         </main>

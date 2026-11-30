@@ -33,7 +33,7 @@ export default function BottomNavigation({
       id: "trip",
       label: "Chuyến đi",
       icon: Car,
-      isActive: activeTab === "trip" || activeTab === "limousine" || activeTab === "combo" || activeTab === "trip_prep" || activeTab === "ai",
+      isActive: activeTab === "trip" || activeTab === "limousine" || activeTab === "combo" || activeTab === "trip_prep" || activeTab === "ai" || activeTab === "travel_plan",
       onClick: () => {
         setActiveTab("trip");
         window.scrollTo({ top: 0, behavior: "smooth" });

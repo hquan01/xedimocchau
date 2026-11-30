@@ -1,15 +1,72 @@
-import { LimousineConfig, SharedCarConfig, Coupon, LocationPoint } from "../types";
+import { LimousineConfig, SharedCarConfig, Coupon, LocationPoint, VehicleItem } from "../types";
+import { DEFAULT_MOC_CHAU_ZONES } from "../lib/surcharge";
+import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
 
 export const DEFAULT_LIMOUSINE_CONFIG: LimousineConfig = {
+  weekdayPriceStandard: 280000,
+  weekdayPriceVip: 280000,
   weekendPriceStandard: 300000,
-  weekendPriceVip: 330000,
-  weekdayDiscountPercentage: 10,
-  scheduleExceptions: []
+  weekendPriceVip: 300000,
+  weekdayDiscountPercentage: 7,
+  holidayDates: [],
+  scheduleExceptions: [],
+  mocChauZones: DEFAULT_MOC_CHAU_ZONES,
+  staticQrUrl: STATIC_BANK_INFO.staticQrPath,
 };
 
+export const INITIAL_VEHICLES: VehicleItem[] = [
+  {
+    id: "veh_1",
+    plate: "26F-008.88",
+    model: "Limousine VIP 9 chỗ DCar",
+    capacity: 9,
+    status: "active",
+    isHidden: false,
+    note: "Xe chủ lực tuyến cao tốc Hà Nội - Mộc Châu",
+  },
+  {
+    id: "veh_2",
+    plate: "26B-012.34",
+    model: "Limousine VIP 11 chỗ Solati",
+    capacity: 11,
+    status: "active",
+    isHidden: false,
+    note: "Khoang rộng 11 ghế thương gia",
+  },
+  {
+    id: "veh_3",
+    plate: "29B-567.89",
+    model: "Limousine VIP 9 chỗ Skybus",
+    capacity: 9,
+    status: "active",
+    isHidden: false,
+    note: "Phục vụ đón trả nội thành Hà Nội",
+  },
+  {
+    id: "veh_4",
+    plate: "26A-999.66",
+    model: "Xe 7 chỗ Xpander/Innova",
+    capacity: 7,
+    status: "active",
+    isHidden: false,
+    note: "Xe ghép & chạy tăng cường linh hoạt",
+  },
+  {
+    id: "veh_5",
+    plate: "26F-015.68",
+    model: "Limousine VIP 9 chỗ DCar",
+    capacity: 9,
+    status: "active",
+    isHidden: false,
+    note: "Chạy khung giờ sáng sớm và tối",
+  },
+];
+
 export const DEFAULT_SHARED_CAR_CONFIG: SharedCarConfig = {
+  weekdayPriceStandard: 320000,
   weekendPriceStandard: 350000,
-  weekdayDiscountPercentage: 10
+  weekdayDiscountPercentage: 9,
+  holidayDates: []
 };
 
 export const INITIAL_COUPONS: Coupon[] = [

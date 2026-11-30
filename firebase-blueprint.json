@@ -32,21 +32,34 @@
       "type": "object",
       "properties": {
         "id": { "type": "string" },
+        "ticketCode": { "type": "string" },
         "userId": { "type": "string" },
         "type": { "type": "string" },
         "bookingDate": { "type": "string" },
         "travelDate": { "type": "string" },
+        "departureTime": { "type": "string" },
+        "routeSelection": { "type": "string" },
         "passengerName": { "type": "string" },
         "passengerPhone": { "type": "string" },
+        "seatCount": { "type": "number" },
         "totalPrice": { "type": "number" },
+        "requiredDepositAmount": { "type": "number" },
         "depositAmount": { "type": "number" },
+        "actualAmountReceived": { "type": "number" },
+        "transactionCode": { "type": "string" },
+        "holdExpiresAt": { "type": "string" },
+        "confirmedAt": { "type": "string" },
+        "confirmedBy": { "type": "string" },
         "operatorNotes": { "type": "string" },
         "driverName": { "type": "string" },
         "driverPhone": { "type": "string" },
         "vehiclePlate": { "type": "string" },
+        "driverPublished": { "type": "boolean" },
+        "roundTripGroupId": { "type": "string" },
+        "legType": { "type": "string" },
         "status": { "type": "string" }
       },
-      "required": ["id", "userId", "type", "status"]
+      "required": ["id", "type", "status"]
     },
     "BlockedSeat": {
       "title": "BlockedSeat",
@@ -62,6 +75,52 @@
       },
       "required": ["id", "tripId", "travelDate", "seatId"]
     },
+    "VehicleItem": {
+      "title": "VehicleItem",
+      "description": "Fleet vehicle with configurable seat capacity",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "plate": { "type": "string" },
+        "model": { "type": "string" },
+        "capacity": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "maintenance", "off"] },
+        "isHidden": { "type": "boolean" }
+      },
+      "required": ["id", "plate", "model", "capacity"]
+    },
+    "TripOperationConfig": {
+      "title": "TripOperationConfig",
+      "description": "Per-trip capacity, dispatch assignment, and driver publish state",
+      "type": "object",
+      "properties": {
+        "tripKey": { "type": "string" },
+        "travelDate": { "type": "string" },
+        "departureTime": { "type": "string" },
+        "routeSelection": { "type": "string" },
+        "capacity": { "type": "number" },
+        "vehicleId": { "type": "string" },
+        "vehiclePlate": { "type": "string" },
+        "driverId": { "type": "string" },
+        "driverName": { "type": "string" },
+        "driverPhone": { "type": "string" },
+        "driverPublished": { "type": "boolean" },
+        "tripStatus": { "type": "string" }
+      },
+      "required": ["tripKey", "travelDate", "departureTime", "capacity"]
+    },
+    "CustomerProfileNote": {
+      "title": "CustomerProfileNote",
+      "description": "Admin internal notes and phone collision resolution per customer phone",
+      "type": "object",
+      "properties": {
+        "phoneKey": { "type": "string" },
+        "note": { "type": "string" },
+        "conflictResolved": { "type": "boolean" },
+        "resolvedPrimaryName": { "type": "string" }
+      },
+      "required": ["phoneKey"]
+    },
     "Driver": {
       "title": "Driver",
       "description": "Driver and vehicle fleet information",
@@ -73,6 +132,7 @@
         "plate": { "type": "string" },
         "carType": { "type": "string" },
         "note": { "type": "string" },
+        "isHidden": { "type": "boolean" },
         "status": { "type": "string", "enum": ["active", "busy", "off"] }
       },
       "required": ["id", "name", "phone", "plate"]

@@ -42,6 +42,8 @@ export const defaultSiteContent: SiteContent = {
     {id:'stay',title:'Lưu trú',subtitle:'Homestay · Khách sạn',icon:'home',target:'services',visible:true},
     {id:'food',title:'Ăn uống',subtitle:'Đặc sản · Nhà hàng',icon:'utensils',target:'services',visible:true},
     {id:'tour',title:'Giá vé tham quan',subtitle:'Điểm du lịch Mộc Châu',icon:'ticket',target:'ticket-prices',visible:true},
+    {id:'travel-plan',title:'Travel Plan',subtitle:'Tự tạo lịch & Story 9:16',icon:'route',target:'travel_plan',visible:true},
+    {id:'trust-check',title:'Check Uy Tín',subtitle:'Page · Homestay · Sale',icon:'shield-check',target:'trust_check',visible:true},
   ],
   // Price ranges are editorial references, not an online ticket-selling service.
   // Reviewed against public ticket pages in November 2026; recheck before travel.

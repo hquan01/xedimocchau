@@ -3,7 +3,8 @@ import React, { useState, useEffect, useMemo } from "react";
 import {eligibleForNextBookingReward, redeemablePoints, POINT_VALUE_VND} from "../lib/loyalty";
 import {couponDecision} from "../lib/couponEligibility";
 import { Seat, SharedCarConfig, LocationPoint } from "../types";
-import { Users, User, Phone, Mail, MapPin, Armchair, ChevronRight, Check, Compass, Info, ShieldCheck, Award, Tag, ArrowLeftRight } from "lucide-react";
+import { getSharedCarPricingBadge, resolveSharedCarPrice } from "../lib/pricing";
+import { Users, User, Phone, Mail, MapPin, Armchair, ChevronRight, Check, Compass, Info, ShieldCheck, Award, Tag, ArrowLeftRight, CalendarCheck } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
 interface SharedCarBookingProps {
@@ -112,22 +113,8 @@ export default function SharedCarBooking({
     return currentDropoffs.length > 0 ? currentDropoffs : [`Trả tận nhà tại ${to}`];
   }, [to, locations]);
 
-  // Determine if it is weekend for pricing (Weekend = Fri, Sat, Sun)
-  const isWeekend = (dateStr: string) => {
-    const d = new Date(dateStr);
-    const day = d.getDay();
-    return day === 0 || day === 5 || day === 6; // 0=Sunday, 5=Friday, 6=Saturday
-  };
-
-  const isCurrentWeekend = isWeekend(date);
-
-  const getDynamicPrice = () => {
-    const base = sharedCarConfig.weekendPriceStandard;
-    if (isCurrentWeekend) return base;
-    return Math.round(base * (1 - (sharedCarConfig.weekdayDiscountPercentage / 100)));
-  };
-
-  const currentPrice = getDynamicPrice();
+  const pricingBadge = getSharedCarPricingBadge(date, sharedCarConfig);
+  const currentPrice = resolveSharedCarPrice(date, sharedCarConfig);
 
   const getFreshSeats = (): Seat[] => [
     { id: "s1", number: "A1", type: "front", price: currentPrice, isBooked: false },
@@ -530,7 +517,7 @@ export default function SharedCarBooking({
       <div className="text-center max-w-2xl mx-auto mb-10">
         <h2 className="text-2xl sm:text-3xl font-extrabold text-[#1b4332] tracking-tight">Đặt Vé Xe Ghép 7 Chỗ Đón Tận Nhà</h2>
         <p className="text-stone-500 mt-2 text-sm font-sans">
-          Đi xe ghép SUV 7 chỗ tiện lợi và tiết kiệm (chỉ 350.000 VNĐ/ghế). Đón trả tận nhà nhanh chóng, an toàn và cực kỳ thoải mái tuyến Hà Nội <span className="text-emerald-600 font-bold">⇌</span> Mộc Châu.
+          Đi xe ghép SUV 7 chỗ tiện lợi và tiết kiệm (320k ngày thường • 350k cuối tuần/Lễ Tết). Đón trả tận nhà nhanh chóng, an toàn và cực kỳ thoải mái tuyến Hà Nội <span className="text-emerald-600 font-bold">⇌</span> Mộc Châu.
         </p>
       </div>
 
@@ -622,10 +609,18 @@ export default function SharedCarBooking({
           </div>
         </div>
 
-        <div className="text-xs text-stone-500 font-sans">
+        <div className="text-xs text-stone-500 font-sans flex flex-wrap items-center gap-2">
           {isHanoiMocChau ? (
             <>
-              Tìm thấy <span className="font-bold text-[#1b4332]">{filteredTrips.length}</span> chuyến chạy trong ngày
+              <span>Tìm thấy <span className="font-bold text-[#1b4332]">{filteredTrips.length}</span> chuyến chạy trong ngày</span>
+              <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-extrabold border ${
+                pricingBadge.isPeak
+                  ? "bg-amber-50 text-amber-800 border-amber-200"
+                  : "bg-emerald-50 text-emerald-800 border-emerald-200"
+              }`}>
+                <CalendarCheck className="w-3.5 h-3.5 shrink-0" />
+                <span>{pricingBadge.label}</span>
+              </span>
             </>
           ) : (
             <span className="font-bold text-amber-700">Tuyến đặc biệt</span>
@@ -636,9 +631,18 @@ export default function SharedCarBooking({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left column: List of Trips */}
         <div className="lg:col-span-6 space-y-4">
-          <h3 className="text-base font-bold text-stone-800 uppercase tracking-wider mb-2 flex items-center space-x-2">
-            <span>BƯỚC 1: CHỌN GIỜ ĐI KHỞI HÀNH XE GHÉP</span>
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h3 className="text-base font-bold text-stone-800 uppercase tracking-wider flex items-center space-x-2">
+              <span>BƯỚC 1: CHỌN GIỜ ĐI KHỞI HÀNH XE GHÉP</span>
+            </h3>
+            <span className={`text-[11px] font-extrabold px-2.5 py-1 rounded-lg border ${
+              pricingBadge.isPeak
+                ? "bg-amber-50 text-amber-800 border-amber-200"
+                : "bg-emerald-50 text-emerald-800 border-emerald-200"
+            }`}>
+              {pricingBadge.label}
+            </span>
+          </div>
 
           {filteredTrips.length === 0 && (
             <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-semibold text-amber-900">

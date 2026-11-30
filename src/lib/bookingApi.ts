@@ -1,0 +1,762 @@
+import { auth } from "../firebase";
+import type {
+  AdminAlertItem,
+  AdminAuditLogEntry,
+  BackupSnapshotMetadata,
+  Booking,
+  Coupon,
+  DebtRecord,
+  Driver,
+  FinancialTransaction,
+  FinancialTransactionMethod,
+  FinancialTransactionType,
+  LimousineConfig,
+  MocChauZoneConfig,
+  PushSubscriptionRecord,
+  ReservedDepositCredit,
+  TripOperationConfig,
+  VehicleItem,
+} from "../types";
+import type { EndpointSelection, EndpointSurchargeResult } from "./surcharge";
+import type { CustomerProfileNoteRecord } from "./customerProfiles";
+import type {
+  DebtSummaryMetrics,
+  FinanceFilterOptions,
+  FinancialOverviewMetrics,
+  ReportPeriodFilter,
+  RevenueSeriesPoint,
+  TripReconciliationRow,
+} from "./financialReconciliation";
+
+const GUEST_TOKENS_KEY = "xemc_guest_lookup_tokens_v1";
+
+export function rememberGuestLookupToken(bookingId: string, token?: string): void {
+  if (!bookingId || !token) return;
+  try {
+    const raw = sessionStorage.getItem(GUEST_TOKENS_KEY);
+    const map: Record<string, string> = raw ? JSON.parse(raw) : {};
+    map[bookingId] = token;
+    sessionStorage.setItem(GUEST_TOKENS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+export function getGuestLookupToken(bookingId: string): string | undefined {
+  try {
+    const raw = sessionStorage.getItem(GUEST_TOKENS_KEY);
+    const map: Record<string, string> = raw ? JSON.parse(raw) : {};
+    return map[bookingId];
+  } catch {
+    return undefined;
+  }
+}
+
+async function getAuthHeaders(requireMode: boolean | "firebase" = false): Promise<Record<string, string>> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "X-Admin-Session": "1",
+  };
+  try {
+    const current = auth.currentUser;
+    if (current) {
+      const token = await current.getIdToken();
+      if (token) headers["Authorization"] = `Bearer ${token}`;
+    } else if (requireMode === "firebase") {
+      throw new Error("Vui lòng đăng nhập để thực hiện thao tác này.");
+    }
+  } catch (err) {
+    if (requireMode === "firebase") throw err;
+  }
+  return headers;
+}
+
+async function apiJson<T>(
+  url: string,
+  options: RequestInit = {},
+  requireMode: boolean | "firebase" = false
+): Promise<T> {
+  const headers = await getAuthHeaders(requireMode);
+  const resp = await fetch(url, {
+    ...options,
+    credentials: "include",
+    headers: {
+      ...headers,
+      ...(options.headers || {}),
+    },
+  });
+  const data = (await resp.json().catch(() => ({}))) as T & { error?: string };
+  if (!resp.ok) {
+    throw new Error(data?.error || `Lỗi máy chủ (${resp.status})`);
+  }
+  return data;
+}
+
+export interface TripAvailabilityItem {
+  tripKey: string;
+  travelDate: string;
+  routeSelection: string;
+  departureTime: string;
+  capacity: number;
+  confirmedSeats: number;
+  heldSeats: number;
+  remainingSeats: number;
+  tripStatus: TripOperationConfig["tripStatus"];
+  driverPublished: boolean;
+  vehiclePlate?: string;
+  vehicleModel?: string;
+  driverName?: string;
+  driverPhone?: string;
+}
+
+export interface TripAvailabilityResponse {
+  date: string;
+  route: string;
+  trips: TripAvailabilityItem[];
+  mocChauZones: MocChauZoneConfig;
+  staticQrUrl: string;
+}
+
+export interface SurchargeApiResponse extends EndpointSurchargeResult {
+  resolvedCoords?: { lat: number; lng: number };
+  geocodedAddress?: string;
+}
+
+export function fetchTripAvailability(date: string, route: string): Promise<TripAvailabilityResponse> {
+  const q = new URLSearchParams({ date, route });
+  return apiJson<TripAvailabilityResponse>(`/api/trips/availability?${q.toString()}`);
+}
+
+export function calculateEndpointSurchargeApi(
+  endpoint: EndpointSelection,
+  seatCount: number
+): Promise<SurchargeApiResponse> {
+  return apiJson<SurchargeApiResponse>("/api/locations/calculate-surcharge", {
+    method: "POST",
+    body: JSON.stringify({ endpoint, seatCount }),
+  });
+}
+
+export interface CreateBookingPayload {
+  tripType: "one_way" | "round_trip";
+  passengerName: string;
+  passengerPhone: string;
+  passengerEmail?: string;
+  notes?: string;
+  couponCode?: string;
+  usePoints?: number;
+  useReservedCreditId?: string;
+  deviceId?: string;
+  outbound: {
+    travelDate: string;
+    departureTime: string;
+    routeSelection: string;
+    seatCount: number;
+    pickup: EndpointSelection;
+    dropoff: EndpointSelection;
+    pickupSurchargeVerified?: Partial<EndpointSurchargeResult>;
+    dropoffSurchargeVerified?: Partial<EndpointSurchargeResult>;
+  };
+  returnLeg?: {
+    travelDate: string;
+    departureTime: string;
+    routeSelection: string;
+    seatCount: number;
+    pickup: EndpointSelection;
+    dropoff: EndpointSelection;
+    pickupSurchargeVerified?: Partial<EndpointSurchargeResult>;
+    dropoffSurchargeVerified?: Partial<EndpointSurchargeResult>;
+  };
+}
+
+export interface CreateBookingResponse {
+  success: boolean;
+  bookings: Booking[];
+  combinedDepositRequired: number;
+  holdExpiresAt: string;
+}
+
+export async function createServerBooking(payload: CreateBookingPayload): Promise<CreateBookingResponse> {
+  const res = await apiJson<CreateBookingResponse>("/api/bookings/create", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  for (const bk of res.bookings || []) {
+    if (bk.lookupToken) rememberGuestLookupToken(bk.id, bk.lookupToken);
+  }
+  return res;
+}
+
+export function submitPaymentProofApi(payload: {
+  bookingIds: string[];
+  paymentProofUrl?: string;
+  paymentProofNote?: string;
+  lookupToken?: string;
+}): Promise<{
+  success: boolean;
+  latePaymentFlagged: boolean;
+  message: string;
+  bookings: Booking[];
+}> {
+  const fallbackToken =
+    payload.lookupToken ||
+    payload.bookingIds.map((id) => getGuestLookupToken(id)).find(Boolean);
+  return apiJson("/api/bookings/submit-proof", {
+    method: "POST",
+    body: JSON.stringify({ ...payload, lookupToken: fallbackToken }),
+  });
+}
+
+export function fetchMyBookingsApi(): Promise<{
+  bookings: Booking[];
+  reservedCredits: ReservedDepositCredit[];
+}> {
+  return apiJson(`/api/bookings/my`, {}, "firebase");
+}
+
+export function lookupBookingsApi(payload: {
+  ticketCode?: string;
+  phone?: string;
+  lookupToken?: string;
+}): Promise<{
+  bookings: Booking[];
+  reservedCredits: ReservedDepositCredit[];
+}> {
+  return apiJson("/api/bookings/lookup", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function requestPassengerChangeApi(payload: {
+  bookingId: string;
+  requestedName: string;
+  requestedPhone: string;
+  note?: string;
+  verifyPhone?: string;
+}): Promise<{ success: boolean; message: string; booking: Booking }> {
+  return apiJson("/api/bookings/request-passenger-change", {
+    method: "POST",
+    body: JSON.stringify({
+      ...payload,
+      lookupToken: getGuestLookupToken(payload.bookingId),
+    }),
+  });
+}
+
+export interface AdminServerState {
+  bookings: Booking[];
+  tripOps: Record<string, TripOperationConfig>;
+  vehicles: VehicleItem[];
+  drivers: Driver[];
+  customerNotes: Record<string, CustomerProfileNoteRecord>;
+  reservedCredits: ReservedDepositCredit[];
+  limousineConfig: LimousineConfig;
+  transactions?: FinancialTransaction[];
+  debts?: DebtRecord[];
+  auditLogs?: AdminAuditLogEntry[];
+}
+
+export function fetchAdminStateApi(): Promise<AdminServerState> {
+  return apiJson<AdminServerState>("/api/admin/state", {}, true);
+}
+
+export function bootstrapSyncAdminApi(payload: {
+  bookings?: Booking[];
+  drivers?: Driver[];
+  coupons?: Coupon[];
+  limousineConfig?: LimousineConfig;
+}): Promise<AdminServerState> {
+  return apiJson<AdminServerState>(
+    "/api/admin/bootstrap-sync",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function adminConfirmPaymentApi(payload: {
+  bookingIds: string[];
+  transactionCode: string;
+  actualAmountReceived: number;
+  bankReceivedAt?: string;
+  operatorNotes?: string;
+}): Promise<{
+  success: boolean;
+  allocation: {
+    confirmedIds: string[];
+    unconfirmedIds: string[];
+    allocations: Record<string, number>;
+    reason: string;
+  };
+  bookings: Booking[];
+}> {
+  return apiJson(
+    "/api/admin/bookings/confirm-payment",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function adminSetBookingStatusApi(payload: {
+  bookingId: string;
+  status: Booking["status"];
+  note?: string;
+}): Promise<{ success: boolean; booking: Booking }> {
+  return apiJson(
+    "/api/admin/bookings/set-status",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function adminProcessCancelApi(payload: {
+  bookingId: string;
+  action: "auto" | "refund" | "reschedule_free" | "reserve_6_months" | "forfeit";
+  newTravelDate?: string;
+  newDepartureTime?: string;
+  note?: string;
+}): Promise<{ success: boolean; booking: Booking }> {
+  return apiJson(
+    "/api/admin/bookings/process-cancel",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function adminReviewPassengerChangeApi(payload: {
+  bookingId: string;
+  decision: "approve" | "reject";
+  rejectionReason?: string;
+}): Promise<{ success: boolean; booking: Booking }> {
+  return apiJson(
+    "/api/admin/bookings/approve-passenger-change",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function adminSetSurchargeApi(payload: {
+  bookingId: string;
+  pickupSurcharge: number;
+  dropoffSurcharge: number;
+  note?: string;
+}): Promise<{ success: boolean; booking: Booking }> {
+  return apiJson(
+    "/api/admin/bookings/set-surcharge",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function adminSaveTripConfigApi(
+  payload: Partial<TripOperationConfig>
+): Promise<{ success: boolean; tripOp: TripOperationConfig; updatedBookings: Booking[] }> {
+  return apiJson(
+    "/api/admin/trips/config",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function adminVehicleActionApi(payload: {
+  action: "save" | "delete" | "toggle_hide";
+  vehicle: Partial<VehicleItem>;
+}): Promise<{ success: boolean; vehicles: VehicleItem[] }> {
+  return apiJson(
+    "/api/admin/vehicles",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function adminDriverActionApi(payload: {
+  action: "save" | "delete" | "toggle_hide";
+  driver: Partial<Driver>;
+}): Promise<{ success: boolean; drivers: Driver[] }> {
+  return apiJson(
+    "/api/admin/drivers",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function adminSaveCustomerNoteApi(payload: CustomerProfileNoteRecord): Promise<{
+  success: boolean;
+  customerNotes: Record<string, CustomerProfileNoteRecord>;
+}> {
+  return apiJson(
+    "/api/admin/customer-notes",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function adminSaveMocChauZonesApi(payload: {
+  mocChauZones?: MocChauZoneConfig;
+  staticQrUrl?: string;
+}): Promise<{ success: boolean; limousineConfig: LimousineConfig }> {
+  return apiJson(
+    "/api/admin/moc-chau-zones",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+// =========================================================================
+// ADMIN SERVER AUTHENTICATION
+// =========================================================================
+
+export interface AdminAuthStatus {
+  passwordConfigured: boolean;
+  authenticated: boolean;
+  email: string | null;
+  persistentDays: number;
+}
+
+export function fetchAdminAuthStatusApi(): Promise<AdminAuthStatus> {
+  return apiJson<AdminAuthStatus>("/api/admin/auth/status");
+}
+
+export function setupAdminPasswordApi(payload: {
+  password: string;
+  email?: string;
+}): Promise<{ success: boolean; authenticated: boolean; email: string }> {
+  return apiJson("/api/admin/auth/setup", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function loginAdminPasswordApi(password: string): Promise<{
+  success: boolean;
+  authenticated: boolean;
+  email: string;
+  persistentDays: number;
+}> {
+  return apiJson("/api/admin/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+}
+
+export function changeAdminPasswordApi(payload: {
+  currentPassword?: string;
+  newPassword: string;
+}): Promise<{ success: boolean; message: string }> {
+  return apiJson(
+    "/api/admin/auth/change-password",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function logoutAdminApi(): Promise<{ success: boolean }> {
+  return apiJson("/api/admin/auth/logout", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+// =========================================================================
+// FINANCE, RECONCILIATION & DEBT MANAGEMENT
+// =========================================================================
+
+export interface FinanceReportResponse {
+  overview: FinancialOverviewMetrics;
+  tripRows: TripReconciliationRow[];
+  series: RevenueSeriesPoint[];
+  transactions: FinancialTransaction[];
+  debts: DebtRecord[];
+  debtSummary: DebtSummaryMetrics;
+}
+
+export function fetchFinanceReportApi(params: FinanceFilterOptions & {
+  granularity?: "day" | "month";
+}): Promise<FinanceReportResponse> {
+  const q = new URLSearchParams();
+  if (params.period) q.set("period", params.period as ReportPeriodFilter);
+  if (params.referenceDate) q.set("referenceDate", params.referenceDate);
+  if (params.routeSelection) q.set("routeSelection", params.routeSelection);
+  if (params.vehicleId) q.set("vehicleId", params.vehicleId);
+  if (params.status) q.set("status", params.status);
+  if (params.granularity) q.set("granularity", params.granularity);
+  return apiJson<FinanceReportResponse>(`/api/admin/finance/report?${q.toString()}`, {}, true);
+}
+
+export function recordOnBoardingPaymentApi(payload: {
+  bookingId: string;
+  amount: number;
+  method: "cash" | "bank_transfer";
+  type: "remaining_on_boarding" | "extra_surcharge";
+  transactionCode?: string;
+  timestamp?: string;
+  proofUrl?: string;
+  notes?: string;
+}): Promise<{ success: boolean; transaction: FinancialTransaction; booking: Booking }> {
+  return apiJson(
+    "/api/admin/finance/record-payment",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function recordFinanceAdjustmentApi(payload: {
+  bookingId: string;
+  type: Extract<FinancialTransactionType, "refund" | "adjustment">;
+  method: FinancialTransactionMethod;
+  amount: number;
+  transactionCode?: string;
+  adjustmentOfTransactionId?: string;
+  notes: string;
+}): Promise<{ success: boolean; transaction: FinancialTransaction }> {
+  return apiJson(
+    "/api/admin/finance/adjust",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function fetchDebtsApi(): Promise<{ debts: DebtRecord[]; summary: DebtSummaryMetrics }> {
+  return apiJson("/api/admin/debts", {}, true);
+}
+
+export function saveDebtApi(payload: Partial<DebtRecord>): Promise<{
+  success: boolean;
+  debt: DebtRecord;
+  debts: DebtRecord[];
+  summary: DebtSummaryMetrics;
+}> {
+  return apiJson(
+    "/api/admin/debts",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function payDebtApi(
+  debtId: string,
+  payload: {
+    amount: number;
+    method: "bank_transfer" | "cash";
+    transactionCode?: string;
+    note?: string;
+    proofUrl?: string;
+  }
+): Promise<{
+  success: boolean;
+  debt: DebtRecord;
+  debts: DebtRecord[];
+  summary: DebtSummaryMetrics;
+}> {
+  return apiJson(
+    `/api/admin/debts/${encodeURIComponent(debtId)}/pay`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function deleteDebtApi(debtId: string): Promise<{
+  success: boolean;
+  debts: DebtRecord[];
+  summary: DebtSummaryMetrics;
+}> {
+  return apiJson(
+    `/api/admin/debts/${encodeURIComponent(debtId)}`,
+    {
+      method: "DELETE",
+    },
+    true
+  );
+}
+
+// =========================================================================
+// ADMIN ALERTS, AUDIT LOGS, WEB PUSH & VERSIONED BACKUPS
+// =========================================================================
+
+export function fetchAdminAlertsApi(): Promise<{ alerts: AdminAlertItem[] }> {
+  return apiJson("/api/admin/alerts", {}, true);
+}
+
+export function fetchAuditLogsApi(): Promise<{ auditLogs: AdminAuditLogEntry[] }> {
+  return apiJson("/api/admin/audit-logs", {}, true);
+}
+
+export function fetchVapidPublicKeyApi(): Promise<{ publicKey: string; configured: boolean }> {
+  return apiJson("/api/push/vapid-public-key");
+}
+
+export function fetchPushSubscriptionsApi(): Promise<{ subscriptions: PushSubscriptionRecord[] }> {
+  return apiJson("/api/admin/push/subscriptions", {}, true);
+}
+
+export function subscribeAdminPushApi(payload: {
+  subscription: { endpoint: string; keys: { p256dh: string; auth: string } };
+  deviceLabel?: string;
+}): Promise<{
+  success: boolean;
+  subscription: PushSubscriptionRecord;
+  subscriptions: PushSubscriptionRecord[];
+}> {
+  return apiJson(
+    "/api/admin/push/subscribe",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
+export function unsubscribeAdminPushApi(endpointOrId: string): Promise<{
+  success: boolean;
+  subscriptions: PushSubscriptionRecord[];
+}> {
+  return apiJson(
+    "/api/admin/push/unsubscribe",
+    {
+      method: "DELETE",
+      body: JSON.stringify({ endpoint: endpointOrId, id: endpointOrId }),
+    },
+    true
+  );
+}
+
+export function testAdminPushApi(): Promise<{
+  success: boolean;
+  sent: number;
+  failed: number;
+  pruned: number;
+}> {
+  return apiJson(
+    "/api/admin/push/test",
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
+    true
+  );
+}
+
+export interface BackupsListResponse {
+  backups: BackupSnapshotMetadata[];
+  github: {
+    configured: boolean;
+    repo: string;
+    branch: string;
+    hasToken: boolean;
+  };
+}
+
+export interface BackupPreviewResponse {
+  snapshot: BackupSnapshotMetadata;
+  liveCounts: BackupSnapshotMetadata["counts"];
+  snapshotCounts: BackupSnapshotMetadata["counts"];
+  warnings: string[];
+}
+
+export function fetchBackupsApi(): Promise<BackupsListResponse> {
+  return apiJson<BackupsListResponse>("/api/admin/backups", {}, true);
+}
+
+export function createBackupApi(): Promise<{
+  success: boolean;
+  snapshot: BackupSnapshotMetadata;
+  backups: BackupSnapshotMetadata[];
+}> {
+  return apiJson(
+    "/api/admin/backups/create",
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
+    true
+  );
+}
+
+export function previewBackupApi(id: string): Promise<BackupPreviewResponse> {
+  return apiJson(`/api/admin/backups/${encodeURIComponent(id)}/preview`, {}, true);
+}
+
+export function getBackupDownloadUrl(id: string): string {
+  return `/api/admin/backups/${encodeURIComponent(id)}/download`;
+}
+
+export function restoreBackupApi(id: string): Promise<{
+  success: boolean;
+  restoredFrom: string;
+  preRestoreBackup: BackupSnapshotMetadata;
+  backups: BackupSnapshotMetadata[];
+}> {
+  return apiJson(
+    `/api/admin/backups/${encodeURIComponent(id)}/restore`,
+    {
+      method: "POST",
+      body: JSON.stringify({ confirmRestore: true }),
+    },
+    true
+  );
+}
+
+export function importBackupJsonApi(payload: unknown): Promise<{
+  success: boolean;
+  restoredFrom: string;
+  preRestoreBackup: BackupSnapshotMetadata;
+  backups: BackupSnapshotMetadata[];
+}> {
+  return apiJson(
+    "/api/admin/backups/import",
+    {
+      method: "POST",
+      body: JSON.stringify({ payload, confirmRestore: true }),
+    },
+    true
+  );
+}

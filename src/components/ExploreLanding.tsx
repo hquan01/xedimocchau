@@ -1,5 +1,5 @@
 import React, {useEffect,useState} from 'react';
-import {CloudSun,Sparkles,Flower2,BookOpen,MapPin,Flame,Bus,Car,Bike,House,UtensilsCrossed,Ticket,ArrowRight,Heart,ChevronRight,ChevronLeft,UsersRound,ArrowUpRight,CheckCircle2,Route} from 'lucide-react';
+import {CloudSun,Sparkles,Flower2,BookOpen,MapPin,Flame,Bus,Car,Bike,House,UtensilsCrossed,Ticket,ArrowRight,Heart,ChevronRight,ChevronLeft,UsersRound,ArrowUpRight,CheckCircle2,Route,ShieldCheck} from 'lucide-react';
 import {useSiteContent,HomeTile} from '../lib/siteContent';
 import type {GuideArticle} from '../types';
 import {getContentMetrics,EMPTY_METRICS,type MetricsSnapshot} from '../lib/growthMetrics';
@@ -7,7 +7,7 @@ import {selectFeaturedStories} from '../lib/featuredStories';
 import TikTokShowcase from './TikTokShowcase';
 
 interface Props {setActiveTab:(tab:string)=>void;onOpenArticle:(articleId:string)=>void;onOpenLimousineBooking:()=>void;openMotorbike:()=>void;openAuth:()=>void;isSignedIn:boolean;articles:GuideArticle[]}
-const icons:Record<string,React.ComponentType<any>>={'cloud-sun':CloudSun,users:UsersRound,sparkles:Sparkles,flower:Flower2,'book-open':BookOpen,'map-pin':MapPin,flame:Flame,bus:Bus,car:Car,bike:Bike,home:House,utensils:UtensilsCrossed,ticket:Ticket};
+const icons:Record<string,React.ComponentType<any>>={'cloud-sun':CloudSun,users:UsersRound,sparkles:Sparkles,flower:Flower2,'book-open':BookOpen,'map-pin':MapPin,flame:Flame,bus:Bus,car:Car,bike:Bike,home:House,utensils:UtensilsCrossed,ticket:Ticket,route:Route,'shield-check':ShieldCheck};
 
 export default function ExploreLanding({setActiveTab,onOpenArticle,onOpenLimousineBooking,openMotorbike,openAuth,isSignedIn,articles}:Props){
   const {content}=useSiteContent();
@@ -71,21 +71,33 @@ export default function ExploreLanding({setActiveTab,onOpenArticle,onOpenLimousi
     }
     navigate(tile.target);
   };
-  // The published Firebase site config may predate the new Community tile.
-  // Add it visibly after Weather without discarding any saved tile order.
+  // The published Firebase site config may predate newer pinned tiles.
+  // Pin Community, Travel Plan, and Check Uy Tín visibly without discarding saved tiles.
   const communityTile:HomeTile={
     id:'community',title:'Cộng đồng',subtitle:'Hỏi đáp · nhóm Zalo',
     icon:'users',target:'community',visible:true
   };
-  const otherTiles=content.tiles.filter(x=>x.id!=='community'&&x.visible);
-  const communitySaved=content.tiles.find(x=>x.id==='community');
-  const pinnedCommunity={...communityTile,...communitySaved,target:'community',visible:true};
+  const travelPlanTile:HomeTile={
+    id:'travel-plan',title:'Travel Plan',subtitle:'Tự tạo lịch & Story 9:16',
+    icon:'route',target:'travel_plan',visible:true
+  };
+  const trustCheckTile:HomeTile={
+    id:'trust-check',title:'Check Uy Tín',subtitle:'Page · Homestay · Sale',
+    icon:'shield-check',target:'trust_check',visible:true
+  };
+  const pinnedIds=new Set(['community','travel-plan','trust-check']);
+  const otherTiles=content.tiles.filter(x=>!pinnedIds.has(x.id)&&x.visible);
+  const pinnedCommunity={...communityTile,...content.tiles.find(x=>x.id==='community'),target:'community',visible:true};
+  const pinnedTravelPlan={...travelPlanTile,...content.tiles.find(x=>x.id==='travel-plan'),icon:'route',target:'travel_plan',visible:true};
+  const pinnedTrustCheck={...trustCheckTile,...content.tiles.find(x=>x.id==='trust-check'),icon:'shield-check',target:'trust_check',visible:true};
   const weatherPosition=otherTiles.findIndex(x=>x.id==='weather');
   const communityPosition=weatherPosition<0?0:weatherPosition+1;
   const tiles=[
     ...otherTiles.slice(0,communityPosition),
     pinnedCommunity,
-    ...otherTiles.slice(communityPosition)
+    ...otherTiles.slice(communityPosition),
+    pinnedTravelPlan,
+    pinnedTrustCheck
   ];
   const hot=selectFeaturedStories(content,articles,metrics);
   return <div className="bg-[#f7faf7] text-[#17382b] pb-28 min-h-screen" id="explore_mobile_home">
@@ -114,24 +126,25 @@ export default function ExploreLanding({setActiveTab,onOpenArticle,onOpenLimousi
           </div>
         </>}
       </section>
-      {/* A clear first action above the content directory, with no fabricated social proof. */}
+      {/* A clear first action above the content directory, with transparent pricing & quick utilities. */}
       <section className="mc-trip-starter relative overflow-hidden rounded-[26px] border border-emerald-100 bg-white p-4 sm:p-6 shadow-[0_12px_35px_rgba(21,61,41,.06)]" aria-label="Bắt đầu chuyến đi Mộc Châu">
         <div className="absolute -top-16 -right-14 h-48 w-48 rounded-full bg-emerald-100/55 blur-3xl pointer-events-none" aria-hidden="true"/>
         <div className="relative flex flex-col lg:flex-row lg:items-center gap-4 lg:gap-7">
           <div className="flex-1 min-w-0 space-y-1.5">
-            <p className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-[.12em] text-emerald-700"><Sparkles className="w-4 h-4" aria-hidden="true"/> Khởi đầu chuyến đi thật dễ</p>
+            <p className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-[.12em] text-emerald-700"><Sparkles className="w-4 h-4" aria-hidden="true"/> Limousine từ 280k · Xe ghép từ 320k</p>
             <h1 className="text-[23px] sm:text-[28px] font-black tracking-tight leading-tight text-[#123d2a]">Mộc Châu đang chờ bạn khám phá</h1>
-            <p className="text-[13px] sm:text-sm leading-relaxed text-stone-600 max-w-[550px]">Tìm điểm chơi, hỏi kinh nghiệm và chọn chuyến xe phù hợp — tất cả ngay tại đây.</p>
+            <p className="text-[13px] sm:text-sm leading-relaxed text-stone-600 max-w-[560px]">Đặt xe QT Limousine, tự thiết kế Travel Plan xuất Story 9:16 và check uy tín homestay/sale chỉ trong một chạm.</p>
           </div>
-          <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row gap-2.5 lg:min-w-[250px] xl:min-w-0">
-            <button type="button" onClick={onOpenLimousineBooking} className="mc-primary-action min-h-[52px] px-5 py-3 rounded-2xl font-extrabold text-sm text-white bg-[#1b4332] flex items-center justify-center gap-2 shadow-[0_8px_22px_rgba(27,67,50,.2)] hover:bg-[#276749] transition-[transform,background-color,box-shadow] active:scale-[.98]"><Bus className="w-5 h-5" aria-hidden="true"/> Tìm chuyến & đặt xe <ArrowUpRight className="w-4 h-4" aria-hidden="true"/></button>
-            <button type="button" onClick={()=>navigate('trip')} className="mc-secondary-action min-h-[52px] px-5 py-3 rounded-2xl font-bold text-sm text-[#1b4332] bg-emerald-50 border border-emerald-200 flex items-center justify-center gap-2 hover:bg-emerald-100 transition-colors"><Route className="w-5 h-5" aria-hidden="true"/> Lên lịch trình <ArrowRight className="w-4 h-4" aria-hidden="true"/></button>
+          <div className="flex flex-col sm:flex-row flex-wrap gap-2.5 lg:justify-end">
+            <button type="button" onClick={onOpenLimousineBooking} className="mc-primary-action min-h-[50px] px-5 py-3 rounded-2xl font-extrabold text-sm text-white bg-[#1b4332] flex items-center justify-center gap-2 shadow-[0_8px_22px_rgba(27,67,50,.2)] hover:bg-[#276749] transition-[transform,background-color,box-shadow] active:scale-[.98] cursor-pointer"><Bus className="w-5 h-5" aria-hidden="true"/> Đặt xe QT <ArrowUpRight className="w-4 h-4" aria-hidden="true"/></button>
+            <button type="button" onClick={()=>navigate('travel_plan')} className="mc-secondary-action min-h-[50px] px-4 py-3 rounded-2xl font-bold text-sm text-[#1b4332] bg-emerald-50 border border-emerald-200 flex items-center justify-center gap-2 hover:bg-emerald-100 transition-colors cursor-pointer"><Route className="w-4 h-4" aria-hidden="true"/> Travel Plan</button>
+            <button type="button" onClick={()=>navigate('trust_check')} className="mc-secondary-action min-h-[50px] px-4 py-3 rounded-2xl font-bold text-sm text-[#1b4332] bg-stone-50 border border-stone-200 flex items-center justify-center gap-2 hover:bg-emerald-50 transition-colors cursor-pointer"><ShieldCheck className="w-4 h-4" aria-hidden="true"/> Check Uy Tín</button>
           </div>
         </div>
         <div className="relative mt-4 pt-3.5 border-t border-emerald-100 flex flex-wrap gap-x-5 gap-y-2 text-[11px] sm:text-xs font-semibold text-emerald-900/80">
-          <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-emerald-700" aria-hidden="true"/> Chọn ngày & giờ đi</span>
-          <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-emerald-700" aria-hidden="true"/> Xem điểm đón trả</span>
-          <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-emerald-700" aria-hidden="true"/> Quản lý vé trên website</span>
+          <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-emerald-700" aria-hidden="true"/> Đón trả tận nơi Hà Nội – Mộc Châu</span>
+          <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-emerald-700" aria-hidden="true"/> Tự tạo lịch & xuất Story 9:16</span>
+          <span className="inline-flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4 text-emerald-700" aria-hidden="true"/> Check uy tín trước khi chuyển cọc</span>
         </div>
       </section>
       <section className="space-y-3.5">
@@ -168,17 +181,6 @@ export default function ExploreLanding({setActiveTab,onOpenArticle,onOpenLimousi
             </div>
           </button>)}
         </div>
-      </section>
-      <section className="relative overflow-hidden rounded-[26px] bg-[#143c2b] p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-white border border-[#255b44] shadow-[0_16px_35px_rgba(11,48,30,.15)]">
-        <div className="absolute -top-20 -right-20 h-56 w-56 rounded-full bg-emerald-400/10 blur-2xl pointer-events-none"/>
-        <div className="relative"><p className="text-[11px] font-black tracking-widest uppercase text-emerald-200">Đặt xe QT Limousine</p>
-          <h2 className="text-xl sm:text-2xl font-black tracking-tight mt-1">Chọn chuyến đi phù hợp với bạn</h2>
-          <p className="text-[13px] sm:text-sm text-emerald-50/90 mt-1">Kiểm tra ngày, giờ và điểm đón trả trước khi xác nhận đặt vé.</p></div>
-        <button type="button" onClick={onOpenLimousineBooking} className="relative shrink-0 rounded-2xl bg-white text-[#17452f] hover:bg-emerald-50 font-extrabold text-sm px-5 py-3.5 min-h-[50px] transition-colors">Xem chuyến & đặt xe <ArrowUpRight className="inline w-4 h-4 ml-1"/></button>
-      </section>
-      <section className="bg-gradient-to-br from-[#e2f5eb] to-white rounded-[24px] p-5 sm:p-7 flex flex-col sm:flex-row sm:items-center gap-4 border border-emerald-100">
-        <div className="flex-1 min-w-0"><p className="text-[11px] tracking-widest uppercase font-black text-emerald-700">Gợi ý hành trình</p><h2 className="text-lg sm:text-xl font-black mt-1">Lên lịch trình Mộc Châu cùng AI</h2><p className="text-[13px] sm:text-sm text-stone-600 mt-1">Dựa theo ngày đi, nhóm khách, sở thích và ngân sách của bạn.</p></div>
-        <button onClick={()=>navigate('trip')} className="rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-3.5 min-h-[48px] text-sm font-bold transition-colors">Lập chuyến đi <ArrowRight className="inline w-4 h-4 ml-1"/></button>
       </section>
       <TikTokShowcase videoLinks={content.tiktokVideoLinks||[]}/>
       {!isSignedIn&&<button onClick={openAuth} className="group w-full flex items-center gap-3.5 p-4 sm:p-5 rounded-[22px] bg-white border border-emerald-100 shadow-sm hover:shadow-md text-left transition-shadow"><span className="w-12 h-12 rounded-2xl bg-emerald-50 grid place-items-center shrink-0"><Heart className="w-6 h-6 text-emerald-700"/></span><span className="flex-1"><strong className="block text-[14px] sm:text-base">Tham gia hội viên QT Limousine</strong><small className="block text-[12px] sm:text-[13px] text-stone-600 mt-1">Quản lý vé, tích điểm theo ghế và sử dụng voucher khi đủ điều kiện.</small></span><ChevronRight className="w-5 h-5 text-emerald-700 shrink-0 group-hover:translate-x-0.5 transition-transform"/></button>}

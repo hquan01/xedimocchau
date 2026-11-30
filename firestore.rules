@@ -113,39 +113,42 @@ service cloud.firestore {
     // 2. Bookings collection: Secure Order Data
     // ==========================================
     match /bookings/{bookingId} {
-      allow get: if true;
+      allow get: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
 
       allow create: if isValidId(bookingId) && isValidBooking(incoming()) && (
         isAdmin() ||
         (
-          incoming().status == 'pending' &&
+          incoming().status in ['pending', 'awaiting_payment'] &&
           (!isSignedIn() || incoming().get('userId', '') == request.auth.uid || incoming().get('userId', '') == '')
         )
       );
 
-      allow update: if isValidId(bookingId) && (
-        isAdmin() ||
-        (
-          isOwner(existing().get('userId', '')) &&
-          incoming().status == 'cancelled' &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['status'])
-        ) ||
-        (
-          // Customer reporting 50% deposit transfer
-          incoming().diff(existing()).affectedKeys().hasOnly(['paymentReported', 'paymentReportedAt'])
-        )
-      );
+      // Customer self-cancellation and direct client status edits are disabled;
+      // Only Admin or verified server endpoints update bookings.
+      allow update: if isValidId(bookingId) && isAdmin();
 
       allow delete: if isAdmin();
     }
 
     // ==========================================
-    // 3. Blocked Seats collection
+    // 3. Blocked Seats & Operations collections
     // ==========================================
     match /blocked_seats/{seatId} {
       allow read: if true;
       allow write: if isAdmin();
+    }
+
+    match /vehicles/{vehicleId} {
+      allow read, write: if isAdmin();
+    }
+
+    match /trip_operations/{tripKey} {
+      allow read, write: if isAdmin();
+    }
+
+    match /customer_profiles/{phoneKey} {
+      allow read, write: if isAdmin();
     }
 
     // ==========================================
@@ -173,9 +176,12 @@ service cloud.firestore {
     // 6. Notifications collection
     // ==========================================
     match /notifications/{notificationId} {
-      allow read: if true;
-      allow create: if true;
-      allow update, delete: if isAdmin() || true;
+      allow read: if isAdmin() || (isSignedIn() && resource.data.get('userId', '') == request.auth.uid);
+      allow create: if isAdmin() || (isSignedIn() && incoming().get('userId', '') == request.auth.uid) || (
+        incoming().keys().hasOnly(['id', 'title', 'message', 'timestamp', 'type', 'isRead', 'deviceId', 'targetPhone', 'userId', 'metadata']) &&
+        incoming().isRead == false
+      );
+      allow update, delete: if isAdmin();
     }
 
     // ==========================================

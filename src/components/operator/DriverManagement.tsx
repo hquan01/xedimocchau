@@ -1,18 +1,33 @@
 import React, { useState } from "react";
-import { Driver } from "../../types";
-import { Plus, Trash2, Edit3, Car, Phone, Shield, Search, Check, X, AlertCircle, PhoneCall, Copy, UserCheck } from "lucide-react";
+import { Driver, VehicleItem } from "../../types";
+import { Plus, Trash2, Edit3, Car, Phone, Shield, Search, Check, X, AlertCircle, PhoneCall, Copy, UserCheck, Eye, EyeOff, Bus } from "lucide-react";
+import { adminDriverActionApi, adminVehicleActionApi } from "../../lib/bookingApi";
 
 interface DriverManagementProps {
   drivers: Driver[];
   onUpdateDrivers: (updated: Driver[]) => void;
+  vehicles?: VehicleItem[];
+  onRefreshServerState?: () => Promise<void> | void;
 }
 
 export default function DriverManagement({
   drivers = [],
   onUpdateDrivers,
+  vehicles = [],
+  onRefreshServerState,
 }: DriverManagementProps) {
+  const [activeSubTab, setActiveSubTab] = useState<"drivers" | "vehicles">("drivers");
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "busy" | "off">("all");
+
+  // Vehicle CRUD modal state
+  const [isVehicleModalOpen, setIsVehicleModalOpen] = useState(false);
+  const [editingVehicle, setEditingVehicle] = useState<VehicleItem | null>(null);
+  const [vehPlate, setVehPlate] = useState("");
+  const [vehModel, setVehModel] = useState("DCar Limousine VIP");
+  const [vehCapacity, setVehCapacity] = useState<number>(11);
+  const [vehNote, setVehNote] = useState("");
+  const [vehSaving, setVehSaving] = useState(false);
   
   // Modal state for Add/Edit
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -76,27 +91,11 @@ export default function DriverManagement({
       return;
     }
 
+    let nextList: Driver[];
+    let savedDriver: Driver;
     if (editingDriver) {
-      // Edit existing
-      const updated = drivers.map((dr) =>
-        dr.id === editingDriver.id
-          ? {
-              ...dr,
-              name: formName.trim(),
-              phone: formPhone.trim(),
-              plate: formPlate.trim().toUpperCase(),
-              carType: formCarType.trim(),
-              experienceYears: Number(formExperience) || 0,
-              status: formStatus,
-              note: formNote.trim(),
-            }
-          : dr
-      );
-      onUpdateDrivers(updated);
-    } else {
-      // Add new
-      const newDriver: Driver = {
-        id: `dr_${Date.now()}`,
+      savedDriver = {
+        ...editingDriver,
         name: formName.trim(),
         phone: formPhone.trim(),
         plate: formPlate.trim().toUpperCase(),
@@ -105,8 +104,25 @@ export default function DriverManagement({
         status: formStatus,
         note: formNote.trim(),
       };
-      onUpdateDrivers([...drivers, newDriver]);
+      nextList = drivers.map((dr) => (dr.id === editingDriver.id ? savedDriver : dr));
+    } else {
+      savedDriver = {
+        id: `dr_${Date.now()}`,
+        name: formName.trim(),
+        phone: formPhone.trim(),
+        plate: formPlate.trim().toUpperCase(),
+        carType: formCarType.trim(),
+        experienceYears: Number(formExperience) || 0,
+        status: formStatus,
+        note: formNote.trim(),
+        isHidden: false,
+      };
+      nextList = [...drivers, savedDriver];
     }
+    onUpdateDrivers(nextList);
+    void adminDriverActionApi({ action: "save", driver: savedDriver })
+      .then(() => onRefreshServerState?.())
+      .catch(console.warn);
 
     setIsModalOpen(false);
     setEditingDriver(null);
@@ -114,10 +130,27 @@ export default function DriverManagement({
 
   // Quick toggle status
   const handleQuickStatusChange = (driverId: string, nextStatus: "active" | "busy" | "off") => {
+    const target = drivers.find((d) => d.id === driverId);
     const updated = drivers.map((dr) =>
       dr.id === driverId ? { ...dr, status: nextStatus } : dr
     );
     onUpdateDrivers(updated);
+    if (target) {
+      void adminDriverActionApi({ action: "save", driver: { ...target, status: nextStatus } })
+        .then(() => onRefreshServerState?.())
+        .catch(console.warn);
+    }
+  };
+
+  // Toggle hide driver
+  const handleToggleHideDriver = (driver: Driver) => {
+    const updated = drivers.map((dr) =>
+      dr.id === driver.id ? { ...dr, isHidden: !dr.isHidden } : dr
+    );
+    onUpdateDrivers(updated);
+    void adminDriverActionApi({ action: "toggle_hide", driver: { id: driver.id } })
+      .then(() => onRefreshServerState?.())
+      .catch(console.warn);
   };
 
   // Delete driver
@@ -125,6 +158,62 @@ export default function DriverManagement({
     const updated = drivers.filter((dr) => dr.id !== driverId);
     onUpdateDrivers(updated);
     setDeleteConfirmId(null);
+    void adminDriverActionApi({ action: "delete", driver: { id: driverId } })
+      .then(() => onRefreshServerState?.())
+      .catch(console.warn);
+  };
+
+  const openAddVehicleModal = () => {
+    setEditingVehicle(null);
+    setVehPlate("");
+    setVehModel("DCar Limousine VIP");
+    setVehCapacity(11);
+    setVehNote("");
+    setIsVehicleModalOpen(true);
+  };
+
+  const openEditVehicleModal = (v: VehicleItem) => {
+    setEditingVehicle(v);
+    setVehPlate(v.plate);
+    setVehModel(v.model);
+    setVehCapacity(v.capacity);
+    setVehNote(v.note || "");
+    setIsVehicleModalOpen(true);
+  };
+
+  const handleSaveVehicle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!vehModel.trim() || !vehPlate.trim()) return;
+    setVehSaving(true);
+    try {
+      await adminVehicleActionApi({
+        action: "save",
+        vehicle: {
+          id: editingVehicle?.id,
+          plate: vehPlate.trim().toUpperCase(),
+          model: vehModel.trim(),
+          capacity: Math.max(1, Number(vehCapacity) || 11),
+          status: editingVehicle?.status || "active",
+          isHidden: editingVehicle?.isHidden || false,
+          note: vehNote.trim(),
+        },
+      });
+      await onRefreshServerState?.();
+      setIsVehicleModalOpen(false);
+    } catch (err: any) {
+      alert(err?.message || "Không thể lưu thông tin xe.");
+    } finally {
+      setVehSaving(false);
+    }
+  };
+
+  const handleVehicleAction = async (action: "delete" | "toggle_hide", id: string) => {
+    try {
+      await adminVehicleActionApi({ action, vehicle: { id } });
+      await onRefreshServerState?.();
+    } catch (err: any) {
+      alert(err?.message || "Lỗi cập nhật xe.");
+    }
   };
 
   // Copy phone helper
@@ -171,15 +260,185 @@ export default function DriverManagement({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenAddModal}
-          className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-md shadow-emerald-700/20 transition-all cursor-pointer shrink-0 active:scale-95"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Thêm Lái Xe Mới</span>
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveSubTab("drivers")}
+            className={`px-4 py-2.5 rounded-xl text-xs font-black uppercase cursor-pointer ${
+              activeSubTab === "drivers"
+                ? "bg-[#1b4332] text-white shadow-sm"
+                : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+            }`}
+          >
+            Tài xế ({drivers.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveSubTab("vehicles")}
+            className={`px-4 py-2.5 rounded-xl text-xs font-black uppercase cursor-pointer ${
+              activeSubTab === "vehicles"
+                ? "bg-[#1b4332] text-white shadow-sm"
+                : "bg-stone-100 text-stone-700 hover:bg-stone-200"
+            }`}
+          >
+            Phương tiện ({vehicles.length})
+          </button>
+          <button
+            type="button"
+            onClick={activeSubTab === "drivers" ? handleOpenAddModal : openAddVehicleModal}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-2 shadow-md shadow-emerald-700/20 transition-all cursor-pointer shrink-0 active:scale-95"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{activeSubTab === "drivers" ? "Thêm Lái Xe Mới" : "Thêm Xe Mới"}</span>
+          </button>
+        </div>
       </div>
+
+      {activeSubTab === "vehicles" && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {vehicles.map((v) => (
+              <div
+                key={v.id}
+                className={`rounded-2xl border p-5 space-y-3 ${
+                  v.isHidden ? "bg-stone-100/80 border-stone-300 opacity-75" : "bg-white border-stone-200"
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <Bus className="w-4 h-4 text-emerald-700" />
+                      <h4 className="font-black text-stone-900 text-sm">{v.model}</h4>
+                    </div>
+                  </div>
+                  <span className="font-mono font-black text-xs bg-emerald-50 text-emerald-900 border border-emerald-200 px-2 py-0.5 rounded-lg">
+                    {v.capacity} chỗ
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between bg-stone-50 px-3 py-2 rounded-xl border border-stone-200 text-xs">
+                  <span className="font-bold text-stone-500">Biển số:</span>
+                  <span className="font-mono font-black text-stone-900">{v.plate}</span>
+                </div>
+
+                {v.note && <p className="text-[11px] text-stone-600 italic">{v.note}</p>}
+
+                <div className="flex items-center gap-2 pt-2 border-t border-stone-100">
+                  <button
+                    type="button"
+                    onClick={() => openEditVehicleModal(v)}
+                    className="flex-1 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" /> Sửa
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleVehicleAction("toggle_hide", v.id)}
+                    className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1"
+                    title={v.isHidden ? "Hiện lại xe" : "Ẩn xe"}
+                  >
+                    {v.isHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    <span>{v.isHidden ? "Hiện" : "Ẩn"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleVehicleAction("delete", v.id)}
+                    className="p-2 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-xl cursor-pointer"
+                    title="Xóa xe"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {isVehicleModalOpen && (
+            <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-[130]">
+              <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-base font-black text-[#1b4332]">
+                    {editingVehicle ? "Cập nhật phương tiện" : "Thêm phương tiện mới"}
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setIsVehicleModalOpen(false)}
+                    className="p-1.5 rounded-full hover:bg-stone-100 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <form onSubmit={handleSaveVehicle} className="space-y-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-stone-700 block mb-1">Dòng xe / Tên xe *</label>
+                    <input
+                      type="text"
+                      required
+                      value={vehModel}
+                      onChange={(e) => setVehModel(e.target.value)}
+                      placeholder="VD: QT Limousine DCar 11 chỗ #01"
+                      className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-bold"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-bold text-stone-700 block mb-1">Biển số *</label>
+                      <input
+                        type="text"
+                        required
+                        value={vehPlate}
+                        onChange={(e) => setVehPlate(e.target.value)}
+                        placeholder="29F-088.11"
+                        className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-mono font-bold uppercase"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-stone-700 block mb-1">Sức chứa (ghế) *</label>
+                      <input
+                        type="number"
+                        required
+                        min={1}
+                        max={45}
+                        value={vehCapacity}
+                        onChange={(e) => setVehCapacity(Math.max(1, Number(e.target.value) || 1))}
+                        className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs font-mono font-bold"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-stone-700 block mb-1">Ghi chú</label>
+                    <input
+                      type="text"
+                      value={vehNote}
+                      onChange={(e) => setVehNote(e.target.value)}
+                      className="w-full px-3 py-2 border border-stone-300 rounded-xl text-xs"
+                    />
+                  </div>
+                  <div className="flex gap-2 pt-2">
+                    <button
+                      type="submit"
+                      disabled={vehSaving}
+                      className="flex-1 py-2.5 bg-[#1b4332] text-white rounded-xl text-xs font-black cursor-pointer"
+                    >
+                      {vehSaving ? "Đang lưu..." : "Lưu phương tiện"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsVehicleModalOpen(false)}
+                      className="px-4 py-2.5 bg-stone-100 rounded-xl text-xs font-bold cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeSubTab === "drivers" && (
+        <>
 
       {/* Overview Stat Widgets */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
@@ -367,7 +626,17 @@ export default function DriverManagement({
                     className="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-700 px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                   >
                     <Edit3 className="w-3.5 h-3.5 text-stone-600" />
-                    <span>Chỉnh sửa</span>
+                    <span>Sửa</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleHideDriver(driver)}
+                    className="px-2.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 rounded-xl text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
+                    title={driver.isHidden ? "Hiện lại tài xế" : "Ẩn tài xế"}
+                  >
+                    {driver.isHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                    <span>{driver.isHidden ? "Hiện" : "Ẩn"}</span>
                   </button>
 
                   {deleteConfirmId === driver.id ? (
@@ -605,6 +874,8 @@ export default function DriverManagement({
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

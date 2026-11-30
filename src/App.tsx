@@ -1,5 +1,5 @@
 import React, { useState, lazy, Suspense } from "react";
-import { ArrowLeft, House, ShieldCheck } from "lucide-react";
+import { ArrowLeft, House } from "lucide-react";
 import { doc, deleteDoc, writeBatch, collection, onSnapshot } from "firebase/firestore";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
@@ -33,6 +33,7 @@ const PaymentModal = lazy(() => import("./components/PaymentModal"));
 const AuthModal = lazy(() => import("./components/AuthModal"));
 const OperatorPanel = lazy(() => import("./components/OperatorPanel"));
 const AdminPasswordSetup = lazy(() => import("./components/AdminPasswordSetup"));
+const AdminLoginScreen = lazy(() => import("./components/AdminLoginScreen"));
 const CustomerDashboard = lazy(() => import("./components/CustomerDashboard"));
 const TripPrepView = lazy(() => import("./components/TripPrepView"));
 const ExploreAroundView = lazy(() => import("./components/ExploreAroundView"));
@@ -40,6 +41,8 @@ const MocChauTodayView = lazy(() => import("./components/MocChauTodayView"));
 const CommunityView = lazy(() => import("./components/CommunityView"));
 const TripHubView = lazy(() => import("./components/TripHubView"));
 const ServicesHubView = lazy(() => import("./components/ServicesHubView"));
+const TravelPlanStudio = lazy(() => import("./components/TravelPlanStudio"));
+const TrustCheckView = lazy(() => import("./components/TrustCheckView"));
 
 import { Booking, AppNotification } from "./types";
 import { useFirebaseSync } from "./hooks/useFirebaseSync";
@@ -58,15 +61,21 @@ import {
   getDeviceId
 } from "./lib/firebaseUtils";
 import { isOwnerEmail } from "./lib/simpleAuth";
+import { logoutAdminApi } from "./lib/bookingApi";
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<string>(()=>
-    new URLSearchParams(window.location.search).has('bai-viet')?'guide':
-      new URLSearchParams(window.location.search).get('dat-xe')==='1'?'limousine':'explore');
-  const [openedGuideArticleId,setOpenedGuideArticleId] = useState<string | null>(()=>
-    new URLSearchParams(window.location.search).get('bai-viet'));
-  const [adminPin, setAdminPin] = useState("");
-  const [adminPinError, setAdminPinError] = useState("");
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    const pathname = window.location.pathname;
+    if (pathname === "/admin" || pathname.startsWith("/admin/")) return "operator";
+    const qs = new URLSearchParams(window.location.search);
+    if (qs.has("bai-viet")) return "guide";
+    if (qs.get("dat-xe") === "1") return "limousine";
+    return "explore";
+  });
+  const [openedGuideArticleId, setOpenedGuideArticleId] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).get("bai-viet")
+  );
+  const [requestedAdminModule, setRequestedAdminModule] = useState<string | null>(null);
   useSEO(activeTab);
   const [limousineSubTab, setLimousineSubTab] = useState<"limousine" | "shared" | "charter">("limousine");
   const [isMotorbikeOpen, setIsMotorbikeOpen] = useState(false);
@@ -113,10 +122,23 @@ export default function App() {
     currentUser,
     setCurrentUser,
     authReady,
+    adminSessionAuth,
+    setAdminSessionAuth,
+    refreshAdminAuthStatus,
+    isOperatorAuthenticated,
     users,
     bookings,
+    setBookings,
     allBookings,
+    setAllBookings,
     blockedSeats,
+    vehicles,
+    tripOps,
+    customerNotes,
+    reservedCredits,
+    debts,
+    auditLogs,
+    refreshServerState,
     combos,
     setCombos,
     accommodations,
@@ -149,7 +171,7 @@ export default function App() {
     if(!authReady || currentUser?.role!=="customer" || !currentUser.id)return;
     const recorded=new Set(currentUser.rewardedBookingIds||[]);
     const eligible=allBookings.filter(b=>b.userId===currentUser.id &&
-      (b.status==="success"||b.status==="completed") && !recorded.has(b.id)).slice(0,25);
+      (b.status==="success"||b.status==="completed"||b.status==="confirmed") && !recorded.has(b.id)).slice(0,25);
     eligible.forEach(b=>{
       const key=currentUser.id+":"+b.id;
       if(rewardsReconciledRef.current.has(key))return;
@@ -162,6 +184,11 @@ export default function App() {
   // Local storage synchronized bookings list
   const [isBookingListOpen, setIsBookingListOpen] = useState(false);
   const [activePaymentBooking, setActivePaymentBooking] = useState<Booking | null>(null);
+  const [activePaymentRelated, setActivePaymentRelated] = useState<Booking[] | undefined>(undefined);
+  const handleOpenPayment = (bk: Booking, related?: Booking[]) => {
+    setActivePaymentBooking(bk);
+    setActivePaymentRelated(related);
+  };
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [selectedCategoryItem, setSelectedCategoryItem] = useState<any | null>(null);
 
@@ -465,11 +492,10 @@ export default function App() {
     }
   };
 
-  const handleCancelBooking = async (id: string) => {
-    const bk = bookings.find(b => b.id === id);
-    if (bk) {
-       await updateBookingStatusWithRewards(id,"cancelled");
-    }
+  const handleCancelBooking = async (_id: string) => {
+    alert(
+      "Khách hàng không tự hủy vé trực tuyến. Vui lòng liên hệ Zalo 0971.050.324 để Admin đối chiếu chính sách hủy/bảo lưu và xử lý."
+    );
   };
 
   const handleDeleteBooking = async (id: string) => {
@@ -477,12 +503,36 @@ export default function App() {
     forgetDeviceBooking(id);
   };
 
-  const handleConfirmPaymentSuccess = async (id: string, newTotal?: number) => {
-    console.log("Deposit payment reported for booking:", id, "New Price:", newTotal);
+  const mergeUpdatedBookingsIntoState = (incoming?: Booking[]) => {
+    if (!incoming || incoming.length === 0) return;
+    const byId = new Map(incoming.map((item) => [item.id, item]));
+    setBookings((prev) => {
+      const next = [...prev];
+      for (const item of incoming) {
+        const idx = next.findIndex((b) => b.id === item.id);
+        if (idx >= 0) next[idx] = { ...next[idx], ...item };
+        else next.unshift(item);
+      }
+      return next;
+    });
+    setAllBookings((prev) => {
+      if (prev.length === 0) return prev;
+      return prev.map((b) => (byId.has(b.id) ? { ...b, ...byId.get(b.id)! } : b));
+    });
+  };
+
+  const handleConfirmPaymentSuccess = async (
+    id: string,
+    newTotal?: number,
+    updatedBookings?: Booking[]
+  ) => {
+    if (updatedBookings && updatedBookings.length > 0) {
+      mergeUpdatedBookingsIntoState(updatedBookings);
+      void refreshServerState();
+      return;
+    }
     const bk = bookings.find(b => b.id === id) || allBookings.find(b => b.id === id);
     if (!bk) return;
-    
-    // Record payment report flag while strictly maintaining pending status until Admin verifies
     const bookingToUpdate: Booking = {
       ...bk,
       paymentReported: true,
@@ -492,6 +542,7 @@ export default function App() {
       bookingToUpdate.totalPrice = newTotal;
     }
     await updateBookingStatusInFirebase(id, bookingToUpdate);
+    void refreshServerState();
   };
 
   const handleSearchLimousine = (from: string, to: string, date: string, time: string = "all", pickup?: string, dropoff?: string) => {
@@ -560,13 +611,22 @@ export default function App() {
 
   const handleSignOut = async () => {
     try {
+      await logoutAdminApi();
+    } catch {
+      // ignore
+    }
+    try {
       await signOut(auth);
     } catch (err) {
       console.error("Firebase signOut error", err);
     }
+    setAdminSessionAuth((prev) => ({ ...prev, authenticated: false, email: null }));
     localStorage.removeItem("mock_admin_session");
     localStorage.removeItem("xedimocchau_current_user");
     setCurrentUser(null);
+    if (window.location.pathname.startsWith("/admin")) {
+      window.history.replaceState({}, "", "/");
+    }
     setActiveTab("explore");
   };
 
@@ -625,7 +685,7 @@ export default function App() {
       case "di-chuyen":
         title = "Di Chuyển & Xe Limousine VIP";
         desc = "Dịch vụ xe Limousine đưa đón tận nơi Hà Nội - Mộc Châu, xe ghép và cho thuê xe máy.";
-        dataList = [{ id: 'limo_1', name: 'Xe Limousine VIP 9 Chỗ', description: 'Đón trả tận nhà, ghế massage êm ái, wifi miễn phí.', price: '300.000đ/ghế' }];
+        dataList = [{ id: 'limo_1', name: 'Xe Limousine VIP 9 Chỗ', description: 'Đón trả tận nhà, ghế massage êm ái, wifi miễn phí.', price: '280.000đ - 300.000đ/ghế' }];
         break;
       case "chi-phi":
         title = "Dự Toán Chi Phí Du Lịch";
@@ -660,7 +720,7 @@ export default function App() {
       <Header
         activeTab={activeTab}
         setActiveTab={setActiveTab}
-        bookingCount={bookings.filter(b => b.status !== "cancelled").length}
+        bookingCount={bookings.filter(b => b.status !== "cancelled" && b.status !== "no_show" && b.status !== "payment_invalid").length}
         openBookingList={() => setIsBookingListOpen(true)}
         currentUser={currentUser}
         onOpenAuth={() => setIsAuthOpen(true)}
@@ -704,7 +764,7 @@ export default function App() {
               initialSubTab={limousineSubTab}
               onAddBooking={handleAddBooking}
               searchParams={limousineSearch}
-              onOpenPayment={setActivePaymentBooking}
+              onOpenPayment={handleOpenPayment}
               bookings={bookings}
               blockedSeats={blockedSeats}
               currentUser={currentUser}
@@ -712,6 +772,8 @@ export default function App() {
               locations={locations}
               limousineConfig={limousineConfig}
               sharedCarConfig={sharedCarConfig}
+              reservedCredits={reservedCredits}
+              onRefreshServerState={refreshServerState}
               onDeductPoints={() => { /* Wallet is updated by an atomic Firestore transaction. */ }}
             />
           )}
@@ -723,7 +785,7 @@ export default function App() {
               locations={locations}
               onAddBooking={handleAddBooking}
               searchParams={comboSearch}
-              onOpenPayment={setActivePaymentBooking}
+              onOpenPayment={handleOpenPayment}
               currentUser={currentUser}
               bookings={bookings}
               coupons={coupons}
@@ -761,8 +823,10 @@ export default function App() {
               limousineConfig={limousineConfig}
               sharedCarConfig={sharedCarConfig}
               coupons={coupons}
+              reservedCredits={reservedCredits}
+              onRefreshServerState={refreshServerState}
               onAddBooking={handleAddBooking}
-              onOpenPayment={setActivePaymentBooking}
+              onOpenPayment={handleOpenPayment}
               onCancelBooking={handleCancelBooking}
               onDeleteBooking={handleDeleteBooking}
               onDeductPoints={() => { /* Wallet is updated by an atomic Firestore transaction. */ }}
@@ -821,6 +885,16 @@ export default function App() {
             />
           )}
 
+          {activeTab === "travel_plan" && (
+            <TravelPlanStudio
+              onBookLimousineWithDate={(selectedDate) => {
+                handleSearchLimousine("Hà Nội", "Mộc Châu", selectedDate, "all");
+              }}
+            />
+          )}
+
+          {activeTab === "trust_check" && <TrustCheckView />}
+
           {activeTab === "member" && currentUser && (
             <CustomerDashboard
               currentUser={currentUser}
@@ -828,16 +902,18 @@ export default function App() {
                 setCurrentUser(updated);
               }}
               bookings={bookings}
+              reservedCredits={reservedCredits}
+              onRefreshServerState={refreshServerState}
               onCancelBooking={handleCancelBooking}
               onDeleteBooking={handleDeleteBooking}
               onSignOut={handleSignOut}
-              onOpenPayment={setActivePaymentBooking}
+              onOpenPayment={handleOpenPayment}
               coupons={coupons}
             />
           )}
 
           {activeTab === "operator" && (
-            (currentUser?.role === "operator" || isOwnerEmail(currentUser?.email)) ? (
+            (isOperatorAuthenticated || isOwnerEmail(currentUser?.email)) ? (
               <>
                 <AdminPasswordSetup />
                 <OperatorPanel
@@ -985,65 +1061,25 @@ export default function App() {
                       }
                       alert("Đã cập nhật danh sách nhóm Zalo cộng đồng thành công!");
                   }}
+                  vehicles={vehicles}
+                  tripOps={tripOps}
+                  customerNotes={customerNotes}
+                  debts={debts}
+                  auditLogs={auditLogs}
+                  requestedModuleId={requestedAdminModule}
+                  onAdminSignOut={handleSignOut}
+                  onRefreshServerState={refreshServerState}
                 />
               </>
             ) : (
-              <div className="max-w-md mx-auto my-12 p-6 sm:p-8 bg-white rounded-3xl border border-stone-200 shadow-xl text-center">
-                <div className="w-14 h-14 bg-emerald-100 rounded-2xl flex items-center justify-center mx-auto mb-4 text-[#1b4332]">
-                  <ShieldCheck className="w-8 h-8 text-emerald-800" />
-                </div>
-                <h2 className="text-xl font-black text-[#1b4332]">Bảng Điều Hành Mộc Châu Travel</h2>
-                <p className="text-xs text-stone-500 mt-2 leading-relaxed">
-                  Đăng nhập tài khoản Quản trị (Admin / Chủ xe) hoặc nhập Mã PIN để mở khóa trang điều hành.
-                </p>
-                
-                <form 
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (adminPin.trim() === "123456" || adminPin.trim() === "mocchau2026" || adminPin.trim() === "nhaxe@mocchau.vn") {
-                      const opUser = currentUser 
-                        ? { ...currentUser, role: "operator" as const }
-                        : { id: "op_unlocked", name: "Quản trị viên", email: "nhaxe@mocchau.vn", phone: "0971050324", points: 0, role: "operator" as const };
-                      setCurrentUser(opUser);
-                      localStorage.setItem("xedimocchau_current_user", JSON.stringify(opUser));
-                      setAdminPin("");
-                      setAdminPinError("");
-                    } else {
-                      setAdminPinError("Mã PIN hoặc Mật khẩu Quản trị không chính xác.");
-                    }
-                  }} 
-                  className="mt-5 space-y-3"
-                >
-                  <div className="text-left">
-                    <label className="block text-xs font-bold text-stone-700 mb-1">
-                      Mã PIN / Mật khẩu Quản trị *
-                    </label>
-                    <input 
-                      type="password" 
-                      required 
-                      value={adminPin} 
-                      onChange={e => setAdminPin(e.target.value)} 
-                      placeholder="Nhập 123456 hoặc mật khẩu Admin" 
-                      className="w-full p-3 border border-stone-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-600 focus:outline-none"
-                    />
-                  </div>
-                  {adminPinError && <p className="text-xs font-semibold text-red-600 bg-red-50 p-2.5 rounded-lg text-left">{adminPinError}</p>}
-                  <button type="submit" className="w-full py-3 bg-[#1b4332] text-white rounded-xl font-bold text-sm hover:bg-emerald-900 transition">
-                    Mở khóa Quản lý
-                  </button>
-                </form>
-
-                <div className="mt-5 pt-4 border-t border-stone-100 flex flex-col gap-2">
-                  <span className="text-xs text-stone-500 font-medium">Hoặc đăng nhập bằng tài khoản Google / Email Quản trị:</span>
-                  <button 
-                    type="button" 
-                    onClick={() => setIsAuthOpen(true)} 
-                    className="w-full py-2.5 bg-emerald-50 text-emerald-900 border border-emerald-200 rounded-xl font-bold text-xs hover:bg-emerald-100 transition"
-                  >
-                    Đăng nhập Tài khoản Quản trị
-                  </button>
-                </div>
-              </div>
+              <AdminLoginScreen
+                adminSessionAuth={adminSessionAuth}
+                onAuthenticated={async () => {
+                  await refreshAdminAuthStatus();
+                  await refreshServerState();
+                }}
+                onOpenGoogleAuth={() => setIsAuthOpen(true)}
+              />
             )
           )}
         </Suspense>
@@ -1082,6 +1118,7 @@ export default function App() {
           currentUser={currentUser}
           isOpen={isBookingListOpen}
           onClose={() => setIsBookingListOpen(false)}
+          onOpenPayment={handleOpenPayment}
           onCancelBooking={handleCancelBooking}
           onDeleteBooking={handleDeleteBooking}
         />
@@ -1091,10 +1128,16 @@ export default function App() {
       <Suspense fallback={null}>
         <PaymentModal
           booking={activePaymentBooking}
-          onClose={(wasSuccessful) => {
+          relatedBookings={activePaymentRelated}
+          staticQrUrl={limousineConfig.staticQrUrl}
+          onClose={(wasSuccessful, updatedBookings) => {
             setActivePaymentBooking(null);
+            setActivePaymentRelated(undefined);
+            if (updatedBookings && updatedBookings.length > 0) {
+              mergeUpdatedBookingsIntoState(updatedBookings);
+            }
             if (wasSuccessful) {
-              window.location.reload();
+              void refreshServerState();
             } else {
               setIsBookingListOpen(true);
             }
@@ -1113,10 +1156,10 @@ export default function App() {
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         openBookingList={() => setIsBookingListOpen(true)}
-        bookingCount={bookings.filter(b => b.status !== "cancelled").length}
+        bookingCount={bookings.filter(b => b.status !== "cancelled" && b.status !== "no_show" && b.status !== "payment_invalid").length}
       />
 
-      {currentUser?.role === "operator" && (
+      {(isOperatorAuthenticated || isOwnerEmail(currentUser?.email)) && (
         <NotificationCenter 
           notifications={notifications} 
           onMarkAsRead={markNotificationAsRead}
@@ -1124,6 +1167,11 @@ export default function App() {
           onDeleteNotification={deleteNotification}
           onDeleteAll={deleteAllNotifications}
           onRequestPermission={requestNotificationPermission}
+          onOpenAdminModule={(moduleId) => {
+            setActiveTab("operator");
+            setRequestedAdminModule(moduleId);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
         />
       )}
 

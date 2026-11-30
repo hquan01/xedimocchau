@@ -129,7 +129,8 @@ html, body {
   [class~="border-stone-100"], [class~="border-stone-200"],
   [class~="border-stone-200/80"], [class~="border-stone-300"],
   [class~="border-emerald-100"], [class~="border-emerald-200"],
-  [class~="border-[#e2ebe4]"]
+  [class~="border-amber-200"], [class~="border-amber-300"],
+  [class~="border-red-200"], [class~="border-[#e2ebe4]"]
 ) {
   border-color: #36505c !important;
 }
@@ -244,14 +245,16 @@ html, body {
   }
 }
 
-/* Mobile booking forms: comfortable touch targets and no accidental iOS zoom. */
+/* Mobile booking & planner forms: comfortable touch targets and no accidental iOS zoom. */
 @media (max-width: 639px) {
   #app_root :is(
     #limousine_quick_booking,
     #limousine_booking_section,
     #shared_car_booking_section,
-    #combo_booking_section
-  ) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select, textarea) {
+    #combo_booking_section,
+    #travel_plan_studio,
+    #trust_check_view
+  ) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]), select, textarea) {
     font-size: 16px !important;
     min-height: 44px;
   }
@@ -259,7 +262,9 @@ html, body {
     #limousine_quick_booking,
     #limousine_booking_section,
     #shared_car_booking_section,
-    #combo_booking_section
+    #combo_booking_section,
+    #travel_plan_studio,
+    #trust_check_view
   ) :is(button, a) {
     touch-action: manipulation;
   }

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { Booking, User, Coupon } from "../types";
+import React, { useMemo, useState, useEffect } from "react";
+import { Booking, User, Coupon, ReservedDepositCredit } from "../types";
 import {
   Award,
   User as UserIcon,
@@ -28,6 +28,12 @@ import {
   Tag,
   FileText,
   Info,
+  BellRing,
+  Clock,
+  ShieldCheck,
+  Repeat,
+  AlertTriangle,
+  X,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { auth, db } from "../firebase";
@@ -38,16 +44,23 @@ import { INITIAL_COMBOS } from "../data/combos";
 import {POINT_VALUE_VND, creditedPointsForBooking, eligibleForNextBookingReward, previousConfirmedBookings} from "../lib/loyalty";
 import {couponDecision,couponAudienceLabel,memberAge} from "../lib/couponEligibility";
 import {normalizeVietnamPhone,rememberPhoneEmail} from "../lib/simpleAuth";
+import { getBookingStatusMeta, isHoldExpired, normalizeBookingStatus } from "../lib/bookingStatus";
+import { evaluateCancelPolicy } from "../lib/cancelPolicy";
+import { getCustomerTripReminders } from "../lib/tripReminders";
+import { requestPassengerChangeApi } from "../lib/bookingApi";
+import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
 
 interface CustomerDashboardProps {
   currentUser: User;
   onUpdateUser: (updated: User) => void;
   bookings: Booking[];
-  onCancelBooking: (id: string) => void;
+  onCancelBooking?: (id: string) => void;
   onDeleteBooking?: (id: string) => void;
   onSignOut: () => void;
-  onOpenPayment: (booking: Booking) => void;
+  onOpenPayment: (booking: Booking, relatedBookings?: Booking[]) => void;
   coupons?: Coupon[];
+  reservedCredits?: ReservedDepositCredit[];
+  onRefreshServerState?: () => Promise<void> | void;
 }
 
 interface PointTransaction {
@@ -62,11 +75,12 @@ export default function CustomerDashboard({
   currentUser,
   onUpdateUser,
   bookings,
-  onCancelBooking,
   onDeleteBooking,
   onSignOut,
   onOpenPayment,
   coupons = [],
+  reservedCredits = [],
+  onRefreshServerState,
 }: CustomerDashboardProps) {
   const [activeSubTab, setActiveSubTab] = useState<
     "profile" | "bookings" | "wallet" | "benefits"
@@ -91,8 +105,15 @@ export default function CustomerDashboard({
   // Notice notification state
   const [toastMsg, setToastMsg] = useState("");
   const [copiedCoupon, setCopiedCoupon] = useState<string | null>(null);
-  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Passenger name/phone change request modal state
+  const [changeTarget, setChangeTarget] = useState<Booking | null>(null);
+  const [reqName, setReqName] = useState("");
+  const [reqPhone, setReqPhone] = useState("");
+  const [reqNote, setReqNote] = useState("");
+  const [reqSubmitting, setReqSubmitting] = useState(false);
+  const [reqFeedback, setReqFeedback] = useState("");
 
   // Load custom extended profile details from Firebase (injected via currentUser)
   useEffect(() => {
@@ -269,6 +290,43 @@ export default function CustomerDashboard({
     b.userId === currentUser.id ||
     (Boolean(currentUser.phone) && b.passengerPhone === currentUser.phone)
   );
+
+  const tripReminders = useMemo(() => getCustomerTripReminders(userBookings), [userBookings]);
+  const activeReservedCredits = useMemo(
+    () => reservedCredits.filter((c) => c.status === "active"),
+    [reservedCredits]
+  );
+
+  const handleSubmitPassengerChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!changeTarget) return;
+    if (!reqName.trim() || !reqPhone.trim()) {
+      setReqFeedback("Vui lòng nhập đầy đủ họ tên và số điện thoại mới.");
+      return;
+    }
+    setReqSubmitting(true);
+    setReqFeedback("");
+    try {
+      const res = await requestPassengerChangeApi({
+        bookingId: changeTarget.id,
+        requestedName: reqName.trim(),
+        requestedPhone: reqPhone.trim(),
+        note: reqNote.trim() || undefined,
+        verifyPhone: currentUser.phone || changeTarget.passengerPhone,
+      });
+      setReqFeedback(res.message);
+      showToast("Đã gửi yêu cầu đổi thông tin khách đi tới Admin.");
+      if (onRefreshServerState) await onRefreshServerState();
+      setTimeout(() => {
+        setChangeTarget(null);
+        setReqFeedback("");
+      }, 1500);
+    } catch (err: any) {
+      setReqFeedback(err?.message || "Không gửi được yêu cầu.");
+    } finally {
+      setReqSubmitting(false);
+    }
+  };
 
   const handleCopy = (code: string) => {
     navigator.clipboard.writeText(code);
@@ -659,16 +717,82 @@ export default function CustomerDashboard({
 
           {activeSubTab === "bookings" && (
             <div className="space-y-5 text-left">
-              <div className="border-b border-stone-100 pb-4">
-                <h3 className="text-base font-extrabold text-[#1b4332] flex items-center space-x-2">
-                  <Ticket className="w-5.5 h-5.5 text-emerald-600" />
-                  <span>Vé Xe & Combo Của Bạn</span>
-                </h3>
-                <p className="text-stone-400 text-[11px] mt-0.5">
-                  Lịch sử hành trình di chuyển thực hiện bởi tài khoản SĐT{" "}
-                  <span className="font-mono font-bold text-stone-700">
-                    {currentUser.phone}
-                  </span>
+              <div className="border-b border-stone-100 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-extrabold text-[#1b4332] flex items-center space-x-2">
+                    <Ticket className="w-5.5 h-5.5 text-emerald-600" />
+                    <span>Vé Xe & Combo Của Bạn</span>
+                  </h3>
+                  <p className="text-stone-400 text-[11px] mt-0.5">
+                    Lịch sử hành trình của tài khoản SĐT{" "}
+                    <span className="font-mono font-bold text-stone-700">
+                      {currentUser.phone || "chưa cập nhật"}
+                    </span>
+                    .
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl">
+                  <Clock className="w-3.5 h-3.5" />
+                  Có mặt trước giờ xe chạy 30 phút
+                </span>
+              </div>
+
+              {/* 24h / 2h Departure Reminders */}
+              {tripReminders.length > 0 && (
+                <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-black text-amber-950 uppercase">
+                    <BellRing className="w-4 h-4 text-amber-600 animate-bounce" />
+                    <span>Nhắc lịch khởi hành sắp tới ({tripReminders.length} chuyến)</span>
+                  </div>
+                  {tripReminders.map((rem) => (
+                    <div
+                      key={rem.booking.id}
+                      className="text-xs text-amber-900 bg-white/80 rounded-xl p-2.5 border border-amber-200 flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <span>
+                        Mã <strong>{rem.booking.ticketCode || rem.booking.id}</strong> ·{" "}
+                        {rem.booking.routeSelection} lúc <strong>{rem.booking.departureTime}</strong> ngày{" "}
+                        <strong>{rem.booking.travelDate}</strong> (còn ~{rem.hoursLabel})
+                      </span>
+                      <span className="font-bold text-emerald-800">{rem.boardEarlyNote}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Active 6-Month Reserved Deposit Credits */}
+              {activeReservedCredits.length > 0 && (
+                <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 space-y-1.5">
+                  <p className="text-xs font-black text-[#1b4332]">
+                    💳 Tiền cọc đang bảo lưu 6 tháng ({activeReservedCredits.length} khoản)
+                  </p>
+                  {activeReservedCredits.map((credit) => (
+                    <p key={credit.id} className="text-xs text-emerald-900">
+                      • <strong>{credit.amount.toLocaleString()}đ</strong> (từ vé {credit.sourceTicketCode}) · Hạn dùng:{" "}
+                      {credit.expiresAt.slice(0, 10)}. Dùng được khi đặt chuyến mới trên form đặt xe.
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {/* Policy notice — no customer self-cancel */}
+              <div className="bg-stone-50 border border-stone-200 rounded-2xl p-3.5 text-[11px] text-stone-700 space-y-1">
+                <p className="font-extrabold text-[#1b4332] flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  Chính sách hủy/đổi vé (theo ngày dương lịch giờ Việt Nam)
+                </p>
+                <p>
+                  • Trước <strong>≥ 5 ngày</strong>: hoàn 100% tiền cọc hoặc đổi lịch miễn phí 01 lần. · Từ{" "}
+                  <strong>3 đến &lt; 5 ngày</strong>: bảo lưu đúng số cọc 6 tháng từ ngày xác nhận. · Dưới{" "}
+                  <strong>3 ngày</strong>: mất tiền cọc. Khách không tự hủy trên web — vui lòng nhắn Zalo Admin{" "}
+                  <a
+                    href={STATIC_BANK_INFO.supportZaloUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-black text-emerald-800 underline"
+                  >
+                    {STATIC_BANK_INFO.supportZaloPhone}
+                  </a>
                   .
                 </p>
               </div>
@@ -680,90 +804,139 @@ export default function CustomerDashboard({
                     Bạn chưa có đặt chỗ nào bằng SĐT này trên hệ thống.
                   </p>
                   <p className="text-[10px] text-stone-400 mt-1">
-                    Sử dụng form đặt xe limousine đầu trang để khởi tạo hành
-                    trình đầu tiên của bạn!
+                    Sử dụng form đặt xe limousine đầu trang để khởi tạo hành trình đầu tiên của bạn!
                   </p>
                 </div>
               ) : (
                 <div className="space-y-4">
                   {userBookings.map((bk, idx) => {
-                    const isLimo = bk.type === "limousine";
-                    const isPastOrInactive = bk.status === "cancelled" || bk.status === "completed" || (() => {
-                      try {
-                        if (bk.travelDate && typeof bk.travelDate === "string") {
-                          let parts: string[] = [];
-                          if (bk.travelDate.includes("/")) parts = bk.travelDate.split("/");
-                          else if (bk.travelDate.includes("-")) parts = bk.travelDate.split("-");
-                          if (parts.length === 3) {
-                            const dateObj = parts[0].length === 4 
-                              ? new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]))
-                              : new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
-                            if (dateObj && !isNaN(dateObj.getTime())) {
-                              const today = new Date();
-                              today.setHours(0,0,0,0);
-                              return dateObj < today;
-                            }
-                          }
-                        }
-                      } catch(e) {}
-                      return false;
-                    })();
+                    const statusMeta = getBookingStatusMeta(bk.status, bk.paymentReported);
+                    const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+                    const expired = isHoldExpired(bk);
+                    const ticketCodeDisplay = bk.ticketCode || `#${(bk.id || "").substring(0, 8).toUpperCase()}`;
+                    const relatedLegs = bk.roundTripGroupId
+                      ? userBookings.filter((x) => x.roundTripGroupId === bk.roundTripGroupId)
+                      : [bk];
+                    const policy = evaluateCancelPolicy({
+                      travelDate: bk.travelDate,
+                      depositPaid: bk.depositAmount || Math.round((bk.totalPrice || 0) * 0.5),
+                      confirmedAt: bk.confirmedAt,
+                    });
+                    const seatQty = bk.seatCount || bk.seatNumbers?.length || 1;
+                    const depositPaid = bk.depositAmount || 0;
+                    const remainingAmount = Math.max(0, (bk.totalPrice || 0) - depositPaid);
+                    const canShowDriver = Boolean(bk.driverPublished && (bk.driverName || bk.vehiclePlate));
+                    const isPastOrInactive =
+                      canonical === "cancelled" ||
+                      canonical === "completed" ||
+                      canonical === "no_show" ||
+                      canonical === "payment_invalid";
+
                     return (
                       <div
                         key={bk.id || `user_bk_${idx}`}
-                        className="border border-stone-200 rounded-xl overflow-hidden shadow-xs hover:border-emerald-300 transition-colors"
+                        className="border border-stone-200 rounded-2xl overflow-hidden shadow-xs hover:border-emerald-300 transition-colors bg-white"
                       >
                         <div
-                          className={`px-4 py-2 text-white font-bold text-[10px] sm:text-xs flex justify-between items-center ${
-                            bk.type === "limousine" ? "bg-gradient-to-r from-[#1b4332] to-emerald-800" :
-                            bk.type === "shared_car" ? "bg-gradient-to-r from-sky-600 to-sky-700" :
-                            "bg-gradient-to-r from-amber-600 to-amber-700"
+                          className={`px-4 py-2.5 text-white font-bold text-[10px] sm:text-xs flex flex-wrap justify-between items-center gap-2 ${
+                            bk.type === "limousine"
+                              ? "bg-gradient-to-r from-[#1b4332] to-emerald-800"
+                              : bk.type === "shared_car"
+                                ? "bg-gradient-to-r from-sky-600 to-sky-700"
+                                : "bg-gradient-to-r from-amber-600 to-amber-700"
                           }`}
                         >
-                          <span>
-                            {bk.type === "limousine" ? "VÉ XE LIMOUSINE VIP" :
-                             bk.type === "shared_car" ? "VÉ XE GHÉP 7 CHỖ" :
-                             "VOUCHER COMBO XE + PHÒNG"}
-                          </span>
-                          <span className="font-mono">
-                            Mã GD: #
-                            {(bk.id || "").substring(0, 8).toUpperCase()}
+                          <div className="flex items-center gap-2">
+                            <span>
+                              {bk.type === "limousine"
+                                ? "VÉ XE QT LIMOUSINE VIP"
+                                : bk.type === "shared_car"
+                                  ? "VÉ XE GHÉP 7 CHỖ"
+                                  : "VOUCHER COMBO XE + PHÒNG"}
+                            </span>
+                            {bk.roundTripGroupId && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/20 text-[10px]">
+                                <Repeat className="w-3 h-3" />
+                                {bk.legType === "return" ? "Chiều về" : "Chiều đi"}
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono bg-white/15 px-2.5 py-0.5 rounded-md">
+                            Mã vé: {ticketCodeDisplay}
                           </span>
                         </div>
-                        <div className="p-4 grid grid-cols-1 md:grid-cols-4 gap-4 items-center">
+
+                        <div className="p-4 grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
                           <div className="md:col-span-3 space-y-2 text-xs">
-                            <div className="flex items-center space-x-2 font-black text-stone-850">
-                              <Calendar className="w-4 h-4 text-emerald-600 animate-pulse" />
+                            <div className="flex flex-wrap items-center gap-2 font-black text-stone-900">
+                              <Calendar className="w-4 h-4 text-emerald-600" />
                               <span>
-                                {bk.travelDate}{" "}
+                                {bk.routeSelection || "Hà Nội ➔ Mộc Châu"} · {bk.travelDate}{" "}
                                 {bk.departureTime && `lúc ${bk.departureTime}`}
                               </span>
                             </div>
 
-                            <div className="space-y-1 text-stone-600 text-[11px] sm:text-xs">
+                            <div className="space-y-1 text-stone-700 text-[11px] sm:text-xs">
+                              <p>
+                                <b>Hành khách:</b> {bk.passengerName} ·{" "}
+                                <span className="font-mono">{bk.passengerPhone}</span>
+                              </p>
                               <p>
                                 <b>Điểm đón:</b> {bk.pickupPoint}
                               </p>
                               <p>
                                 <b>Điểm trả:</b> {bk.dropoffPoint}
                               </p>
-                              
-                              {bk.type === "limousine" && (
-                                <p>
-                                  <b>Vị trí ghế VIP đã chọn:</b>{" "}
-                                  <span className="font-extrabold text-emerald-700 font-mono text-sm">
-                                    {bk.seatNumbers?.join(", ")}
+                              <p>
+                                <b>Số lượng ghế:</b>{" "}
+                                <span className="font-extrabold text-emerald-700">{seatQty} ghế</span>
+                                {bk.seatNumbers && bk.seatNumbers.length > 0 && (
+                                  <span className="ml-1 font-mono text-stone-500">
+                                    ({bk.seatNumbers.join(", ")})
                                   </span>
+                                )}
+                              </p>
+
+                              {((bk.pickupSurcharge || 0) > 0 || (bk.dropoffSurcharge || 0) > 0 || bk.needsManualSurchargeCheck) && (
+                                <p className="text-amber-800 font-semibold">
+                                  <b>Phụ phí đón/trả:</b>{" "}
+                                  {((bk.pickupSurcharge || 0) + (bk.dropoffSurcharge || 0)).toLocaleString()}đ
+                                  {bk.needsManualSurchargeCheck && " (Cần nhà xe xác nhận phụ phí ngoài vùng)"}
                                 </p>
                               )}
-                              
-                              {bk.type === "shared_car" && (
-                                <p>
-                                  <b>Số ghế đặt xe ghép:</b>{" "}
-                                  <span className="font-extrabold text-sky-700 text-sm">
-                                    {bk.seatCount} ghế
-                                  </span>
+
+                              {canShowDriver ? (
+                                <div className="mt-1.5 bg-blue-50 border border-blue-200 rounded-xl p-2.5 text-blue-950">
+                                  🚗 <strong>Xe & Tài xế:</strong> {bk.driverName || "—"} ·{" "}
+                                  <span className="font-mono">{bk.vehiclePlate || "—"}</span>
+                                  {bk.driverPhone && (
+                                    <>
+                                      {" "}
+                                      ·{" "}
+                                      <a href={`tel:${bk.driverPhone}`} className="underline font-bold">
+                                        {bk.driverPhone}
+                                      </a>
+                                    </>
+                                  )}
+                                </div>
+                              ) : (
+                                <p className="text-[11px] text-stone-500 italic">
+                                  Thông tin xe & tài xế sẽ hiển thị sau khi nhà xe công bố.
                                 </p>
+                              )}
+
+                              {bk.passengerChangeRequest && (
+                                <div className="mt-1.5 bg-indigo-50 border border-indigo-200 rounded-xl p-2 text-[11px] text-indigo-900">
+                                  <strong>Yêu cầu đổi khách đi:</strong> {bk.passengerChangeRequest.requestedName} (
+                                  {bk.passengerChangeRequest.requestedPhone}) ·{" "}
+                                  <b>
+                                    {bk.passengerChangeRequest.status === "pending"
+                                      ? "Đang chờ Admin duyệt (thông tin cũ vẫn còn hiệu lực)"
+                                      : bk.passengerChangeRequest.status === "approved"
+                                        ? "Đã duyệt"
+                                        : `Từ chối${bk.passengerChangeRequest.rejectionReason ? `: ${bk.passengerChangeRequest.rejectionReason}` : ""}`}
+                                  </b>
+                                </div>
                               )}
 
                               {bk.type === "combo" && (
@@ -774,166 +947,115 @@ export default function CustomerDashboard({
                                       <>
                                         <div className="flex items-center space-x-1.5 text-amber-900 font-extrabold text-[11px] sm:text-xs">
                                           <Gift className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                                          <span>Gói Combo: {matchedCombo ? matchedCombo.name : "Voucher Combo Xe Limousine + Phòng Khách Sạn"}</span>
+                                          <span>
+                                            Gói Combo: {matchedCombo ? matchedCombo.name : "Voucher Combo Xe Limousine + Phòng"}
+                                          </span>
                                         </div>
-
                                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] sm:text-[11px] pt-1.5 border-t border-amber-200/30">
                                           <div className="flex items-start space-x-1.5">
                                             <Hotel className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
                                             <span>
-                                              <b>Resort/Khách sạn:</b> <span className="text-stone-900 font-bold">{bk.accommodationName || "Mường Thanh Luxury / Phoenix Resort"}</span>
+                                              <b>Resort/Khách sạn:</b>{" "}
+                                              <span className="text-stone-900 font-bold">
+                                                {bk.accommodationName || "Mộc Châu"}
+                                              </span>
                                             </span>
                                           </div>
                                           <div className="flex items-start space-x-1.5">
                                             <Info className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5" />
                                             <span>
-                                              <b>Phòng lưu trú:</b> <span className="text-stone-950 font-semibold">{bk.roomQuantity}x {bk.roomTypeName} ({bk.nights} Đêm)</span>
+                                              <b>Phòng lưu trú:</b>{" "}
+                                              <span className="text-stone-950 font-semibold">
+                                                {bk.roomQuantity}x {bk.roomTypeName} ({bk.nights} Đêm)
+                                              </span>
                                             </span>
                                           </div>
                                         </div>
-
-                                        <div className="pt-1.5 border-t border-amber-200/30 space-y-1 text-[10px] sm:text-[11px]">
-                                          <div className="flex items-start space-x-1.5">
-                                            <Car className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
-                                            <span>
-                                              <b>Xe đưa đón khứ hồi:</b> Limousine VIP thương gia Hà Nội <span className="text-stone-400 font-light">⇄</span> Mộc Châu
-                                            </span>
-                                          </div>
-                                          {bk.seatNumbers && bk.seatNumbers.length > 0 && (
-                                            <div className="pl-5 flex flex-wrap gap-1">
-                                              <span className="font-bold text-stone-500">Mã ghế:</span>
-                                              {bk.seatNumbers.map((seat, sIdx) => (
-                                                <span key={sIdx} className="bg-emerald-50 text-emerald-800 px-1 py-0.2 rounded font-medium text-[9px] border border-emerald-100">
-                                                  {seat}
-                                                </span>
-                                              ))}
-                                            </div>
-                                          )}
-                                        </div>
-
-                                        {(bk.couponCode || bk.discountAmount || bk.pointsDeducted) && (
-                                          <div className="pt-1.5 border-t border-amber-200/30 flex flex-wrap gap-x-3 gap-y-1 text-[9px] text-stone-500">
-                                            <span className="flex items-center space-x-1">
-                                              <Tag className="w-3.5 h-3.5 text-indigo-500" />
-                                              <span><b>Mã:</b> <span className="font-mono text-indigo-700 bg-indigo-50 px-1 rounded font-bold">{bk.couponCode}</span></span>
-                                            </span>
-                                            {bk.discountAmount && bk.discountAmount > 0 && (
-                                              <span><b>Khuyến mại:</b> <span className="text-emerald-700 font-bold font-sans">-{bk.discountAmount.toLocaleString()}đ</span></span>
-                                            )}
-                                            {bk.pointsDeducted && bk.pointsDeducted > 0 && (
-                                              <span><b>Điểm ví:</b> <span className="text-amber-700 font-bold">-{bk.pointsDeducted} P</span></span>
-                                            )}
-                                          </div>
-                                        )}
-
-                                        {bk.notes && (
-                                          <div className="pt-1.5 border-t border-amber-200/30 flex items-start space-x-1.5 text-[9px] text-stone-500">
-                                            <FileText className="w-3.5 h-3.5 text-stone-500 shrink-0 mt-0.5" />
-                                            <span>
-                                              <b>Ghi chú:</b> <span className="italic font-sans text-stone-600">"{bk.notes}"</span>
-                                            </span>
-                                          </div>
-                                        )}
                                       </>
                                     );
                                   })()}
                                 </div>
                               )}
+
+                              <p className="text-[11px] text-emerald-800 font-bold pt-1">
+                                ⏰ Có mặt trước giờ xe chạy 30 phút · Chính sách hiện tại: {policy.title}
+                              </p>
                             </div>
                           </div>
 
                           <div className="md:col-span-1 md:border-l border-stone-100 pl-0 md:pl-4 text-center md:text-right space-y-2">
                             <div>
                               <span className="block text-[9px] uppercase font-bold text-stone-400">
-                                Thanh toán
+                                Tổng tiền vé
                               </span>
                               <span className="block font-mono font-black text-[#1b4332] text-sm sm:text-base">
-                                {bk.totalPrice.toLocaleString()}đ
+                                {(bk.totalPrice || 0).toLocaleString()}đ
                               </span>
+                              {depositPaid > 0 && (
+                                <span className="block text-[10px] text-emerald-700 font-bold mt-0.5">
+                                  Đã cọc: {depositPaid.toLocaleString()}đ · Còn lại: {remainingAmount.toLocaleString()}đ
+                                </span>
+                              )}
                             </div>
 
-                            <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold ${
-                                bk.status === "success"
-                                  ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                                  : bk.status === "completed"
-                                    ? "bg-blue-50 text-blue-800 border border-blue-200"
-                                    : bk.status === "pending"
-                                      ? "bg-amber-50 text-amber-800 border border-amber-200"
-                                      : "bg-red-50 text-red-800 border border-red-200"
-                              }`}
-                            >
-                              <span>
-                                {bk.status === "success"
-                                  ? "Đã Xác Nhận"
-                                  : bk.status === "completed"
-                                    ? "Đã Hoàn Thành"
-                                    : bk.status === "pending"
-                                      ? "Chờ Thanh Toán"
-                                      : "Đã Hủy"}
-                              </span>
+                            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold ${statusMeta.badgeClass}`}>
+                              {expired && canonical === "awaiting_payment" ? "Hết hạn giữ chỗ 10p" : statusMeta.shortLabel}
                             </span>
 
-                            {bk.status === "pending" && (
+                            {canonical === "awaiting_payment" && !expired && (
                               <button
-                                onClick={() => onOpenPayment(bk)}
-                                className="w-full mt-2 py-1.5 bg-emerald-600 hover:bg-[#1b4332] text-white text-[10px] font-black rounded-lg uppercase tracking-wide transition-colors"
+                                type="button"
+                                onClick={() => onOpenPayment(bk, relatedLegs)}
+                                className="w-full mt-2 py-2 bg-emerald-600 hover:bg-[#1b4332] text-white text-[11px] font-black rounded-xl uppercase tracking-wide transition-colors cursor-pointer"
                               >
-                                Thanh toán ngay
+                                Thanh toán cọc 50%
                               </button>
                             )}
 
-                            {bk.status !== "cancelled" &&
-                              bk.status !== "completed" && (
-                                <button
-                                  onClick={() => {
-                                    if (confirmCancelId === bk.id) {
-                                      onCancelBooking(bk.id);
-                                      showToast(
-                                        "Yêu cầu hủy đơn đã gửi tới hệ thống! 🕒",
-                                      );
-                                      setConfirmCancelId(null);
-                                    } else {
-                                      setConfirmCancelId(bk.id);
-                                      setTimeout(
-                                        () => setConfirmCancelId(null),
-                                        4000,
-                                      );
-                                    }
-                                  }}
-                                  className={`w-full block text-center text-[10px] font-bold pt-2 border-t border-stone-100 mt-2 transition-colors cursor-pointer ${
-                                    confirmCancelId === bk.id
-                                      ? "text-white bg-red-600 hover:bg-red-700 py-1 rounded-md"
-                                      : "text-red-600 hover:text-red-850 hover:underline"
-                                  }`}
-                                >
-                                  {confirmCancelId === bk.id
-                                    ? "⚠️ Bấm thêm lần nữa để Hủy vé"
-                                    : "Yêu cầu hủy vé"}
-                                </button>
-                              )}
+                            {(canonical === "confirmed" || canonical === "pending_admin_confirmation") && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setChangeTarget(bk);
+                                  setReqName(bk.passengerName);
+                                  setReqPhone(bk.passengerPhone);
+                                  setReqNote("");
+                                  setReqFeedback("");
+                                }}
+                                className="w-full py-2 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 rounded-xl text-[10px] font-bold transition-colors cursor-pointer"
+                              >
+                                Đổi tên / SĐT khách đi
+                              </button>
+                            )}
+
+                            {canonical !== "cancelled" && canonical !== "completed" && canonical !== "no_show" && (
+                              <a
+                                href={STATIC_BANK_INFO.supportZaloUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="w-full block text-center text-[10px] font-bold pt-2 border-t border-stone-100 mt-2 text-emerald-800 hover:underline"
+                              >
+                                Liên hệ Zalo hủy/đổi ({STATIC_BANK_INFO.supportZaloPhone})
+                              </a>
+                            )}
 
                             {isPastOrInactive && onDeleteBooking && (
                               <button
+                                type="button"
                                 onClick={() => {
                                   if (confirmDeleteId === bk.id) {
                                     onDeleteBooking(bk.id);
-                                    showToast(
-                                      "Đã xóa vĩnh viễn vé khỏi lịch sử thành công! 🗑️",
-                                    );
+                                    showToast("Đã xóa vé khỏi lịch sử thiết bị! 🗑️");
                                     setConfirmDeleteId(null);
                                   } else {
                                     setConfirmDeleteId(bk.id);
-                                    setTimeout(
-                                      () => setConfirmDeleteId(null),
-                                      4000,
-                                    );
+                                    setTimeout(() => setConfirmDeleteId(null), 4000);
                                   }
                                 }}
                                 className={`w-full block text-center text-[10px] font-bold pt-2 border-t border-stone-100 mt-2 transition-colors cursor-pointer ${
                                   confirmDeleteId === bk.id
-                                    ? "text-white bg-red-650 hover:bg-red-750 py-1 rounded-md"
-                                    : "text-red-650 hover:text-red-850 hover:underline"
+                                    ? "text-white bg-red-600 hover:bg-red-700 py-1 rounded-md"
+                                    : "text-red-600 hover:text-red-800 hover:underline"
                                 }`}
                               >
                                 {confirmDeleteId === bk.id
@@ -946,6 +1068,92 @@ export default function CustomerDashboard({
                       </div>
                     );
                   })}
+                </div>
+              )}
+
+              {/* Passenger Name/Phone Change Request Modal */}
+              {changeTarget && (
+                <div className="fixed inset-0 bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50">
+                  <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-base font-black text-[#1b4332]">
+                          Yêu cầu đổi tên / SĐT khách đi
+                        </h4>
+                        <p className="text-[11px] text-stone-500">
+                          Mã vé {changeTarget.ticketCode || changeTarget.id}. Thông tin cũ vẫn có hiệu lực cho tới khi Admin duyệt.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setChangeTarget(null)}
+                        className="p-1.5 rounded-full hover:bg-stone-100 text-stone-500 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <form onSubmit={handleSubmitPassengerChange} className="space-y-3">
+                      <div>
+                        <label className="text-[11px] font-bold text-stone-700 block mb-1">
+                          Họ và tên khách mới *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={reqName}
+                          onChange={(e) => setReqName(e.target.value)}
+                          className="w-full px-3 py-2.5 border border-stone-300 rounded-xl text-xs font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-stone-700 block mb-1">
+                          Số điện thoại khách mới *
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          value={reqPhone}
+                          onChange={(e) => setReqPhone(e.target.value)}
+                          className="w-full px-3 py-2.5 border border-stone-300 rounded-xl text-xs font-mono font-semibold"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-bold text-stone-700 block mb-1">
+                          Lý do / Ghi chú (không bắt buộc)
+                        </label>
+                        <input
+                          type="text"
+                          value={reqNote}
+                          onChange={(e) => setReqNote(e.target.value)}
+                          placeholder="VD: Đặt hộ người thân"
+                          className="w-full px-3 py-2.5 border border-stone-300 rounded-xl text-xs"
+                        />
+                      </div>
+                      {reqFeedback && (
+                        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                          <span>{reqFeedback}</span>
+                        </div>
+                      )}
+                      <div className="flex gap-2 pt-2">
+                        <button
+                          type="submit"
+                          disabled={reqSubmitting}
+                          className="flex-1 py-2.5 bg-[#1b4332] hover:bg-emerald-800 text-white rounded-xl text-xs font-black cursor-pointer disabled:opacity-50"
+                        >
+                          {reqSubmitting ? "Đang gửi..." : "Gửi yêu cầu cho Admin"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setChangeTarget(null)}
+                          className="px-4 py-2.5 bg-stone-100 text-stone-700 rounded-xl text-xs font-bold cursor-pointer"
+                        >
+                          Đóng
+                        </button>
+                      </div>
+                    </form>
+                  </div>
                 </div>
               )}
             </div>

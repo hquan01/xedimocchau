@@ -1,0 +1,3181 @@
+import { Router, type Request, type Response } from "express";
+import fs from "node:fs";
+import path from "node:path";
+import { randomBytes } from "node:crypto";
+import { getApps, initializeApp, applicationDefault, cert, type App } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore } from "firebase-admin/firestore";
+import firebaseConfig from "../../firebase-applet-config.json";
+import type {
+  AdminAlertItem,
+  AdminAuditLogEntry,
+  Booking,
+  Coupon,
+  DebtCategory,
+  DebtDirection,
+  DebtGroup,
+  DebtPaymentEntry,
+  DebtRecord,
+  Driver,
+  FinancialTransaction,
+  FinancialTransactionMethod,
+  FinancialTransactionType,
+  LimousineConfig,
+  MocChauZoneConfig,
+  ReservedDepositCredit,
+  TripOperationConfig,
+  VehicleItem,
+} from "../types";
+import { DEFAULT_LIMOUSINE_CONFIG, INITIAL_VEHICLES } from "../data/config";
+import { INITIAL_DRIVERS } from "../data/drivers";
+import { resolveLimousinePrice } from "../lib/pricing";
+import {
+  appendStatusHistory,
+  formatTicketCode,
+  isHoldingSeats,
+  normalizeBookingStatus,
+} from "../lib/bookingStatus";
+import {
+  DEFAULT_MOC_CHAU_ZONES,
+  evaluateEndpointSurcharge,
+  HANOI_FIXED_HUB,
+  type EndpointSelection,
+} from "../lib/surcharge";
+import { evaluateCancelPolicy, toVietnamDateYYYYMMDD } from "../lib/cancelPolicy";
+import { allocateDepositPayment, getRequiredDeposit } from "../lib/roundTripPayment";
+import { normalizePhoneKey, type CustomerProfileNoteRecord } from "../lib/customerProfiles";
+import { OWNER_EMAILS } from "../lib/simpleAuth";
+import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
+import {
+  buildRevenueSeries,
+  buildTripReconciliationRows,
+  computeBookingLedgerBreakdown,
+  computeFinancialOverview,
+  summarizeDebts,
+  type FinanceFilterOptions,
+  type ReportPeriodFilter,
+} from "../lib/financialReconciliation";
+import {
+  changeAdminPassword,
+  checkLoginRateLimit,
+  clearAdminSessionCookie,
+  clearLoginFailures,
+  isAdminPasswordConfigured,
+  recordLoginFailure,
+  setAdminSessionCookie,
+  setupInitialAdminPassword,
+  signAdminSessionToken,
+  verifyAdminCookieSession,
+  verifyAdminPassword,
+} from "./adminSecurity";
+import {
+  getVapidConfig,
+  loadPushSubscriptions,
+  removePushSubscription,
+  sendAdminWebPush,
+  upsertPushSubscription,
+} from "./pushService";
+import {
+  createVersionedBackup,
+  getGitHubBackupConfig,
+  hasDailyBackupForVnDate,
+  listLocalBackups,
+  previewBackupAgainstLive,
+  readBackupSnapshot,
+  validateRestorePayload,
+} from "./backupService";
+
+export const bookingRouter = Router();
+
+const DEFAULT_SCHEDULES_HN_MC = [
+  "06:00", "06:30", "07:00", "07:30", "08:00", "08:30", "09:00", "16:00", "17:00", "18:00", "19:00",
+];
+const DEFAULT_SCHEDULES_MC_HN = [
+  "11:00", "13:00", "13:30", "14:00", "14:30", "15:00", "15:30", "16:00", "16:30", "17:00", "17:30", "18:00",
+];
+
+const HOLD_DURATION_MS = 10 * 60 * 1000;
+
+function getStoreDir(): string {
+  return process.env.QT_DATA_DIR?.trim() || path.join(process.cwd(), ".data");
+}
+
+function getStoreFile(): string {
+  return path.join(getStoreDir(), "booking-engine.json");
+}
+
+export interface BookingEngineStore {
+  ticketSequences: Record<string, number>; // keyed by YYYYMMDD in VN time
+  bookings: Record<string, Booking>;
+  tripOps: Record<string, TripOperationConfig>;
+  vehicles: Record<string, VehicleItem>;
+  drivers: Record<string, Driver>;
+  customerNotes: Record<string, CustomerProfileNoteRecord>;
+  reservedCredits: Record<string, ReservedDepositCredit>;
+  coupons: Record<string, Coupon>;
+  limousineConfig: LimousineConfig;
+  usedTransactionCodes: Record<string, string[]>; // normalized txCode -> bookingIds
+  transactions: FinancialTransaction[];
+  debts: DebtRecord[];
+  auditLogs: AdminAuditLogEntry[];
+}
+
+function createInitialStore(): BookingEngineStore {
+  const vehicles: Record<string, VehicleItem> = {};
+  for (const v of INITIAL_VEHICLES) {
+    vehicles[v.id] = { ...v };
+  }
+  const drivers: Record<string, Driver> = {};
+  for (const d of INITIAL_DRIVERS) {
+    drivers[d.id] = { ...d, isHidden: Boolean(d.isHidden) };
+  }
+  return {
+    ticketSequences: {},
+    bookings: {},
+    tripOps: {},
+    vehicles,
+    drivers,
+    customerNotes: {},
+    reservedCredits: {},
+    coupons: {},
+    limousineConfig: {
+      ...DEFAULT_LIMOUSINE_CONFIG,
+      mocChauZones: DEFAULT_MOC_CHAU_ZONES,
+      staticQrUrl: STATIC_BANK_INFO.staticQrPath,
+    },
+    usedTransactionCodes: {},
+    transactions: [],
+    debts: [],
+    auditLogs: [],
+  };
+}
+
+let storeCache: BookingEngineStore | null = null;
+let storeQueue: Promise<unknown> = Promise.resolve();
+
+function loadStoreFromDisk(): BookingEngineStore {
+  if (storeCache) return storeCache;
+  const storeFile = getStoreFile();
+  try {
+    if (fs.existsSync(storeFile)) {
+      const raw = fs.readFileSync(storeFile, "utf8");
+      const parsed = JSON.parse(raw) as Partial<BookingEngineStore>;
+      const base = createInitialStore();
+      storeCache = {
+        ...base,
+        ...parsed,
+        vehicles: parsed.vehicles && Object.keys(parsed.vehicles).length > 0 ? parsed.vehicles : base.vehicles,
+        drivers: parsed.drivers && Object.keys(parsed.drivers).length > 0 ? parsed.drivers : base.drivers,
+        limousineConfig: {
+          ...base.limousineConfig,
+          ...(parsed.limousineConfig || {}),
+          mocChauZones: parsed.limousineConfig?.mocChauZones || DEFAULT_MOC_CHAU_ZONES,
+        },
+        usedTransactionCodes: parsed.usedTransactionCodes || {},
+        transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+        debts: Array.isArray(parsed.debts) ? parsed.debts : [],
+        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      };
+      return storeCache;
+    }
+  } catch (err) {
+    console.warn("[BookingEngine] Failed reading store from disk, creating clean state:", err);
+  }
+  storeCache = createInitialStore();
+  return storeCache;
+}
+
+function saveStoreToDisk(store: BookingEngineStore): void {
+  const storeDir = getStoreDir();
+  const storeFile = getStoreFile();
+  fs.mkdirSync(storeDir, { recursive: true });
+  const tmpFile = `${storeFile}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(store, null, 2), "utf8");
+  fs.renameSync(tmpFile, storeFile);
+}
+
+function appendAuditLog(
+  store: BookingEngineStore,
+  entry: Omit<AdminAuditLogEntry, "id" | "at">
+): void {
+  store.auditLogs.unshift({
+    id: `audit_${Date.now()}_${randomBytes(3).toString("hex")}`,
+    at: new Date().toISOString(),
+    ...entry,
+  });
+  if (store.auditLogs.length > 500) {
+    store.auditLogs = store.auditLogs.slice(0, 500);
+  }
+}
+
+/**
+ * In-process async mutex queue ensuring atomic check-and-lock operations
+ * for concurrent seat holds, sequential ticket code numbering, and payment confirmation.
+ */
+export async function withStoreLock<T>(
+  fn: (store: BookingEngineStore) => Promise<T> | T
+): Promise<T> {
+  const run = storeQueue.then(async () => {
+    const store = loadStoreFromDisk();
+    const result = await fn(store);
+    saveStoreToDisk(store);
+    return result;
+  });
+  storeQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+export function resetStoreForTest(): void {
+  storeCache = createInitialStore();
+  const storeFile = getStoreFile();
+  if (fs.existsSync(storeFile)) {
+    try {
+      fs.unlinkSync(storeFile);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+// Optional Firebase Admin mirror when credentials exist
+function getFirebaseAdminServices() {
+  const secret = process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON?.trim();
+  if (!secret && !process.env.GOOGLE_APPLICATION_CREDENTIALS) {
+    return null;
+  }
+  let app: App | undefined = getApps().find((a) => a.name === "mocchau-booking-engine");
+  if (!app) {
+    const credential = secret ? cert(JSON.parse(secret)) : applicationDefault();
+    app = initializeApp({ credential, projectId: firebaseConfig.projectId }, "mocchau-booking-engine");
+  }
+  return {
+    auth: getAuth(app),
+    db: getFirestore(app, firebaseConfig.firestoreDatabaseId),
+  };
+}
+
+async function mirrorBookingToFirestore(booking: Booking): Promise<void> {
+  try {
+    const svc = getFirebaseAdminServices();
+    if (!svc) return;
+    await svc.db.collection("bookings").doc(booking.id).set(booking, { merge: true });
+  } catch (err) {
+    console.warn("[BookingEngine] Firestore mirror skipped:", (err as Error)?.message);
+  }
+}
+
+interface VerifiedAuthUser {
+  uid: string;
+  email: string;
+  isAdmin: boolean;
+  verifiedPhone?: string;
+  viaAdminCookie?: boolean;
+}
+
+async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> {
+  const authHeader = req.header("authorization") || "";
+  if (!authHeader.startsWith("Bearer ")) return null;
+  const idToken = authHeader.slice(7).trim();
+  if (!idToken) return null;
+
+  const adminSvc = getFirebaseAdminServices();
+  if (adminSvc) {
+    try {
+      const decoded = await adminSvc.auth.verifyIdToken(idToken);
+      const email = String(decoded.email || "").trim().toLowerCase();
+      const isAdmin =
+        decoded.admin === true ||
+        decoded.operator === true ||
+        OWNER_EMAILS.includes(email);
+      let verifiedPhone = decoded.phone_number ? normalizePhoneKey(decoded.phone_number) : undefined;
+      if (!verifiedPhone && decoded.uid) {
+        try {
+          const userSnap = await adminSvc.db.collection("users").doc(decoded.uid).get();
+          const p = userSnap.data()?.phone;
+          if (typeof p === "string" && p.trim()) {
+            verifiedPhone = normalizePhoneKey(p);
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return { uid: decoded.uid, email, isAdmin, verifiedPhone };
+    } catch {
+      return null;
+    }
+  }
+
+  // Fallback verification via Firebase IdentityToolkit accounts:lookup (server-side token verification)
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ idToken }),
+        signal: AbortSignal.timeout(8000),
+      }
+    );
+    if (!resp.ok) return null;
+    const data = (await resp.json()) as {
+      users?: Array<{ localId?: string; email?: string; phoneNumber?: string; customAttributes?: string }>;
+    };
+    const u = data.users?.[0];
+    if (!u?.localId) return null;
+    const email = String(u.email || "").trim().toLowerCase();
+    let customAdmin = false;
+    if (u.customAttributes) {
+      try {
+        const claims = JSON.parse(u.customAttributes);
+        customAdmin = claims?.admin === true || claims?.operator === true;
+      } catch {
+        // ignore
+      }
+    }
+    const isAdmin = customAdmin || OWNER_EMAILS.includes(email);
+    const verifiedPhone = u.phoneNumber ? normalizePhoneKey(u.phoneNumber) : undefined;
+    return { uid: u.localId, email, isAdmin, verifiedPhone };
+  } catch {
+    return null;
+  }
+}
+
+async function requireAdmin(req: Request, res: Response): Promise<VerifiedAuthUser | null> {
+  // 1. Check persistent HttpOnly Admin Session Cookie first
+  const cookieSession = verifyAdminCookieSession(req, res);
+  if (cookieSession) {
+    return {
+      uid: "admin_session",
+      email: cookieSession.email,
+      isAdmin: true,
+      viaAdminCookie: true,
+    };
+  }
+
+  // 2. Fallback to Firebase Owner Bearer token
+  const user = await verifyBearerUser(req);
+  if (!user) {
+    res.status(401).json({ error: "Vui lòng đăng nhập tài khoản quản trị." });
+    return null;
+  }
+  if (!user.isAdmin) {
+    res.status(403).json({ error: "Tài khoản này không có quyền quản trị Admin." });
+    return null;
+  }
+  return user;
+}
+
+export function normalizeRouteLabel(route?: string): string {
+  const raw = String(route || "Hà Nội ➔ Mộc Châu").trim();
+  if (raw.includes("Mộc Châu") && raw.indexOf("Mộc Châu") < raw.indexOf("Hà Nội")) {
+    return "Mộc Châu ➔ Hà Nội";
+  }
+  return "Hà Nội ➔ Mộc Châu";
+}
+
+export function buildTripKey(travelDate: string, routeSelection: string, departureTime: string): string {
+  return `${travelDate.trim()}__${normalizeRouteLabel(routeSelection)}__${departureTime.trim()}`;
+}
+
+export function maskUnpublishedDriverInfo(booking: Booking): Booking {
+  if (booking.driverPublished) {
+    return booking;
+  }
+  const clone = { ...booking };
+  delete clone.driverId;
+  delete clone.driverName;
+  delete clone.driverPhone;
+  delete clone.vehicleId;
+  delete clone.vehiclePlate;
+  return clone;
+}
+
+function getTripDefaultCapacity(store: BookingEngineStore, op?: TripOperationConfig): number {
+  if (op && typeof op.capacity === "number" && op.capacity > 0) {
+    return op.capacity;
+  }
+  if (op?.vehicleId && store.vehicles[op.vehicleId]?.capacity) {
+    return store.vehicles[op.vehicleId].capacity;
+  }
+  return 9;
+}
+
+export function computeTripSeatMetrics(
+  store: BookingEngineStore,
+  tripKey: string,
+  nowMs = Date.now()
+): {
+  tripKey: string;
+  capacity: number;
+  confirmedSeats: number;
+  heldSeats: number;
+  remainingSeats: number;
+  tripStatus: TripOperationConfig["tripStatus"];
+  op?: TripOperationConfig;
+  bookings: Booking[];
+} {
+  const op = store.tripOps[tripKey];
+  const capacity = getTripDefaultCapacity(store, op);
+  const tripBookings: Booking[] = [];
+  let confirmedSeats = 0;
+  let heldSeats = 0;
+
+  for (const bk of Object.values(store.bookings)) {
+    if (bk.type !== "limousine") continue;
+    const key = buildTripKey(
+      bk.travelDate || "",
+      bk.routeSelection || "Hà Nội ➔ Mộc Châu",
+      bk.departureTime || "07:00"
+    );
+    if (key !== tripKey) continue;
+    tripBookings.push(bk);
+
+    const seats = Math.max(1, Number(bk.seatCount || bk.seatNumbers?.length || 1));
+    const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+    if (canonical === "confirmed" || canonical === "completed") {
+      confirmedSeats += seats;
+    } else if (isHoldingSeats(bk, nowMs)) {
+      heldSeats += seats;
+    }
+  }
+
+  const remainingSeats = Math.max(0, capacity - confirmedSeats - heldSeats);
+  let tripStatus: TripOperationConfig["tripStatus"] = op?.tripStatus || "open";
+  if (tripStatus !== "cancelled" && tripStatus !== "departed") {
+    tripStatus = remainingSeats === 0 ? "full" : "open";
+  }
+
+  return {
+    tripKey,
+    capacity,
+    confirmedSeats,
+    heldSeats,
+    remainingSeats,
+    tripStatus,
+    op,
+    bookings: tripBookings,
+  };
+}
+
+function generateNextTicketCode(store: BookingEngineStore, nowMs = Date.now()): string {
+  const vnDateKey = toVietnamDateYYYYMMDD(nowMs);
+  const compact = vnDateKey.replace(/-/g, "");
+  let currentMax = store.ticketSequences[compact] || 0;
+  for (const bk of Object.values(store.bookings)) {
+    if (bk.ticketCode && bk.ticketCode.startsWith(`QT${compact}`)) {
+      const seqNum = parseInt(bk.ticketCode.slice(10), 10);
+      if (Number.isFinite(seqNum) && seqNum > currentMax) {
+        currentMax = seqNum;
+      }
+    }
+  }
+  const nextSeq = currentMax + 1;
+  store.ticketSequences[compact] = nextSeq;
+  return formatTicketCode(vnDateKey, nextSeq);
+}
+
+async function resolveHanoiRoadDistance(params: {
+  address?: string;
+  lat?: number;
+  lng?: number;
+}): Promise<{ distanceKm: number | null; verified: boolean; lat?: number; lng?: number; displayName?: string }> {
+  let lat = typeof params.lat === "number" && Number.isFinite(params.lat) ? params.lat : undefined;
+  let lng = typeof params.lng === "number" && Number.isFinite(params.lng) ? params.lng : undefined;
+  let displayName: string | undefined;
+
+  if ((lat === undefined || lng === undefined) && params.address?.trim()) {
+    try {
+      const q = `${params.address.trim()}, Hà Nội, Việt Nam`;
+      const geoResp = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=vn&q=${encodeURIComponent(q)}`,
+        {
+          headers: { "User-Agent": "QTLimousine-MocChau/1.0 (xedimocchau.com)" },
+          signal: AbortSignal.timeout(4500),
+        }
+      );
+      if (geoResp.ok) {
+        const list = (await geoResp.json()) as Array<{ lat?: string; lon?: string; display_name?: string }>;
+        if (Array.isArray(list) && list.length > 0) {
+          const parsedLat = Number(list[0].lat);
+          const parsedLng = Number(list[0].lon);
+          if (Number.isFinite(parsedLat) && Number.isFinite(parsedLng)) {
+            lat = parsedLat;
+            lng = parsedLng;
+            displayName = list[0].display_name;
+          }
+        }
+      }
+    } catch {
+      return { distanceKm: null, verified: false };
+    }
+  }
+
+  // Ensure coordinates are plausibly inside Greater Hanoi
+  if (
+    lat === undefined ||
+    lng === undefined ||
+    lat < 20.65 ||
+    lat > 21.45 ||
+    lng < 105.3 ||
+    lng > 106.15
+  ) {
+    return { distanceKm: null, verified: false, lat, lng, displayName };
+  }
+
+  try {
+    const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${HANOI_FIXED_HUB.lng},${HANOI_FIXED_HUB.lat};${lng},${lat}?overview=false`;
+    const osrmResp = await fetch(osrmUrl, {
+      headers: { "User-Agent": "QTLimousine-MocChau/1.0" },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!osrmResp.ok) {
+      return { distanceKm: null, verified: false, lat, lng, displayName };
+    }
+    const osrmJson = (await osrmResp.json()) as {
+      code?: string;
+      routes?: Array<{ distance?: number }>;
+    };
+    const meters = osrmJson.routes?.[0]?.distance;
+    if (osrmJson.code === "Ok" && typeof meters === "number" && Number.isFinite(meters) && meters >= 0) {
+      return {
+        distanceKm: Number((meters / 1000).toFixed(2)),
+        verified: true,
+        lat,
+        lng,
+        displayName,
+      };
+    }
+  } catch {
+    return { distanceKm: null, verified: false, lat, lng, displayName };
+  }
+
+  return { distanceKm: null, verified: false, lat, lng, displayName };
+}
+
+function isValidVnPhone(phone: string): boolean {
+  const normalized = normalizePhoneKey(phone);
+  return /^0[35789]\d{8}$/.test(normalized);
+}
+
+// =========================================================================
+// 1. PUBLIC ENDPOINTS: Surcharge calculation, trip availability, booking creation, proof, lookup
+// =========================================================================
+
+bookingRouter.post("/locations/calculate-surcharge", async (req: Request, res: Response) => {
+  try {
+    const { endpoint, seatCount } = req.body as {
+      endpoint?: EndpointSelection;
+      seatCount?: number;
+    };
+    if (!endpoint || !endpoint.city || !endpoint.mode) {
+      return res.status(400).json({ error: "Thiếu thông tin điểm đón/trả." });
+    }
+    const store = loadStoreFromDisk();
+    const mocChauZone = store.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES;
+
+    let verifiedRoadDistanceKm: number | null = null;
+    let distanceVerified = false;
+    let resolvedCoords: { lat: number; lng: number } | undefined =
+      typeof endpoint.lat === "number" && typeof endpoint.lng === "number"
+        ? { lat: endpoint.lat, lng: endpoint.lng }
+        : undefined;
+    let geocodedAddress: string | undefined;
+
+    if (endpoint.city === "Hà Nội" && endpoint.mode === "hanoi_door") {
+      const road = await resolveHanoiRoadDistance({
+        address: endpoint.address,
+        lat: endpoint.lat,
+        lng: endpoint.lng,
+      });
+      verifiedRoadDistanceKm = road.distanceKm;
+      distanceVerified = road.verified;
+      if (road.lat !== undefined && road.lng !== undefined) {
+        resolvedCoords = { lat: road.lat, lng: road.lng };
+      }
+      geocodedAddress = road.displayName;
+    }
+
+    const result = evaluateEndpointSurcharge({
+      endpoint,
+      seatCount: Math.max(1, Number(seatCount || 1)),
+      verifiedRoadDistanceKm,
+      distanceVerified,
+      mocChauZone,
+    });
+
+    return res.json({
+      ...result,
+      resolvedCoords,
+      geocodedAddress,
+    });
+  } catch (err) {
+    console.error("[Surcharge API] Error:", err);
+    return res.json({
+      surcharge: 0,
+      needsManualSurchargeCheck: true,
+      reason: "Không thể xác minh tuyến đường tự động — Admin sẽ kiểm tra phụ phí.",
+      distanceSource: "none",
+    });
+  }
+});
+
+bookingRouter.get("/trips/availability", async (req: Request, res: Response) => {
+  const date = String(req.query.date || "").trim() || toVietnamDateYYYYMMDD();
+  const route = normalizeRouteLabel(String(req.query.route || "Hà Nội ➔ Mộc Châu"));
+  const store = loadStoreFromDisk();
+  const nowMs = Date.now();
+
+  const baseTimes = route === "Hà Nội ➔ Mộc Châu" ? DEFAULT_SCHEDULES_HN_MC : DEFAULT_SCHEDULES_MC_HN;
+  const exceptions = store.limousineConfig.scheduleExceptions || [];
+  const blocked = new Set(
+    exceptions
+      .filter((e) => e.date === date && normalizeRouteLabel(e.route) === route && e.type === "blocked")
+      .map((e) => e.time)
+  );
+  const extras = exceptions
+    .filter((e) => e.date === date && normalizeRouteLabel(e.route) === route && e.type === "extra")
+    .map((e) => e.time);
+
+  const times = Array.from(new Set([...baseTimes.filter((t) => !blocked.has(t)), ...extras])).sort();
+
+  const trips = times.map((time) => {
+    const tripKey = buildTripKey(date, route, time);
+    const metrics = computeTripSeatMetrics(store, tripKey, nowMs);
+    const vehicle = metrics.op?.vehicleId ? store.vehicles[metrics.op.vehicleId] : undefined;
+    const baseItem = {
+      tripKey,
+      travelDate: date,
+      routeSelection: route,
+      departureTime: time,
+      capacity: metrics.capacity,
+      confirmedSeats: metrics.confirmedSeats,
+      heldSeats: metrics.heldSeats,
+      remainingSeats: metrics.remainingSeats,
+      tripStatus: metrics.tripStatus,
+      driverPublished: Boolean(metrics.op?.driverPublished),
+    };
+    if (metrics.op?.driverPublished) {
+      return {
+        ...baseItem,
+        vehiclePlate: metrics.op.vehiclePlate || vehicle?.plate,
+        vehicleModel: vehicle?.model,
+        driverName: metrics.op.driverName,
+        driverPhone: metrics.op.driverPhone,
+      };
+    }
+    return baseItem;
+  });
+
+  return res.json({
+    date,
+    route,
+    trips,
+    mocChauZones: store.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES,
+    staticQrUrl: store.limousineConfig.staticQrUrl || STATIC_BANK_INFO.staticQrPath,
+  });
+});
+
+interface CreateLegPayload {
+  travelDate: string;
+  departureTime: string;
+  routeSelection: string;
+  seatCount: number;
+  pickup: EndpointSelection;
+  dropoff: EndpointSelection;
+  pickupSurchargeVerified?: {
+    surcharge: number;
+    needsManualSurchargeCheck: boolean;
+    distanceKm?: number;
+    reason?: string;
+  };
+  dropoffSurchargeVerified?: {
+    surcharge: number;
+    needsManualSurchargeCheck: boolean;
+    distanceKm?: number;
+    reason?: string;
+  };
+}
+
+bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
+  try {
+    const authUser = await verifyBearerUser(req);
+    const {
+      tripType = "one_way",
+      passengerName,
+      passengerPhone,
+      passengerEmail = "",
+      notes = "",
+      couponCode,
+      usePoints = 0,
+      useReservedCreditId,
+      deviceId = "",
+      outbound,
+      returnLeg,
+    } = req.body as {
+      tripType?: "one_way" | "round_trip";
+      passengerName?: string;
+      passengerPhone?: string;
+      passengerEmail?: string;
+      notes?: string;
+      couponCode?: string;
+      usePoints?: number;
+      useReservedCreditId?: string;
+      deviceId?: string;
+      outbound?: CreateLegPayload;
+      returnLeg?: CreateLegPayload;
+    };
+
+    if (!passengerName?.trim()) {
+      return res.status(400).json({ error: "Vui lòng nhập họ tên hành khách." });
+    }
+    if (!passengerPhone || !isValidVnPhone(passengerPhone)) {
+      return res.status(400).json({ error: "Số điện thoại Việt Nam không hợp lệ (10 số, bắt đầu bằng 03/05/07/08/09)." });
+    }
+    if (!outbound || !outbound.travelDate || !outbound.departureTime) {
+      return res.status(400).json({ error: "Thiếu thông tin chuyến đi." });
+    }
+    if (tripType === "round_trip" && (!returnLeg || !returnLeg.travelDate || !returnLeg.departureTime)) {
+      return res.status(400).json({ error: "Vui lòng chọn đầy đủ ngày và giờ chuyến về." });
+    }
+
+    const legsToCreate: Array<{ legType: "single" | "outbound" | "return"; payload: CreateLegPayload }> =
+      tripType === "round_trip" && returnLeg
+        ? [
+            { legType: "outbound", payload: outbound },
+            { legType: "return", payload: returnLeg },
+          ]
+        : [{ legType: "single", payload: outbound }];
+
+    for (const item of legsToCreate) {
+      const seatCount = Math.floor(Number(item.payload.seatCount || 0));
+      if (!Number.isFinite(seatCount) || seatCount < 1) {
+        return res.status(400).json({ error: "Số lượng ghế đặt phải tối thiểu 1 ghế." });
+      }
+      if (!item.payload.pickup?.address?.trim() || !item.payload.dropoff?.address?.trim()) {
+        return res.status(400).json({ error: "Vui lòng chọn đầy đủ điểm đón và điểm trả." });
+      }
+    }
+
+    // Pre-compute any OSRM road distance outside the lock if needed
+    const storeSnapshot = loadStoreFromDisk();
+    const mocChauZone = storeSnapshot.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES;
+
+    const evaluatedLegs = await Promise.all(
+      legsToCreate.map(async ({ legType, payload }) => {
+        const seatCount = Math.floor(Number(payload.seatCount));
+        let pickupRes = evaluateEndpointSurcharge({
+          endpoint: payload.pickup,
+          seatCount,
+          verifiedRoadDistanceKm: payload.pickupSurchargeVerified?.distanceKm ?? null,
+          distanceVerified:
+            payload.pickup.mode === "hanoi_door" &&
+            typeof payload.pickupSurchargeVerified?.distanceKm === "number" &&
+            !payload.pickupSurchargeVerified?.needsManualSurchargeCheck,
+          mocChauZone,
+        });
+        if (payload.pickup.city === "Hà Nội" && payload.pickup.mode === "hanoi_door" && pickupRes.needsManualSurchargeCheck) {
+          const road = await resolveHanoiRoadDistance({
+            address: payload.pickup.address,
+            lat: payload.pickup.lat,
+            lng: payload.pickup.lng,
+          });
+          pickupRes = evaluateEndpointSurcharge({
+            endpoint: payload.pickup,
+            seatCount,
+            verifiedRoadDistanceKm: road.distanceKm,
+            distanceVerified: road.verified,
+            mocChauZone,
+          });
+        }
+
+        let dropoffRes = evaluateEndpointSurcharge({
+          endpoint: payload.dropoff,
+          seatCount,
+          verifiedRoadDistanceKm: payload.dropoffSurchargeVerified?.distanceKm ?? null,
+          distanceVerified:
+            payload.dropoff.mode === "hanoi_door" &&
+            typeof payload.dropoffSurchargeVerified?.distanceKm === "number" &&
+            !payload.dropoffSurchargeVerified?.needsManualSurchargeCheck,
+          mocChauZone,
+        });
+        if (payload.dropoff.city === "Hà Nội" && payload.dropoff.mode === "hanoi_door" && dropoffRes.needsManualSurchargeCheck) {
+          const road = await resolveHanoiRoadDistance({
+            address: payload.dropoff.address,
+            lat: payload.dropoff.lat,
+            lng: payload.dropoff.lng,
+          });
+          dropoffRes = evaluateEndpointSurcharge({
+            endpoint: payload.dropoff,
+            seatCount,
+            verifiedRoadDistanceKm: road.distanceKm,
+            distanceVerified: road.verified,
+            mocChauZone,
+          });
+        }
+
+        return { legType, payload, seatCount, pickupRes, dropoffRes };
+      })
+    );
+
+    const createdBookings = await withStoreLock((store) => {
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      // 1. STRICT CAPACITY LOCK CHECK FOR ALL REQUESTED LEGS BEFORE ANY WRITE
+      for (const leg of evaluatedLegs) {
+        const routeNorm = normalizeRouteLabel(leg.payload.routeSelection);
+        const tripKey = buildTripKey(leg.payload.travelDate, routeNorm, leg.payload.departureTime);
+        const metrics = computeTripSeatMetrics(store, tripKey, nowMs);
+        if (metrics.tripStatus === "cancelled" || metrics.tripStatus === "departed") {
+          throw Object.assign(
+            new Error(`Chuyến ${leg.payload.departureTime} ngày ${leg.payload.travelDate} hiện không nhận khách.`),
+            { statusCode: 409 }
+          );
+        }
+        if (leg.seatCount > metrics.remainingSeats) {
+          throw Object.assign(
+            new Error(
+              `Chuyến ${leg.payload.departureTime} ngày ${leg.payload.travelDate} chỉ còn ${metrics.remainingSeats} chỗ (không đủ ${leg.seatCount} chỗ).`
+            ),
+            { statusCode: 409 }
+          );
+        }
+      }
+
+      // Same trip requested twice in round-trip edge case
+      if (evaluatedLegs.length === 2) {
+        const k1 = buildTripKey(
+          evaluatedLegs[0].payload.travelDate,
+          evaluatedLegs[0].payload.routeSelection,
+          evaluatedLegs[0].payload.departureTime
+        );
+        const k2 = buildTripKey(
+          evaluatedLegs[1].payload.travelDate,
+          evaluatedLegs[1].payload.routeSelection,
+          evaluatedLegs[1].payload.departureTime
+        );
+        if (k1 === k2) {
+          const metrics = computeTripSeatMetrics(store, k1, nowMs);
+          if (evaluatedLegs[0].seatCount + evaluatedLegs[1].seatCount > metrics.remainingSeats) {
+            throw Object.assign(
+              new Error(`Chuyến ${evaluatedLegs[0].payload.departureTime} chỉ còn ${metrics.remainingSeats} chỗ trống.`),
+              { statusCode: 409 }
+            );
+          }
+        }
+      }
+
+      // 2. Validate Coupon (if present)
+      let appliedCoupon: Coupon | undefined;
+      if (couponCode?.trim()) {
+        const codeUpper = couponCode.trim().toUpperCase();
+        appliedCoupon = Object.values(store.coupons).find(
+          (c) => c.code.toUpperCase() === codeUpper && c.isActive !== false
+        );
+        if (appliedCoupon) {
+          const todayVN = toVietnamDateYYYYMMDD(nowMs);
+          if (appliedCoupon.validFrom && todayVN < appliedCoupon.validFrom) appliedCoupon = undefined;
+          if (appliedCoupon?.validUntil && todayVN > appliedCoupon.validUntil) appliedCoupon = undefined;
+          if (
+            appliedCoupon?.usageLimit &&
+            Number(appliedCoupon.usageCount || 0) >= appliedCoupon.usageLimit
+          ) {
+            appliedCoupon = undefined;
+          }
+        }
+      }
+
+      // 3. Validate Reserved 6-month Deposit Credit (only if matching authenticated user or matching phone)
+      let creditToConsume: ReservedDepositCredit | undefined;
+      if (useReservedCreditId) {
+        const cand = store.reservedCredits[useReservedCreditId];
+        const normalizedPhone = normalizePhoneKey(passengerPhone);
+        if (
+          cand &&
+          cand.status === "active" &&
+          cand.remainingAmount > 0 &&
+          Date.parse(cand.expiresAt) > nowMs &&
+          (normalizePhoneKey(cand.passengerPhone) === normalizedPhone ||
+            (authUser?.uid && cand.userId === authUser.uid))
+        ) {
+          creditToConsume = cand;
+        }
+      }
+
+      const roundTripGroupId =
+        evaluatedLegs.length === 2 ? `RT_${nowMs}_${randomBytes(3).toString("hex")}` : undefined;
+      const holdExpiresAt = new Date(nowMs + HOLD_DURATION_MS).toISOString();
+      const results: Booking[] = [];
+
+      let remainingPointsBudget = authUser ? Math.max(0, Math.floor(Number(usePoints || 0))) : 0;
+
+      for (const leg of evaluatedLegs) {
+        const routeNorm = normalizeRouteLabel(leg.payload.routeSelection);
+        const tripKey = buildTripKey(leg.payload.travelDate, routeNorm, leg.payload.departureTime);
+        const op = store.tripOps[tripKey];
+
+        const unitFare = resolveLimousinePrice(leg.payload.travelDate, store.limousineConfig, "standard");
+        const baseFareAmount = unitFare * leg.seatCount;
+        const couponDiscount = appliedCoupon
+          ? Math.round((baseFareAmount * appliedCoupon.discountPercentage) / 100)
+          : 0;
+        const pointsDiscount = Math.min(remainingPointsBudget * 1000, Math.max(0, baseFareAmount - couponDiscount));
+        remainingPointsBudget = Math.max(0, remainingPointsBudget - Math.floor(pointsDiscount / 1000));
+
+        const pickupSurcharge = leg.pickupRes.surcharge;
+        const dropoffSurcharge = leg.dropoffRes.surcharge;
+        const totalPrice = Math.max(0, baseFareAmount - couponDiscount - pointsDiscount + pickupSurcharge + dropoffSurcharge);
+        let requiredDepositAmount = Math.round(totalPrice * 0.5);
+        let reservedCreditUsedAmount = 0;
+
+        if (creditToConsume && creditToConsume.remainingAmount > 0 && requiredDepositAmount > 0) {
+          reservedCreditUsedAmount = Math.min(creditToConsume.remainingAmount, requiredDepositAmount);
+          creditToConsume.remainingAmount -= reservedCreditUsedAmount;
+          requiredDepositAmount -= reservedCreditUsedAmount;
+          if (creditToConsume.remainingAmount <= 0) {
+            creditToConsume.status = "used";
+          }
+        }
+
+        const ticketCode = generateNextTicketCode(store, nowMs);
+        const bookingId = `bk_${nowMs}_${randomBytes(4).toString("hex")}`;
+        const lookupToken = randomBytes(16).toString("hex");
+        const needsManual = Boolean(
+          leg.pickupRes.needsManualSurchargeCheck || leg.dropoffRes.needsManualSurchargeCheck
+        );
+
+        const booking: Booking = {
+          id: bookingId,
+          ticketCode,
+          userId: authUser?.uid || "",
+          type: "limousine",
+          bookingDate: nowIso,
+          travelDate: leg.payload.travelDate,
+          departureTime: leg.payload.departureTime,
+          routeSelection: routeNorm,
+          passengerName: passengerName.trim(),
+          passengerPhone: normalizePhoneKey(passengerPhone),
+          passengerEmail: passengerEmail.trim(),
+          pickupPoint: leg.payload.pickup.address.trim(),
+          dropoffPoint: leg.payload.dropoff.address.trim(),
+          pickupMode: leg.payload.pickup.mode,
+          dropoffMode: leg.payload.dropoff.mode,
+          pickupCoords:
+            typeof leg.payload.pickup.lat === "number" && typeof leg.payload.pickup.lng === "number"
+              ? { lat: leg.payload.pickup.lat, lng: leg.payload.pickup.lng }
+              : null,
+          dropoffCoords:
+            typeof leg.payload.dropoff.lat === "number" && typeof leg.payload.dropoff.lng === "number"
+              ? { lat: leg.payload.dropoff.lat, lng: leg.payload.dropoff.lng }
+              : null,
+          baseFareAmount,
+          pickupSurcharge,
+          dropoffSurcharge,
+          needsManualSurchargeCheck: needsManual,
+          surchargeBreakdown: {
+            pickupReason: leg.pickupRes.reason,
+            dropoffReason: leg.dropoffRes.reason,
+            pickupDistanceKm: leg.pickupRes.distanceKm,
+            dropoffDistanceKm: leg.dropoffRes.distanceKm,
+          },
+          discountAmount: couponDiscount + pointsDiscount,
+          pointsDeducted: Math.floor(pointsDiscount / 1000),
+          couponCode: appliedCoupon?.code,
+          couponId: appliedCoupon?.id,
+          totalPrice,
+          requiredDepositAmount,
+          depositAmount: 0,
+          status: "awaiting_payment",
+          holdExpiresAt,
+          paymentReported: false,
+          seatCount: leg.seatCount,
+          seatNumbers: Array.from({ length: leg.seatCount }, (_, i) => `G${i + 1}`),
+          roundTripGroupId,
+          legType: leg.legType,
+          driverId: op?.driverId,
+          driverName: op?.driverName,
+          driverPhone: op?.driverPhone,
+          vehicleId: op?.vehicleId,
+          vehiclePlate: op?.vehiclePlate,
+          driverPublished: Boolean(op?.driverPublished),
+          usedReservedCreditId: reservedCreditUsedAmount > 0 ? creditToConsume?.id : undefined,
+          reservedCreditUsedAmount,
+          notes: notes.trim(),
+          deviceId,
+          lookupToken,
+          statusHistory: [
+            {
+              status: "awaiting_payment",
+              at: nowIso,
+              by: authUser?.uid || normalizePhoneKey(passengerPhone),
+              note: `Tạo yêu cầu đặt vé ${ticketCode}, giữ chỗ 10 phút đến ${holdExpiresAt}`,
+            },
+          ],
+        };
+
+        store.bookings[bookingId] = booking;
+        results.push(booking);
+      }
+
+      if (appliedCoupon) {
+        appliedCoupon.usageCount = Number(appliedCoupon.usageCount || 0) + 1;
+      }
+
+      return results;
+    });
+
+    for (const bk of createdBookings) {
+      void mirrorBookingToFirestore(bk);
+    }
+
+    const firstBk = createdBookings[0];
+    if (firstBk) {
+      void sendAdminWebPush({
+        title: `Đơn mới ${firstBk.ticketCode || ""}${createdBookings.length > 1 ? " (Khứ hồi)" : ""}`,
+        message: `${firstBk.passengerName} (${firstBk.passengerPhone}) · ${createdBookings.reduce((s, b) => s + (b.seatCount || 1), 0)} ghế · Cọc ${createdBookings.reduce((s, b) => s + getRequiredDeposit(b), 0).toLocaleString("vi-VN")}đ`,
+        tag: `booking-new-${firstBk.id}`,
+        url: "/admin",
+        metadata: { bookingId: firstBk.id, ticketCode: firstBk.ticketCode },
+      });
+    }
+
+    return res.status(201).json({
+      success: true,
+      bookings: createdBookings.map(maskUnpublishedDriverInfo),
+      combinedDepositRequired: createdBookings.reduce(
+        (sum, b) => sum + getRequiredDeposit(b),
+        0
+      ),
+      holdExpiresAt: createdBookings[0]?.holdExpiresAt,
+    });
+  } catch (err: any) {
+    const code = Number(err?.statusCode) || 500;
+    return res.status(code).json({
+      error: err?.message || "Không thể tạo đặt vé lúc này.",
+    });
+  }
+});
+
+bookingRouter.post("/bookings/submit-proof", async (req: Request, res: Response) => {
+  try {
+    const authUser = await verifyBearerUser(req);
+    const { bookingIds, paymentProofUrl, paymentProofNote, lookupToken } = req.body as {
+      bookingIds?: string[];
+      paymentProofUrl?: string;
+      paymentProofNote?: string;
+      lookupToken?: string;
+    };
+
+    if (!Array.isArray(bookingIds) || bookingIds.length === 0) {
+      return res.status(400).json({ error: "Thiếu mã vé cần gửi chứng từ." });
+    }
+    if (!paymentProofUrl?.trim() && !paymentProofNote?.trim()) {
+      return res.status(400).json({ error: "Vui lòng đính kèm ảnh chứng từ chuyển khoản hoặc nhập ghi chú giao dịch." });
+    }
+
+    const result = await withStoreLock((store) => {
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const updated: Booking[] = [];
+      let expiredCount = 0;
+
+      for (const id of bookingIds) {
+        const bk = store.bookings[id];
+        if (!bk) continue;
+        // Authorization check: admin, owner UID, or matching lookupToken
+        const authorized =
+          authUser?.isAdmin ||
+          (authUser?.uid && bk.userId === authUser.uid) ||
+          (lookupToken && bk.lookupToken === lookupToken);
+        if (!authorized) {
+          throw Object.assign(new Error("Bạn không có quyền gửi chứng từ cho vé này."), {
+            statusCode: 403,
+          });
+        }
+
+        const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+        if (canonical === "confirmed" || canonical === "completed" || canonical === "cancelled") {
+          updated.push(bk);
+          continue;
+        }
+
+        const holdExp = bk.holdExpiresAt ? Date.parse(bk.holdExpiresAt) : NaN;
+        const isExpired = Number.isFinite(holdExp) && nowMs > holdExp;
+
+        bk.paymentReported = true;
+        bk.paymentReportedAt = nowIso;
+        if (paymentProofUrl?.trim()) bk.paymentProofUrl = paymentProofUrl.trim();
+        if (paymentProofNote?.trim()) bk.paymentProofNote = paymentProofNote.trim();
+
+        if (isExpired) {
+          // Expired hold: MUST move to payment_invalid for Admin handling; NEVER auto-confirm or lock seats!
+          expiredCount += 1;
+          bk.status = "payment_invalid";
+          bk.statusHistory = appendStatusHistory(bk.statusHistory, {
+            status: "payment_invalid",
+            at: nowIso,
+            by: authUser?.uid || bk.passengerPhone,
+            note: "Gửi chứng từ sau khi hết hạn giữ chỗ 10 phút — cần Admin kiểm tra xử lý",
+          });
+        } else {
+          // On time: keep seat lock while awaiting Admin verification
+          bk.status = "pending_admin_confirmation";
+          bk.statusHistory = appendStatusHistory(bk.statusHistory, {
+            status: "pending_admin_confirmation",
+            at: nowIso,
+            by: authUser?.uid || bk.passengerPhone,
+            note: "Khách đã gửi chứng từ chuyển khoản đúng hạn — giữ chỗ chờ Admin đối chiếu",
+          });
+        }
+
+        updated.push(bk);
+      }
+
+      if (updated.length === 0) {
+        throw Object.assign(new Error("Không tìm thấy vé phù hợp để cập nhật."), { statusCode: 404 });
+      }
+      return { updated, expiredCount };
+    });
+
+    for (const bk of result.updated) {
+      void mirrorBookingToFirestore(bk);
+    }
+
+    const leadProofBk = result.updated[0];
+    if (leadProofBk) {
+      void sendAdminWebPush({
+        title:
+          result.expiredCount > 0
+            ? `⚠️ Chuyển muộn: ${leadProofBk.ticketCode}`
+            : `💳 Khách báo đã chuyển cọc: ${leadProofBk.ticketCode}`,
+        message:
+          result.expiredCount > 0
+            ? `${leadProofBk.passengerName} gửi chứng từ sau khi hết hạn giữ chỗ 10 phút — Cần Admin xử lý ngay.`
+            : `${leadProofBk.passengerName} (${leadProofBk.passengerPhone}) đã gửi chứng từ chuyển khoản cọc. Bấm để đối chiếu.`,
+        tag: `proof-${leadProofBk.id}`,
+        requireInteraction: true,
+        url: "/admin",
+        metadata: { bookingId: leadProofBk.id, ticketCode: leadProofBk.ticketCode },
+      });
+    }
+
+    return res.json({
+      success: true,
+      latePaymentFlagged: result.expiredCount > 0,
+      message:
+        result.expiredCount > 0
+          ? "Chỗ giữ 10 phút đã hết hạn trước khi gửi chứng từ. Vé được chuyển vào danh sách cần Admin xử lý; vui lòng liên hệ Zalo 0971050324."
+          : "Đã gửi chứng từ chuyển khoản! Chỗ của bạn đang được giữ nguyên để Admin đối chiếu ngân hàng và xác nhận vé.",
+      bookings: result.updated.map(maskUnpublishedDriverInfo),
+    });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({
+      error: err?.message || "Không thể gửi chứng từ chuyển khoản.",
+    });
+  }
+});
+
+bookingRouter.get("/bookings/my", async (req: Request, res: Response) => {
+  const authUser = await verifyBearerUser(req);
+  if (!authUser) {
+    return res.status(401).json({ error: "Vui lòng đăng nhập để xem danh sách vé." });
+  }
+  const store = loadStoreFromDisk();
+
+  // Strictly isolate customer records: match authenticated UID OR server-verified phone only.
+  // Never trust an unverified ?phone= query parameter from the client.
+  const bookings = Object.values(store.bookings)
+    .filter((bk) => {
+      if (authUser.isAdmin) return true;
+      if (bk.userId && bk.userId === authUser.uid) return true;
+      if (authUser.verifiedPhone && normalizePhoneKey(bk.passengerPhone) === authUser.verifiedPhone) {
+        return true;
+      }
+      return false;
+    })
+    .map(maskUnpublishedDriverInfo)
+    .sort((a, b) => (b.bookingDate || "").localeCompare(a.bookingDate || ""));
+
+  const nowMs = Date.now();
+  const credits = Object.values(store.reservedCredits).filter(
+    (c) =>
+      c.status === "active" &&
+      c.remainingAmount > 0 &&
+      Date.parse(c.expiresAt) > nowMs &&
+      (authUser.isAdmin ||
+        (c.userId && c.userId === authUser.uid) ||
+        (authUser.verifiedPhone && normalizePhoneKey(c.passengerPhone) === authUser.verifiedPhone))
+  );
+
+  return res.json({ bookings, reservedCredits: credits });
+});
+
+bookingRouter.post("/bookings/lookup", async (req: Request, res: Response) => {
+  const { ticketCode, phone, lookupToken } = req.body as {
+    ticketCode?: string;
+    phone?: string;
+    lookupToken?: string;
+  };
+  const codeUpper = String(ticketCode || "").trim().toUpperCase();
+  const phoneKey = normalizePhoneKey(phone);
+
+  if (!codeUpper && !lookupToken) {
+    return res.status(400).json({ error: "Vui lòng nhập mã vé (VD: QT20261130001)." });
+  }
+  if (!lookupToken && !isValidVnPhone(phoneKey)) {
+    return res.status(400).json({ error: "Vui lòng nhập số điện thoại đặt vé hợp lệ để tra cứu." });
+  }
+
+  const store = loadStoreFromDisk();
+  const matches = Object.values(store.bookings).filter((bk) => {
+    if (lookupToken && bk.lookupToken === lookupToken) return true;
+    const codeMatch =
+      (bk.ticketCode && bk.ticketCode.toUpperCase() === codeUpper) ||
+      bk.id.toUpperCase() === codeUpper;
+    const phoneMatch = normalizePhoneKey(bk.passengerPhone) === phoneKey;
+    return codeMatch && phoneMatch;
+  });
+
+  if (matches.length === 0) {
+    return res.status(404).json({ error: "Không tìm thấy vé khớp với mã vé và số điện thoại." });
+  }
+
+  // Include round-trip sibling if matching same roundTripGroupId and same phone
+  const groupIds = new Set(matches.map((m) => m.roundTripGroupId).filter(Boolean));
+  const fullList = Object.values(store.bookings)
+    .filter((bk) => {
+      if (matches.some((m) => m.id === bk.id)) return true;
+      return Boolean(bk.roundTripGroupId && groupIds.has(bk.roundTripGroupId));
+    })
+    .map(maskUnpublishedDriverInfo);
+
+  const nowMs = Date.now();
+  const credits = Object.values(store.reservedCredits).filter(
+    (c) =>
+      c.status === "active" &&
+      c.remainingAmount > 0 &&
+      Date.parse(c.expiresAt) > nowMs &&
+      phoneKey &&
+      normalizePhoneKey(c.passengerPhone) === phoneKey
+  );
+
+  return res.json({ bookings: fullList, reservedCredits: credits });
+});
+
+bookingRouter.post("/bookings/request-passenger-change", async (req: Request, res: Response) => {
+  try {
+    const authUser = await verifyBearerUser(req);
+    const { bookingId, requestedName, requestedPhone, note, lookupToken, verifyPhone } = req.body as {
+      bookingId?: string;
+      requestedName?: string;
+      requestedPhone?: string;
+      note?: string;
+      lookupToken?: string;
+      verifyPhone?: string;
+    };
+
+    if (!bookingId || !requestedName?.trim() || !requestedPhone || !isValidVnPhone(requestedPhone)) {
+      return res.status(400).json({ error: "Vui lòng nhập đầy đủ tên và số điện thoại hợp lệ cho hành khách mới." });
+    }
+
+    const updated = await withStoreLock((store) => {
+      const bk = store.bookings[bookingId];
+      if (!bk) throw Object.assign(new Error("Không tìm thấy vé."), { statusCode: 404 });
+
+      const authorized =
+        authUser?.isAdmin ||
+        (authUser?.uid && bk.userId === authUser.uid) ||
+        (lookupToken && bk.lookupToken === lookupToken) ||
+        (verifyPhone && normalizePhoneKey(verifyPhone) === normalizePhoneKey(bk.passengerPhone));
+      if (!authorized) {
+        throw Object.assign(new Error("Không đủ quyền gửi yêu cầu đổi thông tin vé này."), {
+          statusCode: 403,
+        });
+      }
+
+      const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+      if (canonical !== "confirmed" && canonical !== "pending_admin_confirmation") {
+        throw Object.assign(new Error("Chỉ có thể gửi yêu cầu đổi người đi cho vé đang chờ duyệt hoặc đã xác nhận."), {
+          statusCode: 400,
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      bk.passengerChangeRequest = {
+        requestedName: requestedName.trim(),
+        requestedPhone: normalizePhoneKey(requestedPhone),
+        requestedAt: nowIso,
+        requestedByUid: authUser?.uid || "",
+        note: note?.trim() || "",
+        status: "pending",
+      };
+      bk.changeAuditLog = [
+        ...(bk.changeAuditLog || []),
+        {
+          at: nowIso,
+          by: authUser?.uid || normalizePhoneKey(bk.passengerPhone),
+          action: "request_passenger_change",
+          before: { passengerName: bk.passengerName, passengerPhone: bk.passengerPhone },
+          after: {
+            requestedName: requestedName.trim(),
+            requestedPhone: normalizePhoneKey(requestedPhone),
+          },
+        },
+      ];
+      // Important: old passengerName & passengerPhone remain valid until Admin approves!
+      return bk;
+    });
+
+    void mirrorBookingToFirestore(updated);
+    void sendAdminWebPush({
+      title: `Yêu cầu đổi thông tin: ${updated.ticketCode}`,
+      message: `Khách yêu cầu đổi sang ${updated.passengerChangeRequest?.requestedName} (${updated.passengerChangeRequest?.requestedPhone}) — Chờ Admin duyệt.`,
+      tag: `change-req-${updated.id}`,
+      url: "/admin",
+      metadata: { bookingId: updated.id, ticketCode: updated.ticketCode },
+    });
+    return res.json({
+      success: true,
+      message: "Đã gửi yêu cầu đổi tên/SĐT hành khách. Thông tin cũ vẫn giữ hiệu lực cho đến khi Admin duyệt.",
+      booking: maskUnpublishedDriverInfo(updated),
+    });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({
+      error: err?.message || "Không thể gửi yêu cầu đổi thông tin hành khách.",
+    });
+  }
+});
+
+// =========================================================================
+// 2. ADMIN ENDPOINTS (Bearer Token Verified Against OWNER_EMAILS / Custom Claim)
+// =========================================================================
+
+bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const store = loadStoreFromDisk();
+  return res.json({
+    bookings: Object.values(store.bookings).sort((a, b) =>
+      (b.bookingDate || "").localeCompare(a.bookingDate || "")
+    ),
+    tripOps: store.tripOps,
+    vehicles: Object.values(store.vehicles),
+    drivers: Object.values(store.drivers),
+    customerNotes: store.customerNotes,
+    reservedCredits: Object.values(store.reservedCredits),
+    limousineConfig: store.limousineConfig,
+    transactions: store.transactions,
+    debts: store.debts,
+    auditLogs: store.auditLogs,
+  });
+});
+
+bookingRouter.post("/admin/bootstrap-sync", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { bookings, drivers, coupons, limousineConfig } = req.body as {
+    bookings?: Booking[];
+    drivers?: Driver[];
+    coupons?: Coupon[];
+    limousineConfig?: LimousineConfig;
+  };
+
+  const state = await withStoreLock((store) => {
+    if (Array.isArray(bookings)) {
+      for (const b of bookings) {
+        if (!b?.id) continue;
+        // Preserve authoritative engine fields if already present in store
+        if (!store.bookings[b.id]) {
+          store.bookings[b.id] = {
+            ...b,
+            ticketCode: b.ticketCode || generateNextTicketCode(store),
+            requiredDepositAmount:
+              typeof b.requiredDepositAmount === "number"
+                ? b.requiredDepositAmount
+                : Math.round((b.totalPrice || 0) * 0.5),
+          };
+        }
+      }
+    }
+    if (Array.isArray(drivers) && drivers.length > 0) {
+      for (const d of drivers) {
+        if (!d?.id) continue;
+        if (!store.drivers[d.id]) {
+          store.drivers[d.id] = d;
+        }
+      }
+    }
+    if (Array.isArray(coupons)) {
+      for (const c of coupons) {
+        if (c?.id) store.coupons[c.id] = c;
+      }
+    }
+    if (limousineConfig) {
+      store.limousineConfig = {
+        ...store.limousineConfig,
+        ...limousineConfig,
+        mocChauZones: limousineConfig.mocChauZones || store.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES,
+      };
+    }
+    return {
+      bookings: Object.values(store.bookings),
+      tripOps: store.tripOps,
+      vehicles: Object.values(store.vehicles),
+      drivers: Object.values(store.drivers),
+      customerNotes: store.customerNotes,
+      reservedCredits: Object.values(store.reservedCredits),
+      limousineConfig: store.limousineConfig,
+      transactions: store.transactions,
+      debts: store.debts,
+      auditLogs: store.auditLogs,
+    };
+  });
+
+  return res.json(state);
+});
+
+bookingRouter.post("/admin/bookings/confirm-payment", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+
+  try {
+    const { bookingIds, transactionCode, actualAmountReceived, bankReceivedAt, operatorNotes } = req.body as {
+      bookingIds?: string[];
+      transactionCode?: string;
+      actualAmountReceived?: number;
+      bankReceivedAt?: string;
+      operatorNotes?: string;
+    };
+
+    const txNormalized = String(transactionCode || "").trim().toUpperCase();
+    const amount = Math.round(Number(actualAmountReceived || 0));
+    if (!Array.isArray(bookingIds) || bookingIds.length === 0) {
+      return res.status(400).json({ error: "Vui lòng chọn ít nhất 1 vé để đối chiếu." });
+    }
+    if (!txNormalized) {
+      return res.status(400).json({ error: "Bắt buộc nhập mã giao dịch ngân hàng trước khi xác nhận vé." });
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return res.status(400).json({ error: "Số tiền thực nhận phải lớn hơn 0." });
+    }
+
+    const result = await withStoreLock((store) => {
+      // Duplicate transactionCode guard
+      if (store.usedTransactionCodes[txNormalized]) {
+        throw Object.assign(
+          new Error(`Mã giao dịch ${txNormalized} đã được sử dụng cho vé trước đó. Không thể dùng lại để xác nhận vé khác.`),
+          { statusCode: 409 }
+        );
+      }
+
+      const targets: Booking[] = [];
+      for (const id of bookingIds) {
+        const bk = store.bookings[id];
+        if (!bk) {
+          throw Object.assign(new Error(`Không tìm thấy vé ${id}.`), { statusCode: 404 });
+        }
+        const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+        if (canonical === "confirmed" || canonical === "completed") {
+          throw Object.assign(
+            new Error(`Vé ${bk.ticketCode || bk.id} đã được xác nhận trước đó (chống xác nhận trùng).`),
+            { statusCode: 409 }
+          );
+        }
+        targets.push(bk);
+      }
+
+      const allocation = allocateDepositPayment(targets, amount);
+      if (allocation.confirmedIds.length === 0) {
+        throw Object.assign(new Error(allocation.reason), { statusCode: 400 });
+      }
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const confirmedTime = bankReceivedAt?.trim() || nowIso;
+
+      for (const bk of targets) {
+        if (allocation.confirmedIds.includes(bk.id)) {
+          const allocatedAmt = allocation.allocations[bk.id] || getRequiredDeposit(bk);
+          bk.status = "confirmed";
+          bk.depositAmount = allocatedAmt;
+          bk.actualAmountReceived = allocatedAmt;
+          bk.transactionCode = txNormalized;
+          bk.bankReceivedAt = confirmedTime;
+          bk.confirmedAt = nowIso;
+          bk.confirmedBy = admin.email || admin.uid;
+          if (operatorNotes?.trim()) bk.operatorNotes = operatorNotes.trim();
+          bk.statusHistory = appendStatusHistory(bk.statusHistory, {
+            status: "confirmed",
+            at: nowIso,
+            by: admin.email || admin.uid,
+            note: `Admin xác nhận cọc ${allocatedAmt.toLocaleString("vi-VN")}đ · GD: ${txNormalized}`,
+          });
+
+          // Record immutable ledger transaction for deposit
+          store.transactions.unshift({
+            id: `tx_${nowMs}_${randomBytes(3).toString("hex")}`,
+            bookingId: bk.id,
+            ticketCode: bk.ticketCode || bk.id,
+            tripKey: buildTripKey(bk.travelDate || "", bk.routeSelection || "Hà Nội ➔ Mộc Châu", bk.departureTime || "07:00"),
+            travelDate: bk.travelDate || "",
+            departureTime: bk.departureTime || "07:00",
+            routeSelection: normalizeRouteLabel(bk.routeSelection),
+            vehicleId: bk.vehicleId,
+            vehiclePlate: bk.vehiclePlate,
+            transactionCode: txNormalized,
+            type: "deposit",
+            method: "bank_transfer",
+            amount: allocatedAmt,
+            signedAmount: allocatedAmt,
+            status: "confirmed",
+            timestamp: confirmedTime,
+            confirmedBy: admin.email || admin.uid,
+            proofUrl: bk.paymentProofUrl,
+            notes: operatorNotes?.trim() || `Xác nhận cọc vé ${bk.ticketCode || bk.id}`,
+            immutable: true,
+          });
+        } else {
+          const partialAmt = allocation.allocations[bk.id] || 0;
+          if (partialAmt > 0) {
+            bk.actualAmountReceived = partialAmt;
+          }
+          bk.statusHistory = appendStatusHistory(bk.statusHistory, {
+            status: bk.status,
+            at: nowIso,
+            by: admin.email || admin.uid,
+            note: `Chuyển khoản gộp chỉ đủ cọc 1 chiều (${amount.toLocaleString("vi-VN")}đ) — chiều này chưa đủ cọc nên giữ nguyên trạng thái chưa xác nhận.`,
+          });
+        }
+      }
+
+      store.usedTransactionCodes[txNormalized] = [...allocation.confirmedIds];
+      appendAuditLog(store, {
+        actor: admin.email || admin.uid,
+        action: "Xác nhận cọc chuyển khoản",
+        target: `${targets.filter((b) => allocation.confirmedIds.includes(b.id)).map((b) => b.ticketCode || b.id).join(", ")} (${txNormalized})`,
+        status: "success",
+        detail: `Thực nhận ${amount.toLocaleString("vi-VN")}đ`,
+      });
+      return { allocation, bookings: targets };
+    });
+
+    for (const bk of result.bookings) {
+      void mirrorBookingToFirestore(bk);
+    }
+
+    return res.json({
+      success: true,
+      ...result,
+    });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({
+      error: err?.message || "Lỗi xác nhận thanh toán.",
+    });
+  }
+});
+
+bookingRouter.post("/admin/bookings/set-status", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { bookingId, status, note } = req.body as {
+      bookingId?: string;
+      status?: Booking["status"];
+      note?: string;
+    };
+    if (!bookingId || !status) {
+      return res.status(400).json({ error: "Thiếu mã vé hoặc trạng thái cần cập nhật." });
+    }
+    const allowed: Booking["status"][] = ["completed", "no_show", "payment_invalid", "confirmed"];
+    if (!allowed.includes(status)) {
+      return res.status(400).json({ error: "Trạng thái không hợp lệ cho thao tác này." });
+    }
+
+    const updated = await withStoreLock((store) => {
+      const bk = store.bookings[bookingId];
+      if (!bk) throw Object.assign(new Error("Không tìm thấy vé."), { statusCode: 404 });
+      const nowIso = new Date().toISOString();
+      const prev = bk.status;
+      bk.status = status;
+      if (note?.trim()) {
+        bk.operatorNotes = note.trim();
+      }
+      bk.statusHistory = appendStatusHistory(bk.statusHistory, {
+        status,
+        at: nowIso,
+        by: admin.email || admin.uid,
+        note: note?.trim() || `Chuyển trạng thái từ ${prev} sang ${status}`,
+      });
+      return bk;
+    });
+
+    void mirrorBookingToFirestore(updated);
+    return res.json({ success: true, booking: updated });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi cập nhật trạng thái." });
+  }
+});
+
+bookingRouter.post("/admin/bookings/process-cancel", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { bookingId, action = "auto", newTravelDate, newDepartureTime, note } = req.body as {
+      bookingId?: string;
+      action?: "auto" | "refund" | "reschedule_free" | "reserve_6_months" | "forfeit";
+      newTravelDate?: string;
+      newDepartureTime?: string;
+      note?: string;
+    };
+    if (!bookingId) return res.status(400).json({ error: "Thiếu mã vé." });
+
+    const updated = await withStoreLock((store) => {
+      const bk = store.bookings[bookingId];
+      if (!bk) throw Object.assign(new Error("Không tìm thấy vé."), { statusCode: 404 });
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const depositPaid = Number(bk.depositAmount || bk.actualAmountReceived || 0);
+      const policy = evaluateCancelPolicy({
+        travelDate: bk.travelDate,
+        depositPaid,
+        confirmedAt: bk.confirmedAt || bk.bookingDate,
+        actionDate: nowMs,
+      });
+
+      if (action === "reschedule_free") {
+        if (!policy.canFreeRescheduleOnce) {
+          throw Object.assign(
+            new Error("Vé hủy/đổi dưới 5 ngày dương lịch không đủ điều kiện đổi miễn phí."),
+            { statusCode: 400 }
+          );
+        }
+        if ((bk.rescheduleCount || 0) >= 1) {
+          throw Object.assign(new Error("Vé này đã sử dụng hết 01 lần đổi ngày/giờ miễn phí."), {
+            statusCode: 400,
+          });
+        }
+        if (!newTravelDate || !newDepartureTime) {
+          throw Object.assign(new Error("Vui lòng chọn ngày và giờ chuyến mới."), { statusCode: 400 });
+        }
+        const targetKey = buildTripKey(newTravelDate, bk.routeSelection || "Hà Nội ➔ Mộc Châu", newDepartureTime);
+        const metrics = computeTripSeatMetrics(store, targetKey, nowMs);
+        const needed = bk.seatCount || bk.seatNumbers?.length || 1;
+        if (metrics.remainingSeats < needed) {
+          throw Object.assign(
+            new Error(`Chuyến ${newDepartureTime} ngày ${newTravelDate} chỉ còn ${metrics.remainingSeats} chỗ.`),
+            { statusCode: 409 }
+          );
+        }
+
+        const before = { travelDate: bk.travelDate, departureTime: bk.departureTime };
+        bk.travelDate = newTravelDate;
+        bk.departureTime = newDepartureTime;
+        bk.rescheduleCount = (bk.rescheduleCount || 0) + 1;
+        bk.changeAuditLog = [
+          ...(bk.changeAuditLog || []),
+          {
+            at: nowIso,
+            by: admin.email || admin.uid,
+            action: "reschedule_free",
+            before,
+            after: { travelDate: newTravelDate, departureTime: newDepartureTime },
+          },
+        ];
+        bk.statusHistory = appendStatusHistory(bk.statusHistory, {
+          status: bk.status,
+          at: nowIso,
+          by: admin.email || admin.uid,
+          note: `Đổi ngày/giờ miễn phí 1 lần sang ${newDepartureTime} ngày ${newTravelDate}`,
+        });
+        return bk;
+      }
+
+      const resolvedTier =
+        action === "refund"
+          ? "refund_or_free_change"
+          : action === "reserve_6_months"
+            ? "reserve_6_months"
+            : action === "forfeit"
+              ? "forfeit"
+              : policy.tier;
+
+      bk.status = "cancelled";
+      if (resolvedTier === "reserve_6_months" && depositPaid > 0) {
+        const creditId = `cr_${nowMs}_${randomBytes(3).toString("hex")}`;
+        const expiresAt = policy.reservedCreditExpiresAt || evaluateCancelPolicy({
+          travelDate: bk.travelDate,
+          depositPaid,
+          confirmedAt: bk.confirmedAt || nowIso,
+          actionDate: nowMs,
+        }).reservedCreditExpiresAt!;
+
+        bk.reservedCreditAmount = depositPaid;
+        bk.reservedCreditExpiresAt = expiresAt;
+        store.reservedCredits[creditId] = {
+          id: creditId,
+          sourceBookingId: bk.id,
+          sourceTicketCode: bk.ticketCode || bk.id,
+          passengerPhone: normalizePhoneKey(bk.passengerPhone),
+          userId: bk.userId,
+          amount: depositPaid,
+          remainingAmount: depositPaid,
+          confirmedAt: bk.confirmedAt || nowIso,
+          expiresAt,
+          status: "active",
+          createdAt: nowIso,
+        };
+      } else if (resolvedTier === "refund_or_free_change" && depositPaid > 0) {
+        // Record refund ledger entry automatically on explicit refund cancellation
+        const alreadyRefunded = store.transactions.some(
+          (t) => t.bookingId === bk.id && t.type === "refund" && t.status === "confirmed"
+        );
+        if (!alreadyRefunded) {
+          store.transactions.unshift({
+            id: `tx_${nowMs}_${randomBytes(3).toString("hex")}`,
+            bookingId: bk.id,
+            ticketCode: bk.ticketCode || bk.id,
+            tripKey: buildTripKey(bk.travelDate || "", bk.routeSelection || "Hà Nội ➔ Mộc Châu", bk.departureTime || "07:00"),
+            travelDate: bk.travelDate || "",
+            departureTime: bk.departureTime || "07:00",
+            routeSelection: normalizeRouteLabel(bk.routeSelection),
+            vehicleId: bk.vehicleId,
+            vehiclePlate: bk.vehiclePlate,
+            transactionCode: `REFUND_${bk.ticketCode || bk.id}_${nowMs}`,
+            type: "refund",
+            method: "bank_transfer",
+            amount: depositPaid,
+            signedAmount: -depositPaid,
+            status: "confirmed",
+            timestamp: nowIso,
+            confirmedBy: admin.email || admin.uid,
+            notes: note?.trim() || "Hoàn cọc do hủy >= 5 ngày dương lịch",
+            immutable: true,
+          });
+        }
+      } else if (resolvedTier === "forfeit" && depositPaid > 0) {
+        const alreadyForfeited = store.transactions.some(
+          (t) => t.bookingId === bk.id && t.type === "forfeit" && t.status === "confirmed"
+        );
+        if (!alreadyForfeited) {
+          store.transactions.unshift({
+            id: `tx_${nowMs}_${randomBytes(3).toString("hex")}`,
+            bookingId: bk.id,
+            ticketCode: bk.ticketCode || bk.id,
+            tripKey: buildTripKey(bk.travelDate || "", bk.routeSelection || "Hà Nội ➔ Mộc Châu", bk.departureTime || "07:00"),
+            travelDate: bk.travelDate || "",
+            departureTime: bk.departureTime || "07:00",
+            routeSelection: normalizeRouteLabel(bk.routeSelection),
+            vehicleId: bk.vehicleId,
+            vehiclePlate: bk.vehiclePlate,
+            transactionCode: `FORFEIT_${bk.ticketCode || bk.id}_${nowMs}`,
+            type: "forfeit",
+            method: "bank_transfer",
+            amount: depositPaid,
+            signedAmount: 0, // Cash was already counted when deposit was received; avoid double-counting
+            status: "confirmed",
+            timestamp: nowIso,
+            confirmedBy: admin.email || admin.uid,
+            notes: note?.trim() || "Mất cọc theo chính sách hủy < 3 ngày",
+            immutable: true,
+          });
+        }
+      }
+
+      bk.statusHistory = appendStatusHistory(bk.statusHistory, {
+        status: "cancelled",
+        at: nowIso,
+        by: admin.email || admin.uid,
+        note:
+          note?.trim() ||
+          `${policy.title}${resolvedTier === "reserve_6_months" ? ` — Bảo lưu ${depositPaid.toLocaleString("vi-VN")}đ đến ${bk.reservedCreditExpiresAt?.slice(0, 10)}` : ""}`,
+      });
+      appendAuditLog(store, {
+        actor: admin.email || admin.uid,
+        action: `Xử lý hủy vé (${resolvedTier})`,
+        target: bk.ticketCode || bk.id,
+        status: "warning",
+      });
+
+      return bk;
+    });
+
+    void mirrorBookingToFirestore(updated);
+    return res.json({ success: true, booking: updated });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi xử lý hủy/đổi vé." });
+  }
+});
+
+bookingRouter.post("/admin/bookings/approve-passenger-change", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { bookingId, decision, rejectionReason } = req.body as {
+      bookingId?: string;
+      decision?: "approve" | "reject";
+      rejectionReason?: string;
+    };
+    if (!bookingId || (decision !== "approve" && decision !== "reject")) {
+      return res.status(400).json({ error: "Yêu cầu không hợp lệ." });
+    }
+
+    const updated = await withStoreLock((store) => {
+      const bk = store.bookings[bookingId];
+      if (!bk || !bk.passengerChangeRequest || bk.passengerChangeRequest.status !== "pending") {
+        throw Object.assign(new Error("Không có yêu cầu đổi thông tin hành khách đang chờ duyệt."), {
+          statusCode: 404,
+        });
+      }
+      const nowIso = new Date().toISOString();
+      const reqInfo = bk.passengerChangeRequest;
+
+      if (decision === "approve") {
+        const before = { passengerName: bk.passengerName, passengerPhone: bk.passengerPhone };
+        bk.passengerName = reqInfo.requestedName;
+        bk.passengerPhone = normalizePhoneKey(reqInfo.requestedPhone);
+        bk.passengerChangeRequest = {
+          ...reqInfo,
+          status: "approved",
+          reviewedAt: nowIso,
+          reviewedBy: admin.email || admin.uid,
+        };
+        bk.changeAuditLog = [
+          ...(bk.changeAuditLog || []),
+          {
+            at: nowIso,
+            by: admin.email || admin.uid,
+            action: "approve_passenger_change",
+            before,
+            after: { passengerName: bk.passengerName, passengerPhone: bk.passengerPhone },
+          },
+        ];
+        bk.statusHistory = appendStatusHistory(bk.statusHistory, {
+          status: bk.status,
+          at: nowIso,
+          by: admin.email || admin.uid,
+          note: `Duyệt đổi thông tin người đi: ${bk.passengerName} (${bk.passengerPhone}) — giữ nguyên mã vé ${bk.ticketCode}`,
+        });
+      } else {
+        bk.passengerChangeRequest = {
+          ...reqInfo,
+          status: "rejected",
+          reviewedAt: nowIso,
+          reviewedBy: admin.email || admin.uid,
+          rejectionReason: rejectionReason?.trim() || "Không đủ điều kiện đổi",
+        };
+      }
+      return bk;
+    });
+
+    void mirrorBookingToFirestore(updated);
+    return res.json({ success: true, booking: updated });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi duyệt đổi hành khách." });
+  }
+});
+
+bookingRouter.post("/admin/bookings/set-surcharge", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { bookingId, pickupSurcharge, dropoffSurcharge, note } = req.body as {
+      bookingId?: string;
+      pickupSurcharge?: number;
+      dropoffSurcharge?: number;
+      note?: string;
+    };
+    if (!bookingId) return res.status(400).json({ error: "Thiếu mã vé." });
+
+    const updated = await withStoreLock((store) => {
+      const bk = store.bookings[bookingId];
+      if (!bk) throw Object.assign(new Error("Không tìm thấy vé."), { statusCode: 404 });
+      const nowIso = new Date().toISOString();
+      const newPickup = Math.max(0, Math.round(Number(pickupSurcharge ?? bk.pickupSurcharge ?? 0)));
+      const newDropoff = Math.max(0, Math.round(Number(dropoffSurcharge ?? bk.dropoffSurcharge ?? 0)));
+      const baseFare =
+        typeof bk.baseFareAmount === "number"
+          ? bk.baseFareAmount
+          : Math.max(0, bk.totalPrice - (bk.pickupSurcharge || 0) - (bk.dropoffSurcharge || 0));
+      const discount = Number(bk.discountAmount || 0);
+
+      bk.pickupSurcharge = newPickup;
+      bk.dropoffSurcharge = newDropoff;
+      bk.needsManualSurchargeCheck = false;
+      bk.totalPrice = Math.max(0, baseFare - discount + newPickup + newDropoff);
+      bk.requiredDepositAmount = Math.round(bk.totalPrice * 0.5);
+      bk.surchargeBreakdown = {
+        ...(bk.surchargeBreakdown || {}),
+        manualOverrideBy: admin.email || admin.uid,
+        manualOverrideAt: nowIso,
+      };
+      bk.statusHistory = appendStatusHistory(bk.statusHistory, {
+        status: bk.status,
+        at: nowIso,
+        by: admin.email || admin.uid,
+        note: `Admin xác minh phụ phí: Đón ${newPickup.toLocaleString("vi-VN")}đ + Trả ${newDropoff.toLocaleString("vi-VN")}đ${note ? ` (${note})` : ""}`,
+      });
+      return bk;
+    });
+
+    void mirrorBookingToFirestore(updated);
+    return res.json({ success: true, booking: updated });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi cập nhật phụ phí." });
+  }
+});
+
+bookingRouter.post("/admin/trips/config", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const {
+      travelDate,
+      departureTime,
+      routeSelection,
+      capacity,
+      vehicleId,
+      driverId,
+      driverPublished,
+      tripStatus,
+    } = req.body as Partial<TripOperationConfig>;
+
+    if (!travelDate || !departureTime || !routeSelection) {
+      return res.status(400).json({ error: "Thiếu thông tin chuyến (ngày, giờ, chiều chạy)." });
+    }
+
+    const result = await withStoreLock((store) => {
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const routeNorm = normalizeRouteLabel(routeSelection);
+      const tripKey = buildTripKey(travelDate, routeNorm, departureTime);
+      const currentMetrics = computeTripSeatMetrics(store, tripKey, nowMs);
+
+      const vehicle = vehicleId ? store.vehicles[vehicleId] : undefined;
+      const driver = driverId ? store.drivers[driverId] : undefined;
+
+      const resolvedCapacity =
+        typeof capacity === "number" && capacity > 0
+          ? Math.floor(capacity)
+          : vehicle?.capacity || currentMetrics.capacity;
+
+      if (resolvedCapacity < currentMetrics.confirmedSeats + currentMetrics.heldSeats) {
+        throw Object.assign(
+          new Error(
+            `Không thể giảm sức chứa xuống ${resolvedCapacity} chỗ vì đã có ${currentMetrics.confirmedSeats + currentMetrics.heldSeats} chỗ đang giữ/xác nhận.`
+          ),
+          { statusCode: 400 }
+        );
+      }
+
+      const existingOp = store.tripOps[tripKey];
+      const nextOp: TripOperationConfig = {
+        tripKey,
+        travelDate,
+        departureTime,
+        routeSelection: routeNorm,
+        capacity: resolvedCapacity,
+        vehicleId: vehicleId !== undefined ? vehicleId : existingOp?.vehicleId,
+        vehiclePlate: vehicle ? vehicle.plate : vehicleId === "" ? "" : existingOp?.vehiclePlate,
+        driverId: driverId !== undefined ? driverId : existingOp?.driverId,
+        driverName: driver ? driver.name : driverId === "" ? "" : existingOp?.driverName,
+        driverPhone: driver ? driver.phone : driverId === "" ? "" : existingOp?.driverPhone,
+        driverPublished:
+          typeof driverPublished === "boolean" ? driverPublished : Boolean(existingOp?.driverPublished),
+        tripStatus: tripStatus || existingOp?.tripStatus || "open",
+        updatedAt: nowIso,
+      };
+      store.tripOps[tripKey] = nextOp;
+
+      // Propagate vehicle/driver assignment and publish toggle onto all bookings of this trip
+      // WITHOUT modifying passenger manifest, ticketCode, depositAmount, or ticket status!
+      const updatedBookings: Booking[] = [];
+      for (const bk of Object.values(store.bookings)) {
+        if (bk.type !== "limousine") continue;
+        const bKey = buildTripKey(
+          bk.travelDate || "",
+          bk.routeSelection || "Hà Nội ➔ Mộc Châu",
+          bk.departureTime || "07:00"
+        );
+        if (bKey !== tripKey) continue;
+        bk.vehicleId = nextOp.vehicleId;
+        bk.vehiclePlate = nextOp.vehiclePlate;
+        bk.driverId = nextOp.driverId;
+        bk.driverName = nextOp.driverName;
+        bk.driverPhone = nextOp.driverPhone;
+        bk.driverPublished = nextOp.driverPublished;
+        updatedBookings.push(bk);
+      }
+
+      return { tripOp: nextOp, updatedBookings };
+    });
+
+    for (const bk of result.updatedBookings) {
+      void mirrorBookingToFirestore(bk);
+    }
+
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi cấu hình chuyến xe." });
+  }
+});
+
+bookingRouter.post("/admin/vehicles", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { action, vehicle } = req.body as {
+    action?: "save" | "delete" | "toggle_hide";
+    vehicle?: Partial<VehicleItem>;
+  };
+  if (!vehicle?.id && action !== "save") {
+    return res.status(400).json({ error: "Thiếu mã phương tiện." });
+  }
+  const vehicles = await withStoreLock((store) => {
+    if (action === "delete" && vehicle?.id) {
+      delete store.vehicles[vehicle.id];
+    } else if (action === "toggle_hide" && vehicle?.id && store.vehicles[vehicle.id]) {
+      store.vehicles[vehicle.id].isHidden = !store.vehicles[vehicle.id].isHidden;
+    } else if (vehicle) {
+      const id = vehicle.id || `veh_${Date.now()}`;
+      store.vehicles[id] = {
+        id,
+        plate: String(vehicle.plate || "").trim(),
+        model: String(vehicle.model || "").trim(),
+        capacity: Math.max(1, Math.floor(Number(vehicle.capacity || 9))),
+        seatLayout: vehicle.seatLayout,
+        status: vehicle.status || "active",
+        isHidden: Boolean(vehicle.isHidden),
+        note: vehicle.note || "",
+      };
+    }
+    return Object.values(store.vehicles);
+  });
+  return res.json({ success: true, vehicles });
+});
+
+bookingRouter.post("/admin/drivers", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { action, driver } = req.body as {
+    action?: "save" | "delete" | "toggle_hide";
+    driver?: Partial<Driver>;
+  };
+  if (!driver?.id && action !== "save") {
+    return res.status(400).json({ error: "Thiếu mã tài xế." });
+  }
+  const drivers = await withStoreLock((store) => {
+    if (action === "delete" && driver?.id) {
+      delete store.drivers[driver.id];
+    } else if (action === "toggle_hide" && driver?.id && store.drivers[driver.id]) {
+      store.drivers[driver.id].isHidden = !store.drivers[driver.id].isHidden;
+    } else if (driver) {
+      const id = driver.id || `dr_${Date.now()}`;
+      store.drivers[id] = {
+        id,
+        name: String(driver.name || "").trim(),
+        phone: String(driver.phone || "").trim(),
+        plate: String(driver.plate || "").trim(),
+        carType: driver.carType || "",
+        note: driver.note || "",
+        status: driver.status || "active",
+        isHidden: Boolean(driver.isHidden),
+        defaultVehicleId: driver.defaultVehicleId,
+        experienceYears: driver.experienceYears,
+      };
+    }
+    return Object.values(store.drivers);
+  });
+  return res.json({ success: true, drivers });
+});
+
+bookingRouter.post("/admin/customer-notes", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { phoneKey, note, conflictResolved, resolvedPrimaryName } = req.body as CustomerProfileNoteRecord;
+  const normalized = normalizePhoneKey(phoneKey);
+  if (!normalized) return res.status(400).json({ error: "Số điện thoại không hợp lệ." });
+
+  const customerNotes = await withStoreLock((store) => {
+    const prev = store.customerNotes[normalized] || { phoneKey: normalized, note: "" };
+    store.customerNotes[normalized] = {
+      phoneKey: normalized,
+      note: typeof note === "string" ? note : prev.note,
+      conflictResolved:
+        typeof conflictResolved === "boolean" ? conflictResolved : prev.conflictResolved,
+      resolvedPrimaryName:
+        typeof resolvedPrimaryName === "string" ? resolvedPrimaryName : prev.resolvedPrimaryName,
+      updatedAt: new Date().toISOString(),
+    };
+    return store.customerNotes;
+  });
+
+  return res.json({ success: true, customerNotes });
+});
+
+bookingRouter.post("/admin/moc-chau-zones", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { mocChauZones, staticQrUrl } = req.body as {
+    mocChauZones?: MocChauZoneConfig;
+    staticQrUrl?: string;
+  };
+  const config = await withStoreLock((store) => {
+    if (mocChauZones) {
+      store.limousineConfig.mocChauZones = mocChauZones;
+    }
+    if (typeof staticQrUrl === "string" && staticQrUrl.trim()) {
+      store.limousineConfig.staticQrUrl = staticQrUrl.trim();
+    }
+    return store.limousineConfig;
+  });
+  return res.json({ success: true, limousineConfig: config });
+});
+
+// =========================================================================
+// 3. FINANCIAL LEDGER, RECONCILIATION & DEBT MANAGEMENT ENDPOINTS
+// =========================================================================
+
+bookingRouter.get("/admin/finance/report", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const store = loadStoreFromDisk();
+  const period = (String(req.query.period || "all") as ReportPeriodFilter) || "all";
+  const referenceDate = req.query.referenceDate ? String(req.query.referenceDate) : undefined;
+  const routeSelection = req.query.routeSelection ? String(req.query.routeSelection) : "all";
+  const vehicleId = req.query.vehicleId ? String(req.query.vehicleId) : "all";
+  const status = req.query.status ? String(req.query.status) : "all";
+  const granularity = req.query.granularity === "month" ? "month" : "day";
+
+  const filters: FinanceFilterOptions = {
+    period,
+    referenceDate,
+    routeSelection,
+    vehicleId,
+    status,
+  };
+
+  const bookings = Object.values(store.bookings);
+  const reservedCredits = Object.values(store.reservedCredits);
+  const overview = computeFinancialOverview({
+    bookings,
+    transactions: store.transactions,
+    reservedCredits,
+    debts: store.debts,
+    filters,
+  });
+  const tripRows = buildTripReconciliationRows({
+    bookings,
+    transactions: store.transactions,
+    tripOps: store.tripOps,
+    filters,
+  });
+  const series = buildRevenueSeries({
+    bookings,
+    transactions: store.transactions,
+    granularity,
+    filters,
+  });
+  const debtSummary = summarizeDebts(store.debts);
+
+  return res.json({
+    overview,
+    tripRows,
+    series,
+    transactions: store.transactions,
+    debts: store.debts,
+    debtSummary,
+  });
+});
+
+bookingRouter.post("/admin/finance/record-payment", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const {
+      bookingId,
+      amount,
+      method = "cash",
+      type = "remaining_on_boarding",
+      transactionCode,
+      timestamp,
+      proofUrl,
+      notes,
+    } = req.body as {
+      bookingId?: string;
+      amount?: number;
+      method?: FinancialTransactionMethod;
+      type?: "remaining_on_boarding" | "extra_surcharge";
+      transactionCode?: string;
+      timestamp?: string;
+      proofUrl?: string;
+      notes?: string;
+    };
+
+    const amt = Math.round(Number(amount || 0));
+    if (!bookingId) return res.status(400).json({ error: "Thiếu mã vé." });
+    if (!Number.isFinite(amt) || amt <= 0) {
+      return res.status(400).json({ error: "Số tiền thu phải lớn hơn 0." });
+    }
+    if (method !== "cash" && method !== "bank_transfer") {
+      return res.status(400).json({ error: "Hình thức thanh toán chỉ hỗ trợ chuyển khoản hoặc tiền mặt." });
+    }
+    if (method === "bank_transfer" && !transactionCode?.trim()) {
+      return res.status(400).json({ error: "Thanh toán chuyển khoản bắt buộc nhập mã giao dịch ngân hàng." });
+    }
+
+    const result = await withStoreLock((store) => {
+      const bk = store.bookings[bookingId];
+      if (!bk) throw Object.assign(new Error("Không tìm thấy vé."), { statusCode: 404 });
+      const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+      if (canonical === "cancelled" || canonical === "no_show") {
+        throw Object.assign(
+          new Error("Không thể thu tiền lên xe cho vé đã hủy hoặc không đến."),
+          { statusCode: 400 }
+        );
+      }
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const txCodeNorm = transactionCode?.trim()
+        ? transactionCode.trim().toUpperCase()
+        : `CASH_${bk.ticketCode || bk.id}_${nowMs}`;
+
+      if (
+        store.usedTransactionCodes[txCodeNorm] ||
+        store.transactions.some((t) => t.transactionCode.toUpperCase() === txCodeNorm)
+      ) {
+        throw Object.assign(
+          new Error(`Mã giao dịch ${txCodeNorm} đã tồn tại trong sổ quỹ (chống ghi nhận trùng).`),
+          { statusCode: 409 }
+        );
+      }
+
+      const breakdown = computeBookingLedgerBreakdown(bk, store.transactions);
+      if (type === "remaining_on_boarding" && amt > breakdown.remainingDue) {
+        throw Object.assign(
+          new Error(
+            `Số tiền thu (${amt.toLocaleString("vi-VN")}đ) vượt quá số tiền còn phải thu (${breakdown.remainingDue.toLocaleString("vi-VN")}đ). Nếu thu thêm phụ phí phát sinh, hãy chọn loại Thu thêm phụ phí.`
+          ),
+          { statusCode: 400 }
+        );
+      }
+
+      const tx: FinancialTransaction = {
+        id: `tx_${nowMs}_${randomBytes(3).toString("hex")}`,
+        bookingId: bk.id,
+        ticketCode: bk.ticketCode || bk.id,
+        tripKey: buildTripKey(bk.travelDate || "", bk.routeSelection || "Hà Nội ➔ Mộc Châu", bk.departureTime || "07:00"),
+        travelDate: bk.travelDate || "",
+        departureTime: bk.departureTime || "07:00",
+        routeSelection: normalizeRouteLabel(bk.routeSelection),
+        vehicleId: bk.vehicleId,
+        vehiclePlate: bk.vehiclePlate,
+        transactionCode: txCodeNorm,
+        type,
+        method,
+        amount: amt,
+        signedAmount: amt,
+        status: "confirmed",
+        timestamp: timestamp?.trim() || nowIso,
+        confirmedBy: admin.email || admin.uid,
+        proofUrl: proofUrl?.trim() || undefined,
+        notes:
+          notes?.trim() ||
+          (type === "extra_surcharge"
+            ? "Thu thêm phụ phí khi lên xe"
+            : "Thu phần còn lại khi khách lên xe"),
+        immutable: true,
+      };
+
+      store.transactions.unshift(tx);
+      if (method === "bank_transfer") {
+        store.usedTransactionCodes[txCodeNorm] = [bk.id];
+      }
+
+      bk.statusHistory = appendStatusHistory(bk.statusHistory, {
+        status: bk.status,
+        at: nowIso,
+        by: admin.email || admin.uid,
+        note: `Thu ${amt.toLocaleString("vi-VN")}đ (${method === "cash" ? "Tiền mặt" : `CK: ${txCodeNorm}`})`,
+      });
+      appendAuditLog(store, {
+        actor: admin.email || admin.uid,
+        action: type === "extra_surcharge" ? "Thu phụ phí lên xe" : "Thu phần còn lại lên xe",
+        target: `${bk.ticketCode || bk.id} (${txCodeNorm})`,
+        status: "success",
+        detail: `${amt.toLocaleString("vi-VN")}đ (${method})`,
+      });
+
+      return { transaction: tx, booking: bk };
+    });
+
+    void mirrorBookingToFirestore(result.booking);
+    return res.status(201).json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi ghi nhận thanh toán." });
+  }
+});
+
+bookingRouter.post("/admin/finance/adjust", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { bookingId, type, method = "bank_transfer", amount, transactionCode, adjustmentOfTransactionId, notes } =
+      req.body as {
+        bookingId?: string;
+        type?: Extract<FinancialTransactionType, "refund" | "adjustment">;
+        method?: FinancialTransactionMethod;
+        amount?: number; // positive for refund (stored as -amount) or signed for adjustment
+        transactionCode?: string;
+        adjustmentOfTransactionId?: string;
+        notes?: string;
+      };
+
+    if (!bookingId || !notes?.trim()) {
+      return res.status(400).json({ error: "Vui lòng chọn vé và nhập lý do điều chỉnh / hoàn tiền." });
+    }
+    const rawAmt = Math.round(Number(amount || 0));
+    if (!Number.isFinite(rawAmt) || rawAmt === 0) {
+      return res.status(400).json({ error: "Số tiền điều chỉnh phải khác 0." });
+    }
+    if (type !== "refund" && type !== "adjustment") {
+      return res.status(400).json({ error: "Loại bút toán chỉ hỗ trợ refund hoặc adjustment." });
+    }
+
+    const tx = await withStoreLock((store) => {
+      const bk = store.bookings[bookingId];
+      if (!bk) throw Object.assign(new Error("Không tìm thấy vé."), { statusCode: 404 });
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const absAmt = Math.abs(rawAmt);
+      const signed = type === "refund" ? -absAmt : rawAmt;
+      const codeNorm = transactionCode?.trim()
+        ? transactionCode.trim().toUpperCase()
+        : `ADJ_${bk.ticketCode || bk.id}_${nowMs}`;
+
+      if (store.transactions.some((t) => t.transactionCode.toUpperCase() === codeNorm)) {
+        throw Object.assign(new Error(`Mã giao dịch ${codeNorm} đã tồn tại.`), { statusCode: 409 });
+      }
+
+      const entry: FinancialTransaction = {
+        id: `tx_${nowMs}_${randomBytes(3).toString("hex")}`,
+        bookingId: bk.id,
+        ticketCode: bk.ticketCode || bk.id,
+        tripKey: buildTripKey(bk.travelDate || "", bk.routeSelection || "Hà Nội ➔ Mộc Châu", bk.departureTime || "07:00"),
+        travelDate: bk.travelDate || "",
+        departureTime: bk.departureTime || "07:00",
+        routeSelection: normalizeRouteLabel(bk.routeSelection),
+        vehicleId: bk.vehicleId,
+        vehiclePlate: bk.vehiclePlate,
+        transactionCode: codeNorm,
+        type,
+        method,
+        amount: absAmt,
+        signedAmount: signed,
+        status: "confirmed",
+        timestamp: nowIso,
+        confirmedBy: admin.email || admin.uid,
+        adjustmentOfTransactionId,
+        notes: notes.trim(),
+        immutable: true,
+      };
+      store.transactions.unshift(entry);
+      appendAuditLog(store, {
+        actor: admin.email || admin.uid,
+        action: type === "refund" ? "Hoàn tiền cọc / vé" : "Bút toán điều chỉnh sổ quỹ",
+        target: `${bk.ticketCode || bk.id} (${codeNorm})`,
+        status: "warning",
+        detail: `${signed.toLocaleString("vi-VN")}đ · ${notes.trim()}`,
+      });
+      return entry;
+    });
+
+    return res.status(201).json({ success: true, transaction: tx });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi tạo bút toán điều chỉnh." });
+  }
+});
+
+bookingRouter.get("/admin/debts", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const store = loadStoreFromDisk();
+  return res.json({
+    debts: store.debts,
+    summary: summarizeDebts(store.debts),
+  });
+});
+
+bookingRouter.post("/admin/debts", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const body = req.body as Partial<DebtRecord>;
+    if (!body.partyName?.trim()) {
+      return res.status(400).json({ error: "Vui lòng nhập tên đối tác / đại lý / khách hàng." });
+    }
+    const totalAmount = Math.round(Number(body.totalAmount || 0));
+    if (!Number.isFinite(totalAmount) || totalAmount <= 0) {
+      return res.status(400).json({ error: "Số tiền công nợ phải lớn hơn 0." });
+    }
+    const validGroups: DebtGroup[] = ["agent", "sale", "partner", "affiliate", "customer"];
+    const group: DebtGroup = validGroups.includes(body.group as DebtGroup)
+      ? (body.group as DebtGroup)
+      : "partner";
+    const direction: DebtDirection = body.direction === "payable" ? "payable" : "receivable";
+    const category: DebtCategory = body.category || (body.isPartnerCollectedOnBehalf ? "partner_collected_on_behalf" : "qt_commission");
+
+    const result = await withStoreLock((store) => {
+      const nowIso = new Date().toISOString();
+      const todayYmd = toVietnamDateYYYYMMDD();
+      const existingIdx = body.id ? store.debts.findIndex((d) => d.id === body.id) : -1;
+
+      if (existingIdx >= 0) {
+        const existing = store.debts[existingIdx];
+        const remaining = Math.max(0, totalAmount - existing.paidAmount);
+        const updated: DebtRecord = {
+          ...existing,
+          group,
+          partyName: body.partyName!.trim(),
+          partyPhone: body.partyPhone?.trim() || "",
+          direction,
+          category,
+          serviceReference: body.serviceReference?.trim() || "",
+          isPartnerCollectedOnBehalf: Boolean(body.isPartnerCollectedOnBehalf),
+          totalAmount,
+          remainingAmount: remaining,
+          incurredDate: body.incurredDate || existing.incurredDate,
+          dueDate: body.dueDate || existing.dueDate,
+          status:
+            remaining === 0
+              ? "settled"
+              : body.dueDate && body.dueDate < todayYmd
+                ? "overdue"
+                : existing.paidAmount > 0
+                  ? "partial"
+                  : "pending",
+          proofNotes: body.proofNotes?.trim() || existing.proofNotes,
+          notes: body.notes?.trim() || existing.notes,
+          updatedAt: nowIso,
+        };
+        store.debts[existingIdx] = updated;
+        appendAuditLog(store, {
+          actor: admin.email || admin.uid,
+          action: "Cập nhật công nợ",
+          target: updated.partyName,
+          status: "success",
+        });
+        return { debt: updated, debts: store.debts };
+      }
+
+      const created: DebtRecord = {
+        id: `debt_${Date.now()}_${randomBytes(3).toString("hex")}`,
+        group,
+        partyName: body.partyName!.trim(),
+        partyPhone: body.partyPhone?.trim() || "",
+        direction,
+        category,
+        serviceReference: body.serviceReference?.trim() || "",
+        bookingIds: Array.isArray(body.bookingIds) ? body.bookingIds : [],
+        ticketCodes: Array.isArray(body.ticketCodes) ? body.ticketCodes : [],
+        totalAmount,
+        paidAmount: 0,
+        remainingAmount: totalAmount,
+        isPartnerCollectedOnBehalf: Boolean(body.isPartnerCollectedOnBehalf),
+        incurredDate: body.incurredDate || todayYmd,
+        dueDate: body.dueDate || todayYmd,
+        status: body.dueDate && body.dueDate < todayYmd ? "overdue" : "pending",
+        payments: [],
+        proofNotes: body.proofNotes?.trim() || "",
+        notes: body.notes?.trim() || "",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      store.debts.unshift(created);
+      appendAuditLog(store, {
+        actor: admin.email || admin.uid,
+        action: "Tạo khoản công nợ mới",
+        target: `${created.partyName} (${created.totalAmount.toLocaleString("vi-VN")}đ)`,
+        status: "success",
+      });
+      return { debt: created, debts: store.debts };
+    });
+
+    return res.status(201).json({
+      success: true,
+      ...result,
+      summary: summarizeDebts(result.debts),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || "Lỗi lưu khoản công nợ." });
+  }
+});
+
+bookingRouter.post("/admin/debts/:id/pay", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const debtId = String(req.params.id || "");
+    const { amount, method = "bank_transfer", transactionCode, note, proofUrl } = req.body as {
+      amount?: number;
+      method?: "bank_transfer" | "cash";
+      transactionCode?: string;
+      note?: string;
+      proofUrl?: string;
+    };
+    const amt = Math.round(Number(amount || 0));
+    if (!Number.isFinite(amt) || amt <= 0) {
+      return res.status(400).json({ error: "Số tiền thanh toán công nợ phải lớn hơn 0." });
+    }
+
+    const result = await withStoreLock((store) => {
+      const debt = store.debts.find((d) => d.id === debtId);
+      if (!debt) throw Object.assign(new Error("Không tìm thấy khoản công nợ."), { statusCode: 404 });
+      if (amt > debt.remainingAmount) {
+        throw Object.assign(
+          new Error(`Số tiền thanh toán vượt quá số nợ còn lại (${debt.remainingAmount.toLocaleString("vi-VN")}đ).`),
+          { statusCode: 400 }
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      const payment: DebtPaymentEntry = {
+        id: `dpay_${Date.now()}_${randomBytes(2).toString("hex")}`,
+        amount: amt,
+        method: method === "cash" ? "cash" : "bank_transfer",
+        paidAt: nowIso,
+        confirmedBy: admin.email || admin.uid,
+        transactionCode: transactionCode?.trim() || undefined,
+        note: note?.trim() || undefined,
+        proofUrl: proofUrl?.trim() || undefined,
+      };
+      debt.payments.push(payment);
+      debt.paidAmount += amt;
+      debt.remainingAmount = Math.max(0, debt.totalAmount - debt.paidAmount);
+      debt.status =
+        debt.remainingAmount === 0
+          ? "settled"
+          : debt.dueDate < toVietnamDateYYYYMMDD()
+            ? "overdue"
+            : "partial";
+      debt.updatedAt = nowIso;
+
+      appendAuditLog(store, {
+        actor: admin.email || admin.uid,
+        action: "Thanh toán công nợ",
+        target: debt.partyName,
+        status: "success",
+        detail: `${amt.toLocaleString("vi-VN")}đ · Còn lại ${debt.remainingAmount.toLocaleString("vi-VN")}đ`,
+      });
+
+      return { debt, debts: store.debts };
+    });
+
+    return res.json({
+      success: true,
+      ...result,
+      summary: summarizeDebts(result.debts),
+    });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi thanh toán công nợ." });
+  }
+});
+
+bookingRouter.delete("/admin/debts/:id", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const debtId = String(req.params.id || "");
+    const debts = await withStoreLock((store) => {
+      const idx = store.debts.findIndex((d) => d.id === debtId);
+      if (idx < 0) throw Object.assign(new Error("Không tìm thấy khoản công nợ."), { statusCode: 404 });
+      const target = store.debts[idx];
+      if (target.paidAmount > 0) {
+        throw Object.assign(
+          new Error("Không được xóa khoản công nợ đã phát sinh thanh toán để đảm bảo đối soát."),
+          { statusCode: 400 }
+        );
+      }
+      store.debts.splice(idx, 1);
+      appendAuditLog(store, {
+        actor: admin.email || admin.uid,
+        action: "Xóa khoản công nợ chưa phát sinh thu chi",
+        target: target.partyName,
+        status: "warning",
+      });
+      return store.debts;
+    });
+    return res.json({ success: true, debts, summary: summarizeDebts(debts) });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không xóa được công nợ." });
+  }
+});
+
+// =========================================================================
+// 4. ADMIN SECURITY AUTH, PUSH NOTIFICATIONS, ALERTS, AUDIT & BACKUPS
+// =========================================================================
+
+bookingRouter.get("/admin/auth/status", (req: Request, res: Response) => {
+  res.set("Cache-Control", "no-store");
+  const cookieSession = verifyAdminCookieSession(req, res);
+  return res.json({
+    passwordConfigured: isAdminPasswordConfigured(),
+    authenticated: Boolean(cookieSession),
+    email: cookieSession?.email || null,
+    persistentDays: 30,
+  });
+});
+
+bookingRouter.post("/admin/auth/setup", async (req: Request, res: Response) => {
+  try {
+    const { password, email } = req.body as { password?: string; email?: string };
+    const firebaseUser = await verifyBearerUser(req);
+    if (isAdminPasswordConfigured() && !firebaseUser?.isAdmin) {
+      return res.status(403).json({
+        error: "Mật khẩu Admin đã được thiết lập. Vui lòng đăng nhập và dùng mục Đổi mật khẩu.",
+      });
+    }
+    const actor = firebaseUser?.email || email?.trim() || "nhaxe@mocchau.vn";
+    setupInitialAdminPassword(String(password || ""), actor);
+    const token = signAdminSessionToken(actor);
+    setAdminSessionCookie(req, res, token);
+
+    await withStoreLock((store) => {
+      appendAuditLog(store, {
+        actor,
+        action: "Thiết lập mật khẩu Admin lần đầu",
+        target: "Admin Auth",
+        status: "success",
+      });
+    });
+
+    return res.json({
+      success: true,
+      authenticated: true,
+      email: actor,
+    });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi thiết lập mật khẩu Admin." });
+  }
+});
+
+bookingRouter.post("/admin/auth/login", async (req: Request, res: Response) => {
+  const ipKey = String(req.ip || "local");
+  const limit = checkLoginRateLimit(ipKey);
+  if (!limit.allowed) {
+    return res.status(429).json({
+      error: `Thử sai quá nhiều lần. Vui lòng thử lại sau ${Math.ceil((limit.retryAfterSec || 60) / 60)} phút.`,
+    });
+  }
+
+  const { password } = req.body as { password?: string };
+  if (!isAdminPasswordConfigured()) {
+    return res.status(400).json({
+      error: "Chưa thiết lập mật khẩu Admin trên máy chủ.",
+      needsSetup: true,
+    });
+  }
+  if (!password || !verifyAdminPassword(password)) {
+    recordLoginFailure(ipKey);
+    await withStoreLock((store) => {
+      appendAuditLog(store, {
+        actor: ipKey,
+        action: "Đăng nhập Admin thất bại",
+        target: "/admin",
+        status: "denied",
+      });
+    });
+    return res.status(401).json({ error: "Mật khẩu Quản trị không chính xác." });
+  }
+
+  clearLoginFailures(ipKey);
+  const email = "hquansl001@gmail.com";
+  const token = signAdminSessionToken(email);
+  setAdminSessionCookie(req, res, token);
+
+  await withStoreLock((store) => {
+    appendAuditLog(store, {
+      actor: email,
+      action: "Đăng nhập Quản trị viên (phiên bền vững 30 ngày)",
+      target: "/admin",
+      status: "success",
+    });
+  });
+
+  return res.json({
+    success: true,
+    authenticated: true,
+    email,
+    persistentDays: 30,
+  });
+});
+
+bookingRouter.post("/admin/auth/change-password", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { currentPassword, newPassword } = req.body as {
+      currentPassword?: string;
+      newPassword?: string;
+    };
+    const firebaseUser = await verifyBearerUser(req);
+    const bypassCurrentCheck = Boolean(firebaseUser?.isAdmin && !currentPassword);
+    changeAdminPassword({
+      currentPassword,
+      newPassword: String(newPassword || ""),
+      bypassCurrentCheck,
+      actorEmail: admin.email || "admin",
+    });
+
+    // Re-issue cookie with new sessionEpoch; all older sessions on other devices are immediately revoked!
+    const freshToken = signAdminSessionToken(admin.email || "hquansl001@gmail.com");
+    setAdminSessionCookie(req, res, freshToken);
+
+    await withStoreLock((store) => {
+      appendAuditLog(store, {
+        actor: admin.email || admin.uid,
+        action: "Đổi mật khẩu Admin & thu hồi toàn bộ phiên cũ",
+        target: "Admin Auth",
+        status: "warning",
+      });
+    });
+
+    return res.json({
+      success: true,
+      message: "Đã đổi mật khẩu Quản trị và tự động thu hồi toàn bộ phiên đăng nhập cũ trên các thiết bị khác.",
+    });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không thể đổi mật khẩu Admin." });
+  }
+});
+
+bookingRouter.post("/admin/auth/logout", async (req: Request, res: Response) => {
+  const cookieSession = verifyAdminCookieSession(req);
+  clearAdminSessionCookie(req, res);
+  if (cookieSession) {
+    await withStoreLock((store) => {
+      appendAuditLog(store, {
+        actor: cookieSession.email,
+        action: "Đăng xuất Admin thủ công",
+        target: "/admin",
+        status: "success",
+      });
+    });
+  }
+  return res.json({ success: true });
+});
+
+bookingRouter.get("/push/vapid-public-key", (_req: Request, res: Response) => {
+  const vapid = getVapidConfig();
+  return res.json({ publicKey: vapid.publicKey, configured: true });
+});
+
+bookingRouter.get("/admin/push/subscriptions", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  return res.json({ subscriptions: loadPushSubscriptions() });
+});
+
+bookingRouter.post("/admin/push/subscribe", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const { subscription, deviceLabel } = req.body as {
+    subscription?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+    deviceLabel?: string;
+  };
+  if (!subscription?.endpoint || !subscription.keys?.p256dh || !subscription.keys?.auth) {
+    return res.status(400).json({ error: "Dữ liệu PushSubscription không hợp lệ." });
+  }
+  const saved = upsertPushSubscription({
+    endpoint: subscription.endpoint,
+    keys: {
+      p256dh: subscription.keys.p256dh,
+      auth: subscription.keys.auth,
+    },
+    deviceLabel: deviceLabel || "Thiết bị Chủ xe",
+    userAgent: req.header("user-agent") || "",
+  });
+  await withStoreLock((store) => {
+    appendAuditLog(store, {
+      actor: admin.email || admin.uid,
+      action: "Đăng ký thiết bị nhận Web Push",
+      target: saved.deviceLabel,
+      status: "success",
+    });
+  });
+  return res.status(201).json({ success: true, subscription: saved, subscriptions: loadPushSubscriptions() });
+});
+
+bookingRouter.delete("/admin/push/unsubscribe", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const endpointOrId = String(req.body?.endpoint || req.body?.id || req.query.id || "");
+  if (!endpointOrId) return res.status(400).json({ error: "Thiếu mã thiết bị push." });
+  const removed = removePushSubscription(endpointOrId);
+  return res.json({ success: removed, subscriptions: loadPushSubscriptions() });
+});
+
+bookingRouter.post("/admin/push/test", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const result = await sendAdminWebPush({
+    title: "Kiểm tra thông báo đẩy QT Limousine ✅",
+    message: "Thông báo đẩy trên thiết bị này đang hoạt động ổn định.",
+    tag: `test-${Date.now()}`,
+    url: "/admin",
+  });
+  return res.json({ success: true, ...result });
+});
+
+bookingRouter.get("/admin/alerts", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const store = loadStoreFromDisk();
+  const nowMs = Date.now();
+  const todayVn = toVietnamDateYYYYMMDD(nowMs);
+  const tomorrowVn = toVietnamDateYYYYMMDD(nowMs + 24 * 3600_000);
+  const sevenDaysVn = toVietnamDateYYYYMMDD(nowMs + 7 * 24 * 3600_000);
+
+  const alerts: AdminAlertItem[] = [];
+
+  for (const bk of Object.values(store.bookings)) {
+    const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+    if (canonical === "pending_admin_confirmation") {
+      alerts.push({
+        id: `alert_proof_${bk.id}`,
+        type: "payment_proof",
+        severity: "urgent",
+        title: `Khách gửi chứng từ cọc: ${bk.ticketCode || bk.id}`,
+        message: `${bk.passengerName} (${bk.passengerPhone}) · Cần đối chiếu ngân hàng ${getRequiredDeposit(bk).toLocaleString("vi-VN")}đ`,
+        timestamp: bk.paymentReportedAt || bk.bookingDate,
+        relatedId: bk.id,
+        targetModule: "limousine_bookings",
+      });
+    } else if (canonical === "awaiting_payment") {
+      alerts.push({
+        id: `alert_new_${bk.id}`,
+        type: "booking_new",
+        severity: "info",
+        title: `Đơn đặt vé mới: ${bk.ticketCode || bk.id}`,
+        message: `${bk.passengerName} · ${bk.seatCount || 1} ghế · ${bk.travelDate} ${bk.departureTime || ""}`,
+        timestamp: bk.bookingDate,
+        relatedId: bk.id,
+        targetModule: "limousine_bookings",
+      });
+    }
+
+    if (canonical === "payment_invalid" || bk.needsManualSurchargeCheck) {
+      alerts.push({
+        id: `alert_exc_${bk.id}`,
+        type: "exception_ticket",
+        severity: "urgent",
+        title: `Vé ngoại lệ cần xử lý: ${bk.ticketCode || bk.id}`,
+        message:
+          canonical === "payment_invalid"
+            ? `${bk.passengerName} chuyển muộn sau khi hết hạn giữ chỗ 10 phút`
+            : `${bk.passengerName} có điểm đón/trả cần Admin kiểm tra phụ phí thủ công`,
+        timestamp: bk.paymentReportedAt || bk.bookingDate,
+        relatedId: bk.id,
+        targetModule: "limousine_bookings",
+      });
+    }
+
+    if (bk.passengerChangeRequest?.status === "pending") {
+      alerts.push({
+        id: `alert_chg_${bk.id}`,
+        type: "passenger_change",
+        severity: "warning",
+        title: `Yêu cầu đổi tên/SĐT: ${bk.ticketCode || bk.id}`,
+        message: `Đổi sang ${bk.passengerChangeRequest.requestedName} (${bk.passengerChangeRequest.requestedPhone})`,
+        timestamp: bk.passengerChangeRequest.requestedAt,
+        relatedId: bk.id,
+        targetModule: "limousine_bookings",
+      });
+    }
+  }
+
+  // Trips departing within next 24h
+  const upcomingTrips = new Map<string, { count: number; seats: number; date: string; time: string; route: string }>();
+  for (const bk of Object.values(store.bookings)) {
+    const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+    if (canonical !== "confirmed" && canonical !== "pending_admin_confirmation") continue;
+    if (bk.travelDate === todayVn || bk.travelDate === tomorrowVn) {
+      const k = buildTripKey(bk.travelDate, bk.routeSelection || "Hà Nội ➔ Mộc Châu", bk.departureTime || "07:00");
+      const entry = upcomingTrips.get(k) || {
+        count: 0,
+        seats: 0,
+        date: bk.travelDate,
+        time: bk.departureTime || "07:00",
+        route: normalizeRouteLabel(bk.routeSelection),
+      };
+      entry.count += 1;
+      entry.seats += Math.max(1, Number(bk.seatCount || 1));
+      upcomingTrips.set(k, entry);
+    }
+  }
+  for (const [k, t] of upcomingTrips.entries()) {
+    alerts.push({
+      id: `alert_trip_${k}`,
+      type: "trip_upcoming_24h",
+      severity: "warning",
+      title: `Chuyến sắp chạy (${t.date} ${t.time})`,
+      message: `${t.route} · ${t.seats} ghế (${t.count} vé) cần sẵn sàng điều xe/tài xế.`,
+      timestamp: new Date(nowMs).toISOString(),
+      relatedId: k,
+      targetModule: "limousine_bookings",
+    });
+  }
+
+  // Coupons expiring within 7 days
+  for (const cp of Object.values(store.coupons)) {
+    if (cp.isActive === false || !cp.validUntil) continue;
+    if (cp.validUntil >= todayVn && cp.validUntil <= sevenDaysVn) {
+      alerts.push({
+        id: `alert_coupon_${cp.id}`,
+        type: "coupon_expiring",
+        severity: "info",
+        title: `Voucher sắp hết hạn: ${cp.code}`,
+        message: `Giảm ${cp.discountPercentage}% · Hết hạn ngày ${cp.validUntil}`,
+        timestamp: new Date(nowMs).toISOString(),
+        relatedId: cp.id,
+        targetModule: "limousine_coupons",
+      });
+    }
+  }
+
+  alerts.sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
+  return res.json({ alerts });
+});
+
+bookingRouter.get("/admin/audit-logs", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const store = loadStoreFromDisk();
+  return res.json({ auditLogs: store.auditLogs });
+});
+
+bookingRouter.get("/admin/backups", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  return res.json({
+    backups: listLocalBackups(),
+    github: getGitHubBackupConfig(),
+  });
+});
+
+bookingRouter.post("/admin/backups/create", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const store = loadStoreFromDisk();
+    const snapshot = await createVersionedBackup({
+      storeData: store,
+      reason: "manual",
+      createdBy: admin.email || admin.uid,
+      syncToGitHub: true,
+    });
+    await withStoreLock((s) => {
+      appendAuditLog(s, {
+        actor: admin.email || admin.uid,
+        action: "Tạo bản sao lưu thủ công",
+        target: snapshot.metadata.id,
+        status: snapshot.metadata.githubSynced ? "success" : "warning",
+        detail: snapshot.metadata.githubSynced ? `GitHub: ${snapshot.metadata.githubPath}` : "Lưu cục bộ trên server",
+      });
+    });
+    return res.status(201).json({
+      success: true,
+      snapshot: snapshot.metadata,
+      backups: listLocalBackups(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || "Lỗi tạo bản sao lưu." });
+  }
+});
+
+bookingRouter.get("/admin/backups/:id/preview", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const snap = readBackupSnapshot(String(req.params.id || ""));
+  if (!snap) return res.status(404).json({ error: "Không tìm thấy bản sao lưu." });
+  const liveStore = loadStoreFromDisk();
+  return res.json(previewBackupAgainstLive(snap, liveStore));
+});
+
+bookingRouter.get("/admin/backups/:id/download", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  const snap = readBackupSnapshot(String(req.params.id || ""));
+  if (!snap) return res.status(404).json({ error: "Không tìm thấy bản sao lưu." });
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${snap.metadata.id}.json"`);
+  return res.send(JSON.stringify(snap, null, 2));
+});
+
+async function applyRestoreFromData(params: {
+  restoredData: Record<string, any>;
+  sourceLabel: string;
+  actor: string;
+}) {
+  const liveSnapshot = loadStoreFromDisk();
+  // MANDATORY PRE-RESTORE SAFETY SNAPSHOT BEFORE ANY OVERWRITE
+  const safetySnap = await createVersionedBackup({
+    storeData: liveSnapshot,
+    reason: "pre_restore",
+    createdBy: params.actor,
+    syncToGitHub: true,
+  });
+
+  await withStoreLock((store) => {
+    const base = createInitialStore();
+    const d = params.restoredData;
+    store.ticketSequences = d.ticketSequences || {};
+    store.bookings = d.bookings || {};
+    store.tripOps = d.tripOps || {};
+    store.vehicles = d.vehicles && Object.keys(d.vehicles).length > 0 ? d.vehicles : base.vehicles;
+    store.drivers = d.drivers && Object.keys(d.drivers).length > 0 ? d.drivers : base.drivers;
+    store.customerNotes = d.customerNotes || {};
+    store.reservedCredits = d.reservedCredits || {};
+    store.coupons = d.coupons || {};
+    store.limousineConfig = {
+      ...base.limousineConfig,
+      ...(d.limousineConfig || {}),
+      mocChauZones: d.limousineConfig?.mocChauZones || DEFAULT_MOC_CHAU_ZONES,
+    };
+    store.usedTransactionCodes = d.usedTransactionCodes || {};
+    store.transactions = Array.isArray(d.transactions) ? d.transactions : [];
+    store.debts = Array.isArray(d.debts) ? d.debts : [];
+    store.auditLogs = Array.isArray(d.auditLogs) ? d.auditLogs : store.auditLogs;
+
+    appendAuditLog(store, {
+      actor: params.actor,
+      action: "Khôi phục dữ liệu từ bản sao lưu",
+      target: params.sourceLabel,
+      status: "warning",
+      detail: `Đã tự động sao lưu trước khôi phục: ${safetySnap.metadata.id}`,
+    });
+  });
+
+  return safetySnap.metadata;
+}
+
+bookingRouter.post("/admin/backups/:id/restore", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { confirmRestore } = req.body as { confirmRestore?: boolean };
+    if (confirmRestore !== true) {
+      return res.status(400).json({
+        error: "Vui lòng xác nhận rõ ràng trước khi khôi phục dữ liệu (confirmRestore: true).",
+      });
+    }
+    const snap = readBackupSnapshot(String(req.params.id || ""));
+    if (!snap) return res.status(404).json({ error: "Không tìm thấy bản sao lưu." });
+
+    const validated = validateRestorePayload(snap);
+    if (!validated.valid || !validated.data) {
+      return res.status(400).json({ error: validated.error || "Dữ liệu bản sao lưu không hợp lệ." });
+    }
+
+    const preRestoreBackup = await applyRestoreFromData({
+      restoredData: validated.data,
+      sourceLabel: snap.metadata.id,
+      actor: admin.email || admin.uid,
+    });
+
+    return res.json({
+      success: true,
+      restoredFrom: snap.metadata.id,
+      preRestoreBackup,
+      backups: listLocalBackups(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || "Lỗi khôi phục dữ liệu." });
+  }
+});
+
+bookingRouter.post("/admin/backups/import", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { payload, confirmRestore } = req.body as { payload?: any; confirmRestore?: boolean };
+    if (confirmRestore !== true) {
+      return res.status(400).json({ error: "Cần xác nhận khôi phục trước khi nạp file sao lưu." });
+    }
+    const validated = validateRestorePayload(payload);
+    if (!validated.valid || !validated.data) {
+      return res.status(400).json({ error: validated.error || "File JSON không đúng định dạng sao lưu." });
+    }
+
+    const preRestoreBackup = await applyRestoreFromData({
+      restoredData: validated.data,
+      sourceLabel: payload?.metadata?.id || "uploaded_json",
+      actor: admin.email || admin.uid,
+    });
+
+    return res.json({
+      success: true,
+      restoredFrom: payload?.metadata?.id || "uploaded_json",
+      preRestoreBackup,
+      backups: listLocalBackups(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || "Lỗi khôi phục từ file JSON." });
+  }
+});
+
+bookingRouter.post("/cron/daily-backup", async (req: Request, res: Response) => {
+  const cronSecret = process.env.CRON_SECRET?.trim();
+  const bearer = (req.header("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  const hasCronSecret = Boolean(cronSecret && bearer && bearer === cronSecret);
+
+  if (!hasCronSecret) {
+    const admin = await requireAdmin(req, res);
+    if (!admin) return;
+  }
+
+  try {
+    const store = loadStoreFromDisk();
+    const snapshot = await createVersionedBackup({
+      storeData: store,
+      reason: "daily_scheduled",
+      createdBy: hasCronSecret ? "cron:daily-backup" : "admin:manual-cron",
+      syncToGitHub: true,
+    });
+    return res.status(201).json({
+      success: true,
+      snapshot: snapshot.metadata,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err?.message || "Lỗi chạy tác vụ sao lưu định kỳ." });
+  }
+});
+
+export async function runDailyBackupIfDue(): Promise<void> {
+  if (process.env.VERCEL === "1" || process.env.NODE_ENV === "test") return;
+  const nowVn = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  const vnYmd = nowVn.toISOString().slice(0, 10);
+  const vnHour = nowVn.getUTCHours();
+  if (vnHour < 3) return;
+  if (hasDailyBackupForVnDate(vnYmd)) return;
+
+  const store = loadStoreFromDisk();
+  const hasRealData =
+    Object.keys(store.bookings).length > 0 ||
+    store.transactions.length > 0 ||
+    store.debts.length > 0;
+  if (!hasRealData) return;
+
+  await createVersionedBackup({
+    storeData: store,
+    reason: "daily_scheduled",
+    createdBy: "system:daily-scheduler",
+    syncToGitHub: true,
+  });
+}
+
+

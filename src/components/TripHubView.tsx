@@ -2,11 +2,14 @@ import React, { useState } from "react";
 import { 
   Car, Sparkles, Ticket, Calculator, Bookmark, MapPin, CalendarDays, 
   Users, ArrowLeftRight, Bus, Clock, ShieldCheck, CheckCircle2, ChevronRight, 
-  Phone, Plus, Minus, DollarSign, Share2, Trash2, ExternalLink, Heart, AlertCircle
+  Phone, Plus, Minus, DollarSign, Share2, Trash2, ExternalLink, Heart, AlertCircle, Route
 } from "lucide-react";
 import BookingSwitcher from "./BookingSwitcher";
 import AIPlanner from "./AIPlanner";
-import { Booking, TourCombo, Accommodation, Destination, User, Coupon, LocationPoint, LimousineConfig, SharedCarConfig } from "../types";
+import TravelPlanStudio from "./TravelPlanStudio";
+import { Booking, TourCombo, Accommodation, Destination, User, Coupon, LocationPoint, LimousineConfig, SharedCarConfig, ReservedDepositCredit } from "../types";
+import { getBookingStatusMeta, isHoldExpired, normalizeBookingStatus } from "../lib/bookingStatus";
+import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
 
 interface TripHubViewProps {
   setActiveTab: (tab: string) => void;
@@ -21,11 +24,13 @@ interface TripHubViewProps {
   sharedCarConfig: SharedCarConfig;
   coupons: Coupon[];
   onAddBooking: (booking: Booking) => Promise<void>;
-  onOpenPayment: (booking: Booking) => void;
+  onOpenPayment: (booking: Booking, relatedBookings?: Booking[]) => void;
   onCancelBooking: (id: string) => Promise<void>;
   onDeleteBooking: (id: string) => Promise<void>;
   onDeductPoints: (points: number) => void;
   onOpenAuth: () => void;
+  reservedCredits?: ReservedDepositCredit[];
+  onRefreshServerState?: () => Promise<void> | void;
 }
 
 export default function TripHubView({
@@ -42,13 +47,13 @@ export default function TripHubView({
   coupons,
   onAddBooking,
   onOpenPayment,
-  onCancelBooking,
-  onDeleteBooking,
   onDeductPoints,
-  onOpenAuth
+  onOpenAuth,
+  reservedCredits = [],
+  onRefreshServerState,
 }: TripHubViewProps) {
   // Main sub-tab selection inside Trip Hub
-  const [activeSubTab, setActiveSubTab] = useState<"limousine" | "ai" | "my_tickets" | "expenses" | "saved_trips">("limousine");
+  const [activeSubTab, setActiveSubTab] = useState<"limousine" | "travel_plan" | "ai" | "my_tickets" | "expenses" | "saved_trips">("limousine");
 
   // Filter bookings belonging to current user or current device
   const myBookings = React.useMemo(() => {
@@ -152,6 +157,19 @@ export default function TripHubView({
             </button>
 
             <button
+              onClick={() => setActiveSubTab("travel_plan")}
+              className={`flex items-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition-all cursor-pointer ${
+                activeSubTab === "travel_plan"
+                  ? "bg-[#1b4332] text-white shadow-md"
+                  : "text-stone-600 hover:text-[#1b4332] hover:bg-stone-100"
+              }`}
+              id="subtab_travel_plan"
+            >
+              <Route className="w-4 h-4 text-emerald-400" />
+              <span>Travel Plan & Story 9:16</span>
+            </button>
+
+            <button
               onClick={() => setActiveSubTab("ai")}
               className={`flex items-center space-x-1.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition-all cursor-pointer ${
                 activeSubTab === "ai"
@@ -230,6 +248,27 @@ export default function TripHubView({
               limousineConfig={limousineConfig}
               sharedCarConfig={sharedCarConfig}
               onDeductPoints={onDeductPoints}
+              reservedCredits={reservedCredits}
+              onRefreshServerState={onRefreshServerState}
+            />
+          </div>
+        )}
+
+        {/* SUBTAB: TRAVEL PLAN & STORY 9:16 */}
+        {activeSubTab === "travel_plan" && (
+          <div className="animate-fade-in" id="trip_travel_plan_module">
+            <TravelPlanStudio
+              embedded
+              onBookLimousineWithDate={(selectedDate) => {
+                setLimoSearch((prev) => ({
+                  ...prev,
+                  from: "Hà Nội",
+                  to: "Mộc Châu",
+                  date: selectedDate || prev.date,
+                }));
+                setActiveSubTab("limousine");
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
             />
           </div>
         )}
@@ -284,35 +323,31 @@ export default function TripHubView({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-6">
-                  {myBookings.map((b) => (
+                  {myBookings.map((b) => {
+                    const statusMeta = getBookingStatusMeta(b.status, b.paymentReported);
+                    const canonical = normalizeBookingStatus(b.status, b.paymentReported);
+                    const expired = isHoldExpired(b);
+                    const related = b.roundTripGroupId
+                      ? myBookings.filter((x) => x.roundTripGroupId === b.roundTripGroupId)
+                      : [b];
+                    const canShowDriver = Boolean(b.driverPublished && (b.driverName || b.vehiclePlate));
+                    return (
                     <div
                       key={b.id}
                       className="border border-stone-200 rounded-2xl p-5 hover:border-emerald-500 hover:shadow-md transition-all bg-stone-50/60 relative flex flex-col justify-between"
                     >
                       <div className="space-y-3">
-                        <div className="flex justify-between items-start">
+                        <div className="flex justify-between items-start gap-2">
                           <div>
-                            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
-                              MÃ ĐƠN: #{b.id.replace("bk_", "").toUpperCase()}
+                            <span className="text-[10px] font-black font-mono uppercase tracking-wider text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
+                              MÃ VÉ: {b.ticketCode || `#${b.id.replace("bk_", "").toUpperCase()}`}
                             </span>
                             <h3 className="font-extrabold text-stone-900 text-sm mt-1.5">
                               {b.routeSelection || b.accommodationName || "Xe QT Limousine Mộc Châu"}
                             </h3>
                           </div>
-                          <span
-                            className={`text-[11px] font-extrabold px-2.5 py-1 rounded-full border ${
-                              b.status === "confirmed" || b.status === "success" || b.status === "completed"
-                                ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                                : b.status === "pending"
-                                ? "bg-amber-100 text-amber-800 border-amber-300 animate-pulse"
-                                : "bg-red-100 text-red-800 border-red-300"
-                            }`}
-                          >
-                            {b.status === "confirmed" || b.status === "success" || b.status === "completed"
-                              ? "✓ Đã xác nhận"
-                              : b.status === "pending"
-                              ? "⏳ Chờ xác nhận"
-                              : "✕ Đã hủy"}
+                          <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-full ${statusMeta.badgeClass}`}>
+                            {expired && canonical === "awaiting_payment" ? "Hết hạn giữ 10p" : statusMeta.shortLabel}
                           </span>
                         </div>
 
@@ -326,9 +361,9 @@ export default function TripHubView({
                             <span className="font-bold text-stone-800">{b.departureTime || "06:30"}</span>
                           </div>
                           <div>
-                            <span className="text-[10px] text-stone-400 uppercase font-bold block">Số ghế</span>
+                            <span className="text-[10px] text-stone-400 uppercase font-bold block">Số lượng ghế</span>
                             <span className="font-bold text-emerald-800">
-                              {b.seatNumbers?.length ? b.seatNumbers.join(", ") : `${b.seatCount || 1} chỗ`}
+                              {b.seatCount || b.seatNumbers?.length || 1} ghế
                             </span>
                           </div>
                           <div>
@@ -353,28 +388,41 @@ export default function TripHubView({
                             )}
                           </div>
                         )}
+
+                        {canShowDriver && (
+                          <p className="text-[11px] bg-blue-50 border border-blue-200 rounded-xl px-2.5 py-1.5 text-blue-900">
+                            🚗 Xe & Tài xế: <strong>{b.driverName}</strong> ({b.vehiclePlate || "—"})
+                          </p>
+                        )}
+                        <p className="text-[11px] text-emerald-800 font-bold">
+                          ⏰ Có mặt trước giờ xe chạy 30 phút
+                        </p>
                       </div>
 
                       <div className="pt-4 mt-3 border-t border-stone-200 flex items-center justify-between gap-2">
                         <a
-                          href="tel:0971050324"
+                          href={STATIC_BANK_INFO.supportZaloUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="flex items-center space-x-1 text-xs font-bold text-emerald-800 hover:underline"
                         >
                           <Phone className="w-3.5 h-3.5 text-amber-500" />
-                          <span>Hỗ trợ: 0971.050.324</span>
+                          <span>Zalo hỗ trợ: {STATIC_BANK_INFO.supportZaloPhone}</span>
                         </a>
 
-                        {b.status === "pending" && (
+                        {canonical === "awaiting_payment" && !expired && (
                           <button
-                            onClick={() => onOpenPayment(b)}
+                            type="button"
+                            onClick={() => onOpenPayment(b, related)}
                             className="px-3.5 py-1.5 bg-[#1b4332] text-white text-xs font-bold rounded-lg hover:bg-emerald-800 transition-colors cursor-pointer"
                           >
-                            Thanh Toán VietQR
+                            Thanh toán cọc 50%
                           </button>
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

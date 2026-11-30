@@ -94,8 +94,10 @@ export default function Footer({ setActiveTab, onSelectService, onOpenMotorbike 
                   e.preventDefault();
                   if (onOpenMotorbike) {
                     onOpenMotorbike();
-                  } else {
-                    alert("Liên hệ QT Limousine để kiểm tra dịch vụ thuê xe máy: 0971.050.324");
+                  } else if (setActiveTab) {
+                    try { sessionStorage.setItem('mocchau_services_open_category', 'motorbike'); } catch {}
+                    setActiveTab("services");
+                    window.scrollTo({ top: 0, behavior: "smooth" });
                   }
                 }}
                 className="hover:text-amber-400 transition-colors block"
@@ -167,7 +169,7 @@ export default function Footer({ setActiveTab, onSelectService, onOpenMotorbike 
             <li className="flex items-center space-x-2">
               <Mail className="w-4 h-4 text-emerald-500 shrink-0" />
               <span className="font-mono">
-                <a href="mailto:booking@xedimocchau.vn" className="hover:text-emerald-400 transition-colors">booking@xedimocchau.vn</a>
+                <a href="mailto:booking@xedimocchau.com" className="hover:text-emerald-400 transition-colors">booking@xedimocchau.com</a>
               </span>
             </li>
           </ul>

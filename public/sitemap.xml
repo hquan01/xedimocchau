@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url>
-    <loc>https://xedimocchau.com/</loc>
-    <lastmod>2026-11-04</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>1.0</priority>
-  </url>
+  <url><loc>https://xedimocchau.com/</loc></url>
+  <url><loc>https://xedimocchau.com/cam-nang/kinh-nghiem-du-lich-moc-chau-tu-tuc</loc></url>
+  <url><loc>https://xedimocchau.com/cam-nang/dia-diem-check-in-moc-chau</loc></url>
+  <url><loc>https://xedimocchau.com/cam-nang/an-gi-o-moc-chau-dac-san</loc></url>
+  <url><loc>https://xedimocchau.com/cam-nang/mua-hoa-man-moc-chau</loc></url>
+  <url><loc>https://xedimocchau.com/dich-vu/xe-limousine-ha-noi-moc-chau</loc></url>
+  <url><loc>https://xedimocchau.com/dich-vu/xe-ghep-ha-noi-moc-chau</loc></url>
+  <url><loc>https://xedimocchau.com/dich-vu/thue-xe-may-moc-chau</loc></url>
+  <url><loc>https://xedimocchau.com/dich-vu/taxi-du-lich-moc-chau</loc></url>
 </urlset>

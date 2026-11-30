@@ -126,23 +126,26 @@ export default function TikTokShowcase({videoLinks=[]}:{videoLinks?:string[]}){
       </div>
     ) : (
       <div className="rounded-2xl bg-gradient-to-br from-[#153f32] via-[#1b5844] to-[#10291f] p-6 sm:p-8 text-white flex flex-col sm:flex-row sm:items-center gap-5 min-h-[170px]">
-        <div className="w-16 h-16 rounded-2xl bg-white/15 grid place-items-center shrink-0">
+        <div className="w-16 h-16 rounded-2xl bg-white/15 grid place-items-center shrink-0 border border-white/20">
           <Play className="w-9 h-9 fill-white"/>
         </div>
-        <div className="flex-1">
-          <h3 className="font-black text-lg">Xem những video Mộc Châu mới nhất</h3>
-          <p className="text-xs sm:text-sm text-white/80 mt-1 max-w-xl">
-            TikTok đang hạn chế nhúng video tự động. Mở kênh để xem những clip thật về chuyến xe và du lịch Mộc Châu.
+        <div className="flex-1 space-y-1">
+          <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-200">
+            @limousinemocchau · Kênh chính chủ QT Limousine
+          </p>
+          <h3 className="font-black text-lg">Cập nhật hành trình & mùa hoa Mộc Châu thực tế mỗi ngày</h3>
+          <p className="text-xs sm:text-sm text-white/85 max-w-xl leading-relaxed">
+            Xem video review xe DCar Limousine VIP, tình hình thời tiết đồi chè – thung lũng mận và những góc check-in mới nhất tại Mộc Châu.
           </p>
         </div>
         <a href={VERIFIED_TIKTOK_PROFILE} target="_blank" rel="noopener noreferrer"
-          className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-white text-[#1b4332] px-5 py-3 min-h-11 text-sm font-extrabold">
-          Xem video mới <ArrowUpRight className="w-4 h-4"/>
+          className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-white text-[#1b4332] hover:bg-emerald-50 px-5 py-3 min-h-11 text-sm font-extrabold transition-colors">
+          Mở kênh @limousinemocchau <ArrowUpRight className="w-4 h-4"/>
         </a>
       </div>
     )}
     <p className="text-xs text-stone-500">
-      Video do TikTok cung cấp. Nếu trình phát bị giới hạn, chọn “Xem trực tiếp TikTok” để không bị gián đoạn.
+      Theo dõi @limousinemocchau trên TikTok để cập nhật lịch chạy xe và video du lịch Mộc Châu mới nhất.
     </p>
   </section>;
 }

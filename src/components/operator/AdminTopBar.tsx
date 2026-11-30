@@ -1,5 +1,5 @@
 import React from "react";
-import { Menu, RefreshCw, Bell, Shield, Lock, ExternalLink } from "lucide-react";
+import { Menu, RefreshCw, Bell, LogOut } from "lucide-react";
 import { ALL_ADMIN_MODULES, ADMIN_NAV_GROUPS } from "./AdminNavStructure";
 
 interface AdminTopBarProps {
@@ -9,6 +9,7 @@ interface AdminTopBarProps {
   pendingServiceOrdersCount: number;
   onRefresh?: () => void;
   onSelectModule?: (moduleId: string) => void;
+  onSignOut?: () => Promise<void> | void;
 }
 
 export default function AdminTopBar({
@@ -17,7 +18,8 @@ export default function AdminTopBar({
   pendingBookingsCount,
   pendingServiceOrdersCount,
   onRefresh,
-  onSelectModule
+  onSelectModule,
+  onSignOut
 }: AdminTopBarProps) {
   const currentModule = ALL_ADMIN_MODULES.find(m => m.id === activeModuleId) || ALL_ADMIN_MODULES[0];
   const currentGroup = ADMIN_NAV_GROUPS.find(g => g.id === currentModule.group);
@@ -84,7 +86,17 @@ export default function AdminTopBar({
           </button>
         )}
 
-
+        {onSignOut && (
+          <button
+            type="button"
+            onClick={() => void onSignOut()}
+            className="flex items-center gap-1 px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+            title="Đăng xuất phiên Quản trị"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Đăng xuất</span>
+          </button>
+        )}
       </div>
     </header>
   );

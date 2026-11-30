@@ -2,6 +2,7 @@ import express from "express";
 import { phoneAuthRouter } from "./src/server/phoneAuthRoutes";
 import { growthMetricsRouter } from "./src/server/growthMetricsRoutes";
 import { tiktokRecentRouter } from "./src/server/tiktokRecentRoutes";
+import { bookingRouter, runDailyBackupIfDue } from "./src/server/bookingRoutes";
 import path from "path";
 import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
@@ -216,15 +217,16 @@ async function getMocChauWeather(locationId = "moc-chau-center"): Promise<Weathe
 const app = express();
 const PORT = 3000;
 
-// Middleware for parsing JSON JSON and urlencoded
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Middleware for parsing JSON and urlencoded (15mb supports full snapshot JSON import)
+app.use(express.json({ limit: "15mb" }));
+app.use(express.urlencoded({ extended: true, limit: "15mb" }));
 // Phone/password alias authentication, isolated from public legacy bookings.
 app.use("/api/auth", phoneAuthRouter);
 // Server-validated content counters; never fake engagement in the browser.
 app.use("/api/content", growthMetricsRouter);
 // TikTok Display API is only called when the owner grants a server-side token.
 app.use("/api/tiktok", tiktokRecentRouter);
+app.use("/api", bookingRouter);
 
 // Initialize Google Gen AI
 let aiClient: GoogleGenAI | null = null;
@@ -897,6 +899,16 @@ async function startServer() {
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`[Xe Di Moc Chau Server] Running on http://localhost:${PORT}`);
+    setTimeout(() => {
+      void runDailyBackupIfDue().catch((err) => {
+        console.warn("[DailyBackup] Startup check warning:", err?.message || err);
+      });
+    }, 5000);
+    setInterval(() => {
+      void runDailyBackupIfDue().catch((err) => {
+        console.warn("[DailyBackup] Scheduled check warning:", err?.message || err);
+      });
+    }, 60 * 60 * 1000).unref();
   });
 }
 

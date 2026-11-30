@@ -58,8 +58,28 @@ export interface TourCombo {
   isActive?: boolean;
 }
 
+export interface BookingStatusHistoryEntry {
+  status: string;
+  at: string;
+  by: string;
+  note?: string;
+}
+
+export interface PassengerChangeRequest {
+  requestedName: string;
+  requestedPhone: string;
+  requestedAt: string;
+  requestedByUid?: string;
+  note?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewedAt?: string;
+  reviewedBy?: string;
+  rejectionReason?: string;
+}
+
 export interface Booking {
   id: string;
+  ticketCode?: string; // Sequential QTYYYYMMDDNNN generated immediately on booking submit
   userId?: string;
   type: 'limousine' | 'combo' | 'shared_car' | 'private_charter';
   bookingDate: string;
@@ -71,12 +91,42 @@ export interface Booking {
   pickupPoint: string;
   dropoffPoint: string;
   totalPrice: number;
-  depositAmount?: number; // Tiền khách đã cọc (VNĐ)
+  baseFareAmount?: number;
+  pickupSurcharge?: number;
+  dropoffSurcharge?: number;
+  needsManualSurchargeCheck?: boolean;
+  surchargeBreakdown?: {
+    pickupReason?: string;
+    dropoffReason?: string;
+    pickupDistanceKm?: number;
+    dropoffDistanceKm?: number;
+    manualOverrideBy?: string;
+    manualOverrideAt?: string;
+  };
+  pickupMode?: string;
+  dropoffMode?: string;
+  pickupCoords?: { lat: number; lng: number } | null;
+  dropoffCoords?: { lat: number; lng: number } | null;
+  requiredDepositAmount?: number; // Exact 50% required deposit
+  depositAmount?: number; // Tiền khách đã cọc được Admin xác nhận (VNĐ)
   operatorNotes?: string; // Ghi chú điều hành / thu tiền của nhà xe
+  driverId?: string;
   driverName?: string; // Tên tài xế / lái xe đi khách này
   driverPhone?: string; // Số điện thoại lái xe
+  vehicleId?: string;
   vehiclePlate?: string; // Biển số xe đưa đón khách
-  status: 'pending' | 'success' | 'completed' | 'cancelled';
+  driverPublished?: boolean; // Chỉ hiển thị xe & tài xế cho khách sau khi Admin công bố
+  status:
+    | 'awaiting_payment'
+    | 'pending_admin_confirmation'
+    | 'payment_invalid'
+    | 'confirmed'
+    | 'no_show'
+    | 'pending'
+    | 'success'
+    | 'completed'
+    | 'cancelled';
+  holdExpiresAt?: string; // ISO timestamp (10 phút từ lúc giữ chỗ hợp lệ)
   notes?: string;
   couponCode?: string;
   couponId?: string;
@@ -84,14 +134,39 @@ export interface Booking {
   pointsRefunded?: boolean; // Prevent double refunds when a reservation is cancelled.
   rewardPointsAwarded?: number; // Snapshot of seat-based points actually credited at confirmation; legacy orders have no snapshot.
   discountAmount?: number;
-  paymentReported?: boolean; // Khách đã bấm "Tôi đã chuyển khoản cọc 50%"
-  paymentReportedAt?: string; // Thời điểm khách bấm báo đã chuyển cọc
-  
+  paymentReported?: boolean; // Khách đã gửi chứng từ chuyển khoản cọc 50%
+  paymentReportedAt?: string; // Thời điểm khách gửi chứng từ
+  paymentProofUrl?: string; // Ảnh biên lai hoặc link/dataUrl nén
+  paymentProofNote?: string;
+  transactionCode?: string; // Mã giao dịch ngân hàng do Admin nhập khi đối chiếu
+  actualAmountReceived?: number; // Số tiền thực nhận trên sao kê
+  bankReceivedAt?: string; // Thời gian tiền về tài khoản
+  confirmedAt?: string; // Thời gian Admin xác nhận vé
+  confirmedBy?: string; // Email/ID Admin xác nhận
+  statusHistory?: BookingStatusHistoryEntry[];
+  roundTripGroupId?: string; // Liên kết 2 vé chiều đi & chiều về độc lập
+  legType?: 'outbound' | 'return' | 'single';
+  combinedPaymentGroupId?: string;
+  reservedCreditAmount?: number; // Tiền cọc bảo lưu 6 tháng nếu hủy trước 3 - <5 ngày
+  reservedCreditExpiresAt?: string;
+  usedReservedCreditId?: string;
+  reservedCreditUsedAmount?: number;
+  rescheduleCount?: number;
+  passengerChangeRequest?: PassengerChangeRequest | null;
+  changeAuditLog?: Array<{
+    at: string;
+    by: string;
+    action: string;
+    before?: Record<string, any>;
+    after?: Record<string, any>;
+  }>;
+  lookupToken?: string;
+
   // Limousine specific
   seatNumbers?: string[];
   departureTime?: string;
   routeSelection?: string;
-  
+
   // Combo specific
   comboId?: string;
   accommodationName?: string;
@@ -216,16 +291,74 @@ export interface AppNotification {
   };
 }
 
+export interface MocChauZoneConfig {
+  centerName: string;
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+  freeHomestayWhitelist: string[];
+}
+
+export interface VehicleItem {
+  id: string;
+  plate: string;
+  model: string;
+  capacity: number; // Admin configurable seat capacity (not hardcoded to 9 or 11)
+  seatLayout?: string;
+  status: 'active' | 'maintenance' | 'off';
+  isHidden?: boolean;
+  note?: string;
+}
+
+export interface TripOperationConfig {
+  tripKey: string; // `${travelDate}__${route}__${departureTime}`
+  travelDate: string;
+  departureTime: string;
+  routeSelection: string;
+  capacity: number; // Configurable actual capacity per trip
+  vehicleId?: string;
+  vehiclePlate?: string;
+  driverId?: string;
+  driverName?: string;
+  driverPhone?: string;
+  driverPublished: boolean; // Vehicle & driver info only shown to passengers when true
+  tripStatus: 'open' | 'full' | 'departed' | 'cancelled';
+  updatedAt?: string;
+}
+
+export interface ReservedDepositCredit {
+  id: string;
+  sourceBookingId: string;
+  sourceTicketCode: string;
+  passengerPhone: string;
+  userId?: string;
+  amount: number;
+  remainingAmount: number;
+  confirmedAt: string;
+  expiresAt: string;
+  status: 'active' | 'used' | 'expired';
+  usedOnBookingId?: string;
+  createdAt: string;
+}
+
 export interface LimousineConfig {
   weekendPriceStandard: number;
   weekendPriceVip: number;
+  weekdayPriceStandard?: number;
+  weekdayPriceVip?: number;
   weekdayDiscountPercentage: number;
+  holidayDates?: string[];
   scheduleExceptions?: DailyScheduleException[];
+  mocChauZones?: MocChauZoneConfig;
+  staticQrUrl?: string;
 }
 
 export interface SharedCarConfig {
   weekendPriceStandard: number;
+  weekdayPriceStandard?: number;
   weekdayDiscountPercentage: number;
+  holidayDates?: string[];
 }
 
 export interface Driver {
@@ -236,6 +369,8 @@ export interface Driver {
   carType?: string;
   note?: string;
   status?: 'active' | 'busy' | 'off';
+  isHidden?: boolean;
+  defaultVehicleId?: string;
   avatar?: string;
   experienceYears?: number;
 }
@@ -293,5 +428,145 @@ export interface CommunityQuestion {
     content: string;
     timestamp: string;
   }[];
+}
+
+export type FinancialTransactionType =
+  | 'deposit'
+  | 'remaining_on_boarding'
+  | 'extra_surcharge'
+  | 'refund'
+  | 'forfeit'
+  | 'adjustment';
+
+export type FinancialTransactionMethod = 'bank_transfer' | 'cash' | 'reserved_credit';
+
+export interface FinancialTransaction {
+  id: string;
+  bookingId: string;
+  ticketCode: string;
+  tripKey: string;
+  travelDate: string;
+  departureTime: string;
+  routeSelection: string;
+  vehicleId?: string;
+  vehiclePlate?: string;
+  transactionCode: string;
+  type: FinancialTransactionType;
+  method: FinancialTransactionMethod;
+  amount: number; // positive magnitude in VND
+  signedAmount: number; // +cash in, -refund out, 0 for non-cash reclassification
+  status: 'confirmed' | 'reversed';
+  timestamp: string;
+  confirmedBy: string;
+  proofUrl?: string;
+  notes?: string;
+  adjustmentOfTransactionId?: string;
+  immutable: true;
+}
+
+export type DebtGroup = 'agent' | 'sale' | 'partner' | 'affiliate' | 'customer';
+export type DebtDirection = 'receivable' | 'payable';
+export type DebtCategory =
+  | 'qt_commission'
+  | 'partner_collected_on_behalf'
+  | 'partner_settlement'
+  | 'customer_balance'
+  | 'other';
+
+export interface DebtPaymentEntry {
+  id: string;
+  amount: number;
+  method: 'bank_transfer' | 'cash';
+  paidAt: string;
+  confirmedBy: string;
+  transactionCode?: string;
+  note?: string;
+  proofUrl?: string;
+}
+
+export interface DebtRecord {
+  id: string;
+  group: DebtGroup;
+  partyName: string;
+  partyPhone?: string;
+  direction: DebtDirection;
+  category: DebtCategory;
+  serviceReference?: string;
+  bookingIds?: string[];
+  ticketCodes?: string[];
+  totalAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  isPartnerCollectedOnBehalf: boolean; // Thu hộ đối tác — NEVER counted as QT Limousine revenue
+  incurredDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  status: 'pending' | 'partial' | 'settled' | 'overdue';
+  payments: DebtPaymentEntry[];
+  proofNotes?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminAuditLogEntry {
+  id: string;
+  at: string;
+  actor: string;
+  action: string;
+  target: string;
+  status: 'success' | 'warning' | 'denied';
+  detail?: string;
+}
+
+export interface PushSubscriptionRecord {
+  id: string;
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+  deviceLabel: string;
+  userAgent?: string;
+  createdAt: string;
+  lastSuccessAt?: string;
+  disabledReason?: string;
+}
+
+export interface AdminAlertItem {
+  id: string;
+  type:
+    | 'booking_new'
+    | 'payment_proof'
+    | 'exception_ticket'
+    | 'passenger_change'
+    | 'trip_upcoming_24h'
+    | 'coupon_expiring';
+  severity: 'info' | 'warning' | 'urgent';
+  title: string;
+  message: string;
+  timestamp: string;
+  relatedId?: string;
+  targetModule?: string;
+}
+
+export interface BackupSnapshotMetadata {
+  id: string;
+  createdAt: string;
+  createdBy: string;
+  reason: 'daily_scheduled' | 'manual' | 'pre_restore';
+  githubSynced: boolean;
+  githubPath?: string;
+  githubError?: string;
+  counts: {
+    bookings: number;
+    transactions: number;
+    debts: number;
+    tripOps: number;
+    vehicles: number;
+    drivers: number;
+    coupons: number;
+    customerNotes: number;
+    reservedCredits: number;
+  };
 }
 

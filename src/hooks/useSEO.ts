@@ -54,6 +54,14 @@ export function useSEO(activeTab: string) {
         title = "Thời Tiết Mộc Châu & Lịch Mùa Hoa | Mộc Châu Travel";
         description = "Xem dự báo thời tiết Mộc Châu từ nguồn khí tượng trực tuyến và tham khảo các mùa hoa, điểm tham quan theo thời điểm.";
         break;
+      case 'travel_plan':
+        title = "Travel Plan Mộc Châu & Xuất Ảnh Story 9:16 | QT Limousine";
+        description = "Tự thiết kế lịch trình du lịch Mộc Châu 2N1Đ, 3N2Đ, checklist hành lý, chia tiền nhóm và xuất ảnh Story 9:16 chia sẻ ngay.";
+        break;
+      case 'trust_check':
+        title = "Check Uy Tín Page, Homestay & Sale Mộc Châu | QT Limousine";
+        description = "Tra cứu độ uy tín Fanpage, Homestay, Khách sạn, Sale/CTV và tự chấm điểm rủi ro lừa đảo trong 30 giây trước khi chuyển khoản cọc.";
+        break;
       default:
         break;
     }

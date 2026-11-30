@@ -265,13 +265,22 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ["doi tac", "nha xe", "lien ket", "hop dong", "chi nhanh"]
       },
       {
+        id: "finance_reconciliation",
+        name: "Tài chính & Đối soát chuyến",
+        shortName: "Tài chính",
+        group: "partners_finance",
+        description: "Dòng tiền, đối soát từng chuyến hai chiều, sổ quỹ bất biến & biểu đồ",
+        icon: "DollarSign",
+        keywords: ["tai chinh", "doi soat", "dong tien", "so quy", "doanh thu", "thu len xe"]
+      },
+      {
         id: "commissions_debt",
         name: "Hoa hồng & Công nợ",
         shortName: "Hoa hồng & Nợ",
         group: "partners_finance",
-        description: "Đối soát hoa hồng cuối tháng, theo dõi công nợ phải thu",
+        description: "Quản lý công nợ đại lý, sale, đối tác, đơn vị liên kết, khách & thu hộ",
         icon: "Calculator",
-        keywords: ["hoa hong", "cong no", "doi soat", "thu tien", "tai chinh"]
+        keywords: ["hoa hong", "cong no", "doi soat", "thu tien", "tai chinh", "thu ho"]
       },
       {
         id: "growth_analytics",
@@ -284,12 +293,12 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       },
       {
         id: "security_config",
-        name: "Cấu hình & Bảo mật",
+        name: "Bảo mật, Web Push & Sao lưu",
         shortName: "Bảo mật",
         group: "partners_finance",
-        description: "Mã PIN quản trị viên, nhật ký audit logs, sao lưu & khôi phục",
+        description: "Mật khẩu Admin máy chủ, Web Push, sao lưu phiên bản & nhật ký audit logs",
         icon: "Shield",
-        keywords: ["bao mat", "ma pin", "sao luu", "khoi phuc", "audit log", "admin"]
+        keywords: ["bao mat", "mat khau", "web push", "sao luu", "khoi phuc", "audit log", "admin"]
       }
     ]
   }

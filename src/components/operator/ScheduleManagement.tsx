@@ -1,18 +1,30 @@
 import React, { useState } from "react";
-import { LimousineConfig, DailyScheduleException } from "../../types";
-import { Calendar as CalendarIcon, Clock, Plus, Trash2, Shield, ShieldOff, ArrowRight, Layers, Repeat, CalendarDays } from "lucide-react";
+import { Booking, LimousineConfig, DailyScheduleException, TripOperationConfig } from "../../types";
+import { Calendar as CalendarIcon, Clock, Plus, Trash2, Shield, ShieldOff, ArrowRight, Layers, Repeat, CalendarDays, AlertTriangle } from "lucide-react";
 import { motion } from "motion/react";
 import { DEFAULT_SCHEDULES_HN_MC, DEFAULT_SCHEDULES_MC_HN } from "../LimousineBooking";
+import { isHoldingSeats, isConfirmedOrCompleted } from "../../lib/bookingStatus";
+import { adminSaveTripConfigApi } from "../../lib/bookingApi";
 
 interface ScheduleManagementProps {
   limousineConfig: LimousineConfig;
   onUpdateLimousineConfig: (updated: LimousineConfig) => void;
+  bookings?: Booking[];
+  tripOps?: Record<string, TripOperationConfig>;
+  onRefreshServerState?: () => Promise<void> | void;
 }
 
-export default function ScheduleManagement({ limousineConfig, onUpdateLimousineConfig }: ScheduleManagementProps) {
+export default function ScheduleManagement({
+  limousineConfig,
+  onUpdateLimousineConfig,
+  bookings = [],
+  tripOps = {},
+  onRefreshServerState,
+}: ScheduleManagementProps) {
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [selectedRoute, setSelectedRoute] = useState<string>("Hà Nội - Mộc Châu");
   const [newExtraTime, setNewExtraTime] = useState("");
+  const [scheduleError, setScheduleError] = useState("");
   
   // Bulk states
   const [showBulk, setShowBulk] = useState(false);
@@ -24,13 +36,33 @@ export default function ScheduleManagement({ limousineConfig, onUpdateLimousineC
 
   const exceptions = limousineConfig.scheduleExceptions || [];
 
+  const normRoute = (r?: string) => (r || "").replace(" ➔ ", " - ");
+
+  const countActiveBookedSeats = (date: string, route: string, time: string): number => {
+    return bookings
+      .filter(
+        (b) =>
+          b.travelDate === date &&
+          b.departureTime === time &&
+          normRoute(b.routeSelection) === normRoute(route) &&
+          (isHoldingSeats(b) || isConfirmedOrCompleted(b.status))
+      )
+      .reduce((sum, b) => sum + (b.seatCount || b.seatNumbers?.length || 1), 0);
+  };
+
   const handleToggleBlock = (time: string, date: string = selectedDate) => {
+    setScheduleError("");
     const isBlocked = exceptions.some(e => e.date === date && e.route === selectedRoute && e.time === time && e.type === 'blocked');
     
     let nextExceptions: DailyScheduleException[];
     if (isBlocked) {
       nextExceptions = exceptions.filter(e => !(e.date === date && e.route === selectedRoute && e.time === time && e.type === 'blocked'));
     } else {
+      const activeSeats = countActiveBookedSeats(date, selectedRoute, time);
+      if (activeSeats > 0) {
+        setScheduleError(`Không thể khóa/thay đổi giờ chuyến ${time} ngày ${date} vì đã có ${activeSeats} ghế khách đặt/giữ chỗ.`);
+        return;
+      }
       const newException: DailyScheduleException = {
         id: `exc_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
         date: date,
@@ -72,6 +104,11 @@ export default function ScheduleManagement({ limousineConfig, onUpdateLimousineC
     }
 
     if (type === 'block') {
+      const blockedConflicts = daysToProcess.filter((d) => countActiveBookedSeats(d, selectedRoute, bulkTime) > 0);
+      if (blockedConflicts.length > 0) {
+        setScheduleError(`Không thể khóa hàng loạt chuyến ${bulkTime} vì các ngày sau đã có khách đặt: ${blockedConflicts.join(", ")}.`);
+        return;
+      }
       daysToProcess.forEach(d => {
         const alreadyBlocked = nextExceptions.some(e => e.date === d && e.route === selectedRoute && e.time === bulkTime && e.type === 'blocked');
         if (!alreadyBlocked) {
@@ -120,10 +157,35 @@ export default function ScheduleManagement({ limousineConfig, onUpdateLimousineC
   };
 
   const handleRemoveExtra = (id: string) => {
+    const target = exceptions.find((e) => e.id === id);
+    if (target) {
+      const activeSeats = countActiveBookedSeats(target.date, target.route, target.time);
+      if (activeSeats > 0) {
+        setScheduleError(`Không thể xóa chuyến ${target.time} ngày ${target.date} vì đã có ${activeSeats} ghế khách đặt.`);
+        return;
+      }
+    }
     onUpdateLimousineConfig({
       ...limousineConfig, 
       scheduleExceptions: exceptions.filter(e => e.id !== id)
     });
+  };
+
+  const handleCapacityChange = async (time: string, nextCapacity: number) => {
+    const routeArrow = selectedRoute.replace(" - ", " ➔ ");
+    const tripKey = `${selectedDate}__${routeArrow}__${time}`;
+    try {
+      await adminSaveTripConfigApi({
+        tripKey,
+        travelDate: selectedDate,
+        routeSelection: routeArrow,
+        departureTime: time,
+        capacity: Math.max(1, Math.min(45, nextCapacity)),
+      });
+      await onRefreshServerState?.();
+    } catch (err: any) {
+      setScheduleError(err?.message || "Không thể cập nhật sức chứa chuyến.");
+    }
   };
 
   const standardSchedules = selectedRoute === "Hà Nội - Mộc Châu" ? DEFAULT_SCHEDULES_HN_MC : DEFAULT_SCHEDULES_MC_HN;
@@ -279,6 +341,13 @@ export default function ScheduleManagement({ limousineConfig, onUpdateLimousineC
         </motion.div>
       )}
 
+      {scheduleError && (
+        <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{scheduleError}</span>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         {/* Standard Schedule Management */}
         <div className="space-y-4">
@@ -287,29 +356,54 @@ export default function ScheduleManagement({ limousineConfig, onUpdateLimousineC
               <Clock className="w-4 h-4 text-emerald-600" />
               Lịch trình chuẩn ngày {new Date(selectedDate).toLocaleDateString('vi-VN')}
             </h4>
-            <span className="text-[10px] text-stone-400 font-bold">Nhấn để Khóa/Mở</span>
+            <span className="text-[10px] text-stone-400 font-bold">Nhấn để Khóa/Mở · Chỉnh số ghế</span>
           </div>
 
-          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {standardSchedules.map(time => {
               const isBlocked = exceptions.some(e => e.date === selectedDate && e.route === selectedRoute && e.time === time && e.type === 'blocked');
+              const activeBooked = countActiveBookedSeats(selectedDate, selectedRoute, time);
+              const routeArrow = selectedRoute.replace(" - ", " ➔ ");
+              const cap = tripOps[`${selectedDate}__${routeArrow}__${time}`]?.capacity || 11;
               return (
-                <button
+                <div
                   key={time}
-                  onClick={() => handleToggleBlock(time)}
-                  className={`py-3 px-2 rounded-xl text-sm font-black transition-all cursor-pointer border-2 flex flex-col items-center gap-1 ${
-                    isBlocked 
-                      ? "bg-red-50 border-red-200 text-red-600 shadow-inner" 
-                      : "bg-white border-stone-100 text-stone-700 hover:border-emerald-500 shadow-sm"
+                  className={`p-2.5 rounded-xl border-2 flex flex-col gap-1.5 ${
+                    isBlocked
+                      ? "bg-red-50 border-red-200 text-red-600"
+                      : "bg-white border-stone-100 text-stone-700"
                   }`}
                 >
-                  {time}
-                  {isBlocked ? (
-                    <span className="text-[8px] flex items-center gap-0.5 uppercase"><Shield className="w-2 h-2 text-red-400" /> Đã Khóa</span>
-                  ) : (
-                    <span className="text-[8px] text-emerald-600 flex items-center gap-0.5 uppercase font-black"><Clock className="w-2 h-2" /> Đang Mở</span>
-                  )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleBlock(time)}
+                    className="flex items-center justify-between text-sm font-black cursor-pointer"
+                    title={activeBooked > 0 ? `Đã có ${activeBooked} ghế đặt — không thể khóa giờ chạy` : "Khóa/Mở chuyến"}
+                  >
+                    <span>{time}</span>
+                    {isBlocked ? (
+                      <span className="text-[9px] uppercase font-black text-red-600">Đã khóa</span>
+                    ) : activeBooked > 0 ? (
+                      <span className="text-[9px] uppercase font-black text-emerald-700">{activeBooked} ghế đặt</span>
+                    ) : (
+                      <span className="text-[9px] uppercase font-black text-emerald-600">Mở</span>
+                    )}
+                  </button>
+                  <div className="flex items-center justify-between text-[10px] border-t border-stone-100 pt-1">
+                    <span className="text-stone-500 font-bold">Sức chứa:</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={45}
+                      defaultValue={cap}
+                      onBlur={(e) => {
+                        const val = Number(e.target.value);
+                        if (val > 0 && val !== cap) void handleCapacityChange(time, val);
+                      }}
+                      className="w-12 px-1.5 py-0.5 border border-stone-300 rounded text-center font-mono font-bold text-stone-900 bg-stone-50"
+                    />
+                  </div>
+                </div>
               );
             })}
           </div>
