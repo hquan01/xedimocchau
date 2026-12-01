@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from "express";
+import { Router, type Request, type Response, type NextFunction } from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
@@ -1354,7 +1354,7 @@ bookingRouter.post("/bookings/charter-request", async (req: Request, res: Respon
       routeSelection?: string; charterVehicle?: string; pickupPoint?: string; dropoffPoint?: string; notes?: string;
     };
     if (!passengerName?.trim() || !isValidVnPhone(passengerPhone || "")) return res.status(400).json({ error: "Vui lòng nhập họ tên và số điện thoại hợp lệ." });
-    if (!travelDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(travelDate) || !departureTime || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(departureTime)) return res.status(400).json({ error: "Vui lòng chọn ngày và giờ khởi hành." });
+    if (!travelDate || !/^\d{4}-\d{2}-\d{2}$/.test(travelDate) || !departureTime || !/^([01]\d|2[0-3]):[0-5]\d$/.test(departureTime)) return res.status(400).json({ error: "Vui lòng chọn ngày và giờ khởi hành." });
     if (!charterVehicle?.trim() || !pickupPoint?.trim() || !dropoffPoint?.trim()) return res.status(400).json({ error: "Vui lòng chọn loại xe và nhập đầy đủ điểm đón, điểm trả." });
     const authUser = await verifyBearerUser(req);
     const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
