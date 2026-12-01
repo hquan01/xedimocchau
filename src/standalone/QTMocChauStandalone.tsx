@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { submitPaymentProofApi } from '../lib/bookingApi';
 import {
   Phone,
   MessageCircle,
@@ -1047,22 +1048,29 @@ export default function QTMocChauDemo() {
     setPaymentModalCodes(codes);
   };
 
-  const confirmBillSent = (codes) => {
-    setTickets((prev) =>
-      prev.map((t) =>
-        codes.includes(t.ticketCode)
-          ? {
-              ...t,
-              status: TICKET_STATUSES.PENDING_ADMIN,
-              history: [...(t.history || []), { at: 'Vừa xong', text: 'Khách bấm Xác nhận thanh toán & gửi bill Zalo' }],
-            }
-          : t
-      )
-    );
-    setPaymentModalCodes([]);
-    setRecentTicketCodes(codes);
-    window.open(BRAND.zaloLink, '_blank');
-    showToast('success', 'Đã chuyển sang Zalo 0971050324 gửi bill • Vé đang Chờ Admin xác nhận!');
+  const confirmBillSent = async (codes) => {
+    const selectedTickets = tickets.filter((ticket) => codes.includes(ticket.ticketCode));
+    const bookingIds = selectedTickets.map((ticket) => ticket.serverBookingId || ticket.id).filter(Boolean);
+    if (!bookingIds.length || bookingIds.length !== selectedTickets.length) {
+      showToast('error', 'Không tìm thấy mã đặt vé trên máy chủ. Vui lòng liên hệ QT Limousine.');
+      return;
+    }
+    try {
+      const result = await submitPaymentProofApi({
+        bookingIds,
+        paymentProofNote: 'Khách xác nhận đã chuyển khoản và sẽ gửi ảnh bill qua Zalo QT Limousine.',
+      });
+      setTickets((prev) => prev.map((ticket) => bookingIds.includes(ticket.serverBookingId || ticket.id)
+        ? { ...ticket, status: TICKET_STATUSES.PENDING_ADMIN, history: [...(ticket.history || []), { at: 'Vừa xong', text: 'Đã ghi nhận báo chuyển khoản trên máy chủ; khách gửi bill qua Zalo, Admin cần đối chiếu ngân hàng.' }] }
+        : ticket
+      ));
+      setPaymentModalCodes([]);
+      setRecentTicketCodes(codes);
+      window.open(BRAND.zaloLink, '_blank');
+      showToast('success', result.message || 'Đã ghi nhận báo chuyển khoản. Vui lòng gửi bill qua Zalo.');
+    } catch (error) {
+      showToast('error', error?.message || 'Chưa ghi nhận được thông báo chuyển khoản. Vui lòng thử lại.');
+    }
   };
 
   const choosePayLater = (codes) => {
