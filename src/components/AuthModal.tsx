@@ -35,6 +35,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
   const [method, setMethod] = useState<LoginMethod>('email');
   const phoneReady = true; // Device-local SĐT alias; Firebase verifies all passwords.
   const [email, setEmail] = useState('');
+  const [emailFieldReady, setEmailFieldReady] = useState(false);
   const [password, setPassword] = useState('');
   const [passwordFieldReady, setPasswordFieldReady] = useState(false);
   const [name, setName] = useState('');
@@ -45,7 +46,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
   const [notice, setNotice] = useState('');
 
   const clearInputs = () => {
-    setEmail(''); setPhone(''); setPassword(''); setName(''); setPasswordFieldReady(false);
+    setEmail(''); setPhone(''); setPassword(''); setName(''); setEmailFieldReady(false); setPasswordFieldReady(false);
   };
 
   useEffect(() => {
@@ -300,6 +301,8 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
                 type="email"
                 name="mc-member-email"
                 autoComplete="off"
+                readOnly={!emailFieldReady}
+                onFocus={() => setEmailFieldReady(true)}
                 inputMode="email"
                 value={email} 
                 onChange={e => setEmail(e.target.value)} 
