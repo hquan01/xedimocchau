@@ -625,7 +625,8 @@ function ExistingApp() {
     localStorage.removeItem("xedimocchau_current_user");
     setCurrentUser(null);
     if (window.location.pathname.startsWith("/admin")) {
-      window.history.replaceState({}, "", "/");
+      window.location.assign("/");
+      return;
     }
     setActiveTab("explore");
   };
