@@ -1213,6 +1213,100 @@ bookingRouter.get("/bookings/my", async (req: Request, res: Response) => {
   return res.json({ bookings, reservedCredits: credits });
 });
 
+
+bookingRouter.post("/bookings/charter-request", async (req: Request, res: Response) => {
+  try {
+    const { passengerName, passengerPhone, travelDate, departureTime, routeSelection, charterVehicle, pickupPoint, dropoffPoint, notes = "" } = req.body as {
+      passengerName?: string; passengerPhone?: string; travelDate?: string; departureTime?: string;
+      routeSelection?: string; charterVehicle?: string; pickupPoint?: string; dropoffPoint?: string; notes?: string;
+    };
+    if (!passengerName?.trim() || !isValidVnPhone(passengerPhone || "")) return res.status(400).json({ error: "Vui lòng nhập họ tên và số điện thoại hợp lệ." });
+    if (!travelDate || !/^\\d{4}-\\d{2}-\\d{2}$/.test(travelDate) || !departureTime || !/^([01]\\d|2[0-3]):[0-5]\\d$/.test(departureTime)) return res.status(400).json({ error: "Vui lòng chọn ngày và giờ khởi hành." });
+    if (!charterVehicle?.trim() || !pickupPoint?.trim() || !dropoffPoint?.trim()) return res.status(400).json({ error: "Vui lòng chọn loại xe và nhập đầy đủ điểm đón, điểm trả." });
+    const authUser = await verifyBearerUser(req);
+    const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+    const booking = await withStoreLock((store) => {
+      const id = `charter_${nowMs}_${randomBytes(4).toString("hex")}`;
+      const requestCode = `YC${toVietnamDateYYYYMMDD(nowMs).replace(/-/g, "")}${randomBytes(2).toString("hex").toUpperCase()}`;
+      const seats = Number((charterVehicle.match(/(4|7|9|11|16)/) || [])[1] || 4);
+      const bk: Booking = {
+        id, charterRequestCode: requestCode, type: "private_charter", bookingDate: nowIso,
+        travelDate, departureTime, routeSelection: routeSelection === "MC_HN" ? "MC_HN" : "HN_MC",
+        passengerName: passengerName.trim(), passengerPhone: normalizePhoneKey(passengerPhone),
+        passengerEmail: "", pickupPoint: pickupPoint.trim(), dropoffPoint: dropoffPoint.trim(),
+        totalPrice: 0, requiredDepositAmount: 0, depositAmount: 0, status: "pending",
+        charterVehicle: charterVehicle.trim(), charterQuoteStatus: "pending_quote",
+        notes: String(notes || "").trim(), seatCount: seats, legType: "single",
+        userId: authUser?.uid || "", lookupToken: randomBytes(16).toString("hex"),
+        statusHistory: [{ status: "pending", at: nowIso, by: authUser?.uid || normalizePhoneKey(passengerPhone), note: "Khách gửi yêu cầu báo giá bao xe riêng; chưa tạo vé và chưa giữ chỗ." }],
+      };
+      store.bookings[id] = bk;
+      return bk;
+    });
+    void mirrorBookingToFirestore(booking);
+    void sendAdminWebPush({ title: "Yêu cầu báo giá bao xe riêng mới", message: `${booking.passengerName} · ${booking.charterVehicle} · ${booking.travelDate} ${booking.departureTime}`, url: "/admin" });
+    return res.status(201).json({ success: true, booking });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không gửi được yêu cầu báo giá." });
+  }
+});
+
+bookingRouter.post("/admin/bookings/charter-quote", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { bookingId, quoteAmount, quoteMessage = "" } = req.body as { bookingId?: string; quoteAmount?: number; quoteMessage?: string };
+    const amount = Math.round(Number(quoteAmount));
+    if (!bookingId || !Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: "Vui lòng nhập mức báo giá hợp lệ." });
+    const updated = await withStoreLock((store) => {
+      const bk = store.bookings[bookingId];
+      if (!bk || bk.type !== "private_charter" || bk.charterQuoteStatus === "accepted") throw Object.assign(new Error("Không tìm thấy yêu cầu hoặc yêu cầu đã được khách xác nhận."), { statusCode: 404 });
+      const nowIso = new Date().toISOString();
+      bk.charterQuoteAmount = amount;
+      bk.charterQuoteMessage = String(quoteMessage || "").trim();
+      bk.charterQuoteStatus = "quoted";
+      bk.charterQuoteSentAt = nowIso;
+      bk.statusHistory = appendStatusHistory(bk.statusHistory, { status: bk.status, at: nowIso, by: admin.email || admin.uid, note: `Admin gửi báo giá bao xe: ${amount.toLocaleString("vi-VN")}đ` });
+      return bk;
+    });
+    void mirrorBookingToFirestore(updated);
+    return res.json({ success: true, booking: updated });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không lưu được báo giá." });
+  }
+});
+
+bookingRouter.post("/bookings/charter-confirm", async (req: Request, res: Response) => {
+  try {
+    const { requestCode, passengerPhone } = req.body as { requestCode?: string; passengerPhone?: string };
+    if (!requestCode?.trim() || !isValidVnPhone(passengerPhone || "")) return res.status(400).json({ error: "Thiếu mã yêu cầu hoặc số điện thoại hợp lệ." });
+    const phone = normalizePhoneKey(passengerPhone);
+    const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
+    const booking = await withStoreLock((store) => {
+      const bk = Object.values(store.bookings).find(x => x.type === "private_charter" && x.charterRequestCode?.toUpperCase() === requestCode.trim().toUpperCase() && normalizePhoneKey(x.passengerPhone) === phone);
+      if (!bk) throw Object.assign(new Error("Không tìm thấy yêu cầu báo giá khớp với mã và số điện thoại."), { statusCode: 404 });
+      if (bk.charterQuoteStatus === "accepted" && bk.ticketCode) return bk;
+      if (bk.charterQuoteStatus !== "quoted" || !(Number(bk.charterQuoteAmount) > 0)) throw Object.assign(new Error("Yêu cầu chưa có báo giá hoặc báo giá chưa sẵn sàng xác nhận."), { statusCode: 409 });
+      bk.ticketCode = generateNextTicketCode(store, nowMs);
+      bk.totalPrice = Math.round(Number(bk.charterQuoteAmount));
+      bk.baseFareAmount = bk.totalPrice;
+      bk.requiredDepositAmount = Math.round(bk.totalPrice * 0.5);
+      bk.depositAmount = 0;
+      bk.status = "awaiting_payment";
+      bk.charterQuoteStatus = "accepted";
+      bk.charterQuoteAcceptedAt = nowIso;
+      bk.holdExpiresAt = new Date(nowMs + HOLD_DURATION_MS).toISOString();
+      bk.lookupToken = bk.lookupToken || randomBytes(16).toString("hex");
+      bk.statusHistory = appendStatusHistory(bk.statusHistory, { status: "awaiting_payment", at: nowIso, by: phone, note: "Khách đồng ý báo giá bao xe; hệ thống phát hành vé và giữ chỗ 10 phút." });
+      return bk;
+    });
+    void mirrorBookingToFirestore(booking);
+    return res.json({ success: true, booking: maskUnpublishedDriverInfo(booking) });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không xác nhận được báo giá." });
+  }
+});
+
 bookingRouter.post("/bookings/lookup", async (req: Request, res: Response) => {
   const { ticketCode, phone, lookupToken } = req.body as {
     ticketCode?: string;
