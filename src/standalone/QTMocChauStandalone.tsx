@@ -1113,7 +1113,7 @@ export default function QTMocChauDemo() {
     const handle = window.setTimeout(async () => {
       setGuestLookupLoading(true);
       try {
-        const result = await lookupBookingsApi(codeQ ? { ticketCode: codeQ } : { phone: phoneQ });
+        const result = await lookupBookingsApi({ ticketCode: codeQ, phone: phoneQ });
         if (!active) return;
         const rows = (result.bookings || []).map((b) => ({
           id: b.id, serverBookingId: b.id, ticketCode: b.ticketCode || b.charterRequestCode || b.id,
@@ -1191,7 +1191,7 @@ export default function QTMocChauDemo() {
               {t.serviceType === 'shared' ? 'Xe ghép 24/24' : t.serviceType === 'charter' ? 'Bao xe riêng' : 'QT Limousine VIP'} • {t.legType}
             </span>
           </div>
-          <span className={`px-2.5 py-1 rounded-full text-[11px] font-black ${badgeCls}`}>{t.status}</span>
+          <span className={`px-2.5 py-1 rounded-full text-[11px] font-black ${badgeCls}`}>{isCharterRequest ? (t.charterQuoteStatus === 'quoted' ? 'Chờ khách xác nhận' : 'Chờ báo giá') : t.status}</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-stone-700">
@@ -1201,6 +1201,7 @@ export default function QTMocChauDemo() {
           <p className="sm:col-span-2"><strong>Điểm trả:</strong> {hideAddress ? maskAddress(t.dropoffLabel) : t.dropoffLabel}</p>
           {t.note && <p className="sm:col-span-2 text-stone-500"><strong>Ghi chú:</strong> {t.note}</p>}
           {isCharterRequest && <p className="sm:col-span-2 text-amber-800 font-bold">{t.charterQuoteStatus === 'quoted' ? 'Nhà xe đã gửi báo giá. Vui lòng xem giá và xác nhận bên dưới.' : 'Yêu cầu đã gửi. Nhà xe sẽ kiểm tra lịch trình và gửi báo giá.'}</p>}
+          {isCharterRequest && t.charterQuoteMessage && <p className="sm:col-span-2 text-stone-600"><strong>Thông tin báo giá:</strong> {t.charterQuoteMessage}</p>}
         </div>
 
         <div className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
@@ -1608,7 +1609,7 @@ export default function QTMocChauDemo() {
                 )}
                 {serviceType === 'charter' && (
                   <p>
-                    <strong className="text-[#064E3B]">Bao xe riêng 4–16 chỗ:</strong> Đưa đón tận nơi theo giờ riêng. Nhập lịch trình để nhận báo giá ngay qua Zalo {BRAND.zaloPhone}.
+                    <strong className="text-[#064E3B]">Bao xe riêng 4–16 chỗ:</strong> Đưa đón tận nơi theo giờ riêng. Nhập lịch trình để gửi yêu cầu. Nhà xe sẽ báo giá và chờ bạn xác nhận trước khi phát hành vé.
                   </p>
                 )}
               </div>
@@ -1673,6 +1674,12 @@ export default function QTMocChauDemo() {
                       </div>
                     </div>
 
+                    {serviceType === 'charter' && (
+                      <div>
+                        <label className="font-bold text-stone-600 block mb-1">Giờ khởi hành dự kiến</label>
+                        <input type="time" value={outTime} onChange={(e) => setOutTime(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7] font-bold" />
+                      </div>
+                    )}
                     {serviceType !== 'charter' && (
                       <div className="space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-1">
@@ -2570,12 +2577,12 @@ export default function QTMocChauDemo() {
                   <p className="text-[11px] text-stone-500">Chỉ cần nhập <strong>Mã đặt vé</strong> HOẶC <strong>Số điện thoại</strong> (1 trong 2). Tra bằng SĐT sẽ tự ẩn số nhà để bảo mật.</p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input type="text" placeholder="Nhập Mã vé (VD: QT20261201001)..." value={guestCodeLookup} onChange={(e) => setGuestCodeLookup(e.target.value.toUpperCase())} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] uppercase font-bold" />
-                  <input type="tel" placeholder="Hoặc nhập SĐT đặt vé..." value={guestPhoneLookup} onChange={(e) => setGuestPhoneLookup(e.target.value)} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] font-bold" />
+                  <input type="text" placeholder="Mã vé / mã yêu cầu (VD: QT... hoặc YC...)..." value={guestCodeLookup} onChange={(e) => setGuestCodeLookup(e.target.value.toUpperCase())} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] uppercase font-bold" />
+                  <input type="tel" placeholder="Nhập số điện thoại đã gửi yêu cầu / đặt vé..." value={guestPhoneLookup} onChange={(e) => setGuestPhoneLookup(e.target.value)} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] font-bold" />
                 </div>
                 {guestLookupResult.list.length === 0 ? (
                   <p className="p-4 rounded-2xl bg-[#FAFAF7] border border-stone-200 text-center text-stone-500">
-                    {guestLookupLoading ? 'Đang tra cứu dữ liệu vé trên máy chủ…' : 'Nhập Mã vé hoặc Số điện thoại để xem chi tiết vé của quý khách.'}
+                    {guestLookupLoading ? 'Đang tra cứu dữ liệu vé trên máy chủ…' : 'Nhập mã vé / mã yêu cầu và số điện thoại đã đặt để tra cứu.'}
                   </p>
                 ) : (
                   <div className="space-y-3">
