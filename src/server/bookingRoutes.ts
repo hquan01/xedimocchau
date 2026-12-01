@@ -904,7 +904,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
     }
 
     // Pre-compute any OSRM road distance outside the lock if needed
-    const storeSnapshot = loadStoreFromDisk();
+    const storeSnapshot = process.env.VERCEL ? await loadEncryptedGitHubStore() : loadStoreFromDisk();
     const mocChauZone = storeSnapshot.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES;
 
     const evaluatedLegs = await Promise.all(
