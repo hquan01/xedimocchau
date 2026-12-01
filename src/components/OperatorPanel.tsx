@@ -35,6 +35,7 @@ import SecurityConfigManagement from "./operator/SecurityConfigManagement";
 import TaxiFleetManagement from "./operator/TaxiFleetManagement";
 import MotorbikeManagement from "./operator/MotorbikeManagement";
 import ServiceInquiryManagement from "./operator/ServiceInquiryManagement";
+import PrivateCharterQuotesManagement from "./operator/PrivateCharterQuotesManagement";
 import { ServiceInquiry, subscribeServiceInquiries } from "../lib/serviceRequests";
 import SiteContentStudio from "./operator/SiteContentStudio";
 import FinanceReconciliationManagement from "./operator/FinanceReconciliationManagement";
@@ -3648,6 +3649,7 @@ export default function OperatorPanel({
       )}
 
       {/* Module: Đơn dịch vụ du lịch (Tour, Combo & Thuê xe) */}
+      {activeModuleId === "charter_quotes" && <PrivateCharterQuotesManagement bookings={bookings} onRefresh={onRefreshServerState} />}
       {activeModuleId === "service_orders" && <ServiceInquiryManagement data={serviceInquiries} error={serviceInquiriesError} />}
       {activeModuleId === "service_orders" && (
         <div className="bg-white rounded-2xl shadow-xs border border-stone-200 p-6 sm:p-8 space-y-4">
