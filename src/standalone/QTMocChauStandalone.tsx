@@ -2960,6 +2960,9 @@ export default function QTMocChauDemo() {
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] leading-relaxed text-emerald-900">
               Sau khi chuyển khoản, bấm xác nhận để mở Zalo QT Limousine và gửi ảnh bill.
               Vé chỉ được xác nhận chính thức sau khi Admin đối chiếu tiền về tài khoản.
+              <a href={BRAND.zaloLink} target="_blank" rel="noreferrer" className="mt-1 inline-flex font-black underline underline-offset-2">
+                Mở Zalo QT Limousine để gửi bill
+              </a>
             </div>
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button
