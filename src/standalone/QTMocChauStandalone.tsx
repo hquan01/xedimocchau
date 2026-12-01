@@ -1108,7 +1108,7 @@ export default function QTMocChauDemo() {
     const codeQ = guestCodeLookup.trim().toUpperCase();
     const phoneQ = guestPhoneLookup.replace(/\D/g, '');
     setGuestLookupTickets([]);
-    if (!codeQ && phoneQ.length < 9) return undefined;
+    if (!codeQ || phoneQ.length < 9) return undefined;
     let active = true;
     const handle = window.setTimeout(async () => {
       setGuestLookupLoading(true);
@@ -1147,7 +1147,7 @@ export default function QTMocChauDemo() {
   }, [guestCodeLookup, guestPhoneLookup]);
   const guestLookupResult = useMemo(() => ({
     list: guestLookupTickets,
-    phoneOnly: !guestCodeLookup.trim() && guestPhoneLookup.replace(/\D/g, '').length >= 9,
+    phoneOnly: false,
   }), [guestLookupTickets, guestCodeLookup, guestPhoneLookup]);
 
   // Travel Plan countdown & budget
