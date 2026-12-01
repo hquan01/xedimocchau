@@ -691,6 +691,7 @@ export default function QTMocChauDemo() {
   const [recentTicketCodes, setRecentTicketCodes] = useState([]);
   const [recentCharterRequestCode, setRecentCharterRequestCode] = useState('');
   const [paymentModalCodes, setPaymentModalCodes] = useState([]);
+  const [paymentModalTickets, setPaymentModalTickets] = useState([]);
   const [copiedKey, setCopiedKey] = useState('');
 
   // Auth & Guest Lookup
@@ -1052,6 +1053,7 @@ export default function QTMocChauDemo() {
       resetTransientInputs(false);
       const codes = created.map((ticket) => ticket.ticketCode);
       setRecentTicketCodes(codes);
+      setPaymentModalTickets(created);
       setPaymentModalCodes(codes);
       showToast('success', 'Đã tạo vé trên hệ thống. Vui lòng chuyển khoản cọc 50% trong thời gian giữ chỗ.');
     } catch (error) {
@@ -1089,6 +1091,7 @@ export default function QTMocChauDemo() {
         };
       }));
       setPaymentModalCodes([]);
+      setPaymentModalTickets([]);
       setRecentTicketCodes(codes);
       window.open(BRAND.zaloLink, '_blank');
       showToast('success', result.message || 'Đã ghi nhận báo chuyển khoản. Vui lòng gửi bill qua Zalo.');
@@ -1099,6 +1102,7 @@ export default function QTMocChauDemo() {
 
   const choosePayLater = (codes) => {
     setPaymentModalCodes([]);
+    setPaymentModalTickets([]);
     setRecentTicketCodes(codes);
     showToast('info', 'Vé đã tạo ở trạng thái Chưa thanh toán • Chưa xác nhận.');
   };
@@ -1241,6 +1245,7 @@ export default function QTMocChauDemo() {
                 setTickets(prev => [issuedTicket, ...prev.filter(x => x.serverBookingId !== b.id && x.id !== b.id)]);
                 setGuestLookupTickets(prev => prev.map(x => x.id === t.id ? { ...x, ...issuedTicket } : x));
                 setRecentTicketCodes([b.ticketCode]);
+                setPaymentModalTickets([issuedTicket]);
                 setPaymentModalCodes([b.ticketCode]);
                 showToast('success', 'Bạn đã xác nhận báo giá. Vé chính thức đã được tạo.');
               } catch (error) { showToast('error', error?.message || 'Không xác nhận được báo giá.'); }
@@ -1286,7 +1291,6 @@ export default function QTMocChauDemo() {
     );
   };
 
-  const paymentModalTickets = tickets.filter((t) => paymentModalCodes.includes(t.ticketCode));
   const modalTotalDeposit = paymentModalTickets.reduce((s, t) => s + (t.depositRequired || Math.round(t.finalTotal * 0.5)), 0);
   const modalTransferContent = paymentModalTickets.length
     ? `COC ${paymentModalTickets.map((t) => t.ticketCode).join(' ')}`
