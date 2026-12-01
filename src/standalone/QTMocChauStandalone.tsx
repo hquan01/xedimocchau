@@ -270,9 +270,10 @@ function formatDisplayDate(iso) {
   return `${d}/${m}/${y}`;
 }
 
-function getVietQrUrl(amount, info) {
-  const amt = Math.max(0, Math.round(Number(amount) || 0));
-  return `https://img.vietqr.io/image/${BRAND.bankCode}-${BRAND.accountNumber}-compact2.png?amount=${amt}&addInfo=${encodeURIComponent(info)}&accountName=${encodeURIComponent(BRAND.accountHolder)}`;
+// Use the exact static MB Bank QR asset already used by the production website.
+// Amount and transfer content remain displayed separately for the customer to copy.
+function getVietQrUrl(_amount, _info) {
+  return '/assets/mb-bank-qr-static.png';
 }
 
 function randomCaptcha(prevA = -1, prevB = -1) {
