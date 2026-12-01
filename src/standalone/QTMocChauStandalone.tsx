@@ -577,9 +577,9 @@ export default function QTMocChauDemo() {
   const [tripOverrides, setTripOverrides] = useState(saved?.tripOverrides || {});
   const [offlineLocks, setOfflineLocks] = useState(saved?.offlineLocks || {});
   // Never seed a live booking system with a fictional demo ticket.
-  const [tickets, setTickets] = useState(saved?.tickets || []);
-  const [customers, setCustomers] = useState(saved?.customers || []);
-  const [promos, setPromos] = useState(saved?.promos || []);
+  const [tickets, setTickets] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [promos, setPromos] = useState([]);
   const [ecosystem, setEcosystem] = useState(saved?.ecosystem || INITIAL_ECOSYSTEM);
   const [trustPartners, setTrustPartners] = useState(saved?.trustPartners || INITIAL_TRUST_PARTNERS);
   const [zaloGroups] = useState(INITIAL_ZALO_GROUPS);
