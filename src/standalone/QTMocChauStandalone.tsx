@@ -1,0 +1,3046 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  Phone,
+  MessageCircle,
+  Clock,
+  ShieldCheck,
+  RefreshCw,
+  LogOut,
+  X,
+  Sun,
+  Edit3,
+  Copy,
+  Download,
+  Trash2,
+  CheckCircle2,
+  Plus,
+  Search,
+  Calendar,
+  MapPin,
+  Sparkles,
+  Grid,
+  Share2,
+  ChevronDown,
+  ChevronUp,
+  Star,
+  Bus,
+  Compass,
+  Ticket,
+  User,
+  Settings,
+  Lock,
+  Unlock,
+  Check,
+  Image as ImageIcon,
+  AlertTriangle,
+} from 'lucide-react';
+
+const BRAND = {
+  name: 'Mộc Châu Travel – QT Limousine',
+  shortName: 'QT Limousine',
+  domain: 'xedimocchau.com',
+  zaloPhone: '0971050324',
+  zaloLink: 'https://zalo.me/0971050324',
+  bankCode: 'MB',
+  bankName: 'MB Bank',
+  accountNumber: '567866663456',
+  accountHolder: 'TRAN HONG QUAN',
+  adminPhone: '0971050324',
+};
+
+const STORAGE_KEY = 'qt_moc_chau_demo_v3';
+
+const TICKET_STATUSES = {
+  PENDING_PAYMENT: 'Chưa thanh toán • Chưa xác nhận',
+  PENDING_ADMIN: 'Đã gửi bill • Chờ Admin xác nhận',
+  CONFIRMED: 'Đã xác nhận • Sẵn sàng khởi hành',
+  COMPLETED: 'Hoàn thành chuyến',
+  CANCELLED: 'Đã hủy vé',
+};
+
+const LIMO_HN_MC_TIMES = [
+  '06:30', '07:00', '08:00', '09:00', '10:30',
+  '12:30', '14:00', '15:00', '16:00', '17:30', '19:00',
+];
+const LIMO_MC_HN_TIMES = [
+  '06:30', '07:30', '08:30', '09:30', '11:00', '12:30',
+  '13:30', '14:30', '15:30', '16:30', '17:30', '19:00',
+];
+const SHARED_24H_TIMES = [
+  '00:00', '01:00', '02:00', '03:00', '04:00', '05:00',
+  '06:00', '07:00', '08:00', '09:00', '10:00', '11:00',
+  '12:00', '13:00', '14:00', '15:00', '16:00', '17:00',
+  '18:00', '19:00', '20:00', '21:00', '22:00', '23:00', '24:00',
+];
+
+const HN_DISTRICTS = [
+  'Thanh Xuân', 'Cầu Giấy', 'Đống Đa', 'Nam Từ Liêm', 'Bắc Từ Liêm',
+  'Ba Đình', 'Hoàn Kiếm', 'Hai Bà Trưng', 'Hoàng Mai', 'Hà Đông', 'Tây Hồ', 'Long Biên',
+];
+
+const MC_SUGGESTIONS = [
+  'Trung tâm thị trấn Mộc Châu',
+  'Homestay Nhà Ta Mộc Châu',
+  'Mộc Châu Hobbiton',
+  "Mama's House Mộc Châu",
+  'Thảo Nguyên Resort Mộc Châu',
+  'Mường Thanh Holiday Mộc Châu',
+  'Bơ House / The November / Fairy House',
+];
+
+const DEFAULT_PRICING = {
+  limousine: { weekday: 280000, weekend: 300000, airport: 450000 },
+  shared: { weekday: 320000, weekend: 350000, airport: 450000 },
+};
+
+const DEFAULT_HOLIDAYS = [
+  { date: '2026-12-31', name: 'Nghỉ Tết Dương lịch' },
+  { date: '2027-01-01', name: 'Tết Dương lịch 2027' },
+  { date: '2027-02-06', name: 'Tết Nguyên Đán 2027' },
+  { date: '2027-04-30', name: 'Nghỉ lễ 30/4' },
+  { date: '2027-05-01', name: 'Nghỉ lễ 1/5' },
+];
+
+const INITIAL_BANNERS = [
+  {
+    id: 'bn1',
+    badge: '23 CHUYẾN LIMOUSINE / NGÀY',
+    title: 'QT Limousine VIP Hà Nội ⇄ Mộc Châu',
+    subtitle: 'Ghế thương gia rộng rãi • Đón Ngõ 90 Nguyễn Tuân & Trung tâm Mộc Châu miễn phí • Từ 280.000đ',
+    cta: 'Đặt Limousine ngay',
+    action: 'limousine',
+    bg: 'from-[#064E3B] via-emerald-900 to-teal-900',
+  },
+  {
+    id: 'bn2',
+    badge: 'XE GHÉP 24/24 • CÁCH 1H / CHUYẾN',
+    title: 'Đón Tận Cửa Nội Thành Hà Nội 0đ Phụ Thu',
+    subtitle: 'Chạy 24/24 từ 00:00 – 00:00 hôm sau • Sân bay Nội Bài trọn gói 450.000đ/khách',
+    cta: 'Đặt Xe ghép 24/24',
+    action: 'shared',
+    bg: 'from-amber-900 via-stone-900 to-[#064E3B]',
+  },
+  {
+    id: 'bn3',
+    badge: 'TRAVEL PLAN • XUẤT STORY 9:16',
+    title: 'Lên Lịch Trình Mộc Châu & Rủ Bạn Bè Cực Nhanh',
+    subtitle: 'Đếm ngược ngày đi • Checklist hành lý & Outfit • Pose dáng có lưới 3×3 • Dự toán chi phí',
+    cta: 'Mở Travel Plan',
+    action: 'travel_plan',
+    bg: 'from-rose-900 via-emerald-950 to-teal-900',
+  },
+];
+
+const INITIAL_ARTICLES = [
+  {
+    id: 'art1',
+    category: 'Mùa hoa Mộc Châu',
+    title: 'Kinh nghiệm săn hoa cải trắng, hoa mận Nà Ka & săn mây Đỉnh Mu Náu',
+    summary: 'Khung giờ nắng đẹp, lịch trình thuận đường đi Đồi chè Trái Tim – Bản Áng và lưu ý đèo QL6.',
+    readTime: '4 phút đọc',
+    cover: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1000&q=80',
+    content: 'Từ tháng 11 đến tháng 2 là mùa đẹp nhất ở cao nguyên Mộc Châu với sương sớm bảng lảng, đồi hoa cải trắng ở Bản Áng và mùa hoa mận trắng tinh khôi tại thung lũng Nà Ka, Đỉnh Mu Náu. Nên đi chuyến QT Limousine sáng 06:30 hoặc 07:00 từ Hà Nội để trưa tới nơi ăn Bê chao, Cá hồi Chiềng Đi rồi nhận phòng nghỉ ngơi.',
+  },
+  {
+    id: 'art2',
+    category: 'Ẩm thực bản địa',
+    title: 'Top 5 đặc sản Mộc Châu nhất định phải thử: Bê chao, Cá hồi & Mẹt lợn bản',
+    summary: 'Gợi ý món ngon chuẩn vị Tây Bắc và khung giá tham khảo minh bạch cho nhóm 2–6 người.',
+    readTime: '3 phút đọc',
+    cover: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=1000&q=80',
+    content: '1. Bê chao Mộc Châu giòn mềm chấm tương bần.\n2. Lẩu & Sashimi Cá hồi Chiềng Đi ăn kèm cải mèo tươi.\n3. Mẹt lợn bản nướng & Gà đồi nướng mắc khén chấm chẩm chéo.\n4. Sữa chua nếp cẩm & Sữa tươi nóng thảo nguyên.',
+  },
+  {
+    id: 'art3',
+    category: 'Kinh nghiệm đặt xe',
+    title: 'Nên đi QT Limousine VIP hay Xe ghép 24/24? Cách đón tại Sân bay Nội Bài',
+    summary: 'So sánh giá vé ngày thường/cuối tuần, đón tận nơi Hà Nội và mức cố định Nội Bài 450.000đ/khách.',
+    readTime: '3 phút đọc',
+    cover: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1000&q=80',
+    content: 'QT Limousine VIP chạy 23 chuyến/ngày, ghế rộng êm, giá 280k ngày thường / 300k cuối tuần & lễ tết. Xe ghép 24/24 chạy cách 1h/chuyến, đón tận nhà nội thành Hà Nội 0đ phụ thu. Đón/trả Sân bay Nội Bài đồng giá 450.000đ/khách cho cả hai dòng xe.',
+  },
+];
+
+const INITIAL_REVIEWS = [
+  { id: 'rv1', name: 'Nguyễn Minh Trang', route: 'QT Limousine • HN → Mộc Châu', rating: 5, text: 'Xe sạch, ghế êm, tài xế chạy đèo rất chắc tay. Cọc 50% minh bạch, trả tận cổng homestay trung tâm.' },
+  { id: 'rv2', name: 'Lê Hoàng Nam', route: 'Xe ghép 24/24 • Sân bay Nội Bài', rating: 5, text: 'Bay tối xuống Nội Bài có ngay xe ghép 21h, giá trọn gói 450k/khách không phát sinh. Cực tiện!' },
+  { id: 'rv3', name: 'Trần Thu Hà', route: 'Travel Plan + Limousine Khứ Hồi', rating: 5, text: 'Thích nhất mục Travel Plan, tạo lịch trình rồi xuất ảnh Story 9:16 gửi nhóm bạn chốt đi trong 5 phút.' },
+];
+
+const INITIAL_ECOSYSTEM = [
+  { id: 'ec1', category: 'Dịch vụ Mộc Châu', featured: true, name: 'Thuê xe du lịch 4–16 chỗ đi các điểm Mộc Châu', priceText: 'Từ 600.000đ/buổi', description: 'Tài xế bản địa đưa đón tham quan Hang Táu, Đỉnh Mu Náu, Thác Nàng Tiên, Đồi chè Trái Tim, Cầu kính Bạch Long.' },
+  { id: 'ec2', category: 'Dịch vụ Mộc Châu', featured: true, name: 'Thuê xe máy giao tận Homestay (Xe ga & Xe số)', priceText: '120.000đ – 150.000đ/ngày', description: 'Giao nhận tận cổng homestay trung tâm Mộc Châu, kèm 2 mũ bảo hiểm & áo mưa.' },
+  { id: 'ec3', category: 'Dịch vụ Mộc Châu', featured: false, name: 'Thuê trang phục dân tộc, đồ chụp ảnh & set cắm trại', priceText: 'Từ 80.000đ/bộ', description: 'Váy Mông, phụ kiện chụp ảnh đồi chè – vườn mận và lều trại, bếp BBQ ngoài trời.' },
+  { id: 'ec4', category: 'Homestay & Khách sạn', featured: true, name: 'Homestay Nhà Ta / Mộc Châu Hobbiton / Mama’s House', priceText: 'Từ 550.000đ/đêm', description: 'Hỗ trợ đặt phòng giá gốc tại các homestay trung tâm, xe QT Limousine đưa đón tận cổng miễn phí.' },
+  { id: 'ec5', category: 'Homestay & Khách sạn', featured: false, name: 'Thảo Nguyên Resort & Mường Thanh Holiday Mộc Châu', priceText: 'Từ 1.150.000đ/đêm', description: 'Tiêu chuẩn 4 sao kèm ăn sáng buffet, phù hợp gia đình có trẻ nhỏ và đoàn công ty.' },
+  { id: 'ec6', category: 'Combo trọn gói', featured: true, name: 'Combo 2N1Đ QT Limousine Khứ Hồi + Homestay Trung Tâm', priceText: 'Từ 950.000đ/người', description: 'Trọn gói vé xe Limousine 2 chiều + 1 đêm homestay trung tâm + tư vấn lịch trình & thuê xe máy.' },
+  { id: 'ec7', category: 'Combo trọn gói', featured: false, name: 'Combo 3N2Đ Mộc Châu Chill + 1 bữa BBQ ngoài trời', priceText: 'Từ 1.550.000đ/người', description: 'Vé xe 2 chiều + 2 đêm homestay view đồi + set nướng BBQ tối se lạnh.' },
+  { id: 'ec8', category: 'Nhà hàng đặc sản', featured: true, name: 'Đặt bàn Bê chao, Cá hồi Chiềng Đi & Mẹt lợn bản', priceText: 'Từ 180.000đ/người', description: 'Kết nối nhà hàng uy tín, niêm yết giá rõ ràng cho cặp đôi và đoàn đông.' },
+  { id: 'ec9', category: 'Điểm check-in', featured: true, name: 'Vé Cầu Kính Bạch Long – Mộc Châu Island & Thác Dải Yếm', priceText: 'Hỗ trợ giữ vé nhanh', description: 'Tư vấn khung giờ đẹp ít nắng, ghép tuyến Rừng thông Bản Áng – Thác Dải Yếm – Cầu kính thuận đường.' },
+];
+
+const INITIAL_ZALO_GROUPS = [
+  { id: 'zg1', name: 'Hội Review & Hỏi Đáp Du Lịch Mộc Châu Tự Túc', members: 'Cập nhật thời tiết, mùa hoa & ảnh thực tế hàng ngày', link: BRAND.zaloLink },
+  { id: 'zg2', name: 'Cộng Đồng Ghép Xe & Săn Combo Mộc Châu (QT Limousine)', members: 'Hỗ trợ tìm chuyến xe nhanh 24/24 & chia sẻ kinh nghiệm bản địa', link: BRAND.zaloLink },
+];
+
+const INITIAL_TRUST_PARTNERS = [
+  {
+    id: 'tp1',
+    code: 'QT-OFFICIAL-01',
+    category: 'Nhà xe & Vé',
+    name: 'Mộc Châu Travel – QT Limousine (xedimocchau.com)',
+    phone: '0971050324',
+    page: 'xedimocchau.com • Zalo 0971050324',
+    bank: 'MB Bank • 567866663456 • TRAN HONG QUAN',
+    note: 'Đơn vị vận hành chính chủ QT Limousine VIP (23 chuyến/ngày) & Xe ghép 24/24 Hà Nội ⇄ Mộc Châu.',
+  },
+];
+
+const REAL_SPOTS = [
+  { id: 'sp1', name: 'Đồi chè Trái Tim', area: 'TT Nông trường Mộc Châu', best: '07:00–09:30 / 15:30–17:00', cost: 'Miễn phí', chosen: true },
+  { id: 'sp2', name: 'Rừng thông Bản Áng', area: 'Xã Đông Sang', best: '15:00–17:30', cost: '80.000đ', chosen: true },
+  { id: 'sp3', name: 'Thung lũng mận Nà Ka', area: 'Xã Tân Lập', best: '08:00–10:30', cost: '30.000đ', chosen: true },
+  { id: 'sp4', name: 'Thác Dải Yếm', area: 'Xã Mường Sang', best: '09:00–15:00', cost: '100.000đ', chosen: true },
+  { id: 'sp5', name: 'Cầu Kính Bạch Long – Mộc Châu Island', area: 'Xã Mường Sang', best: '09:00–11:30', cost: '550.000đ–650.000đ', chosen: false },
+  { id: 'sp6', name: 'Đỉnh Mu Náu', area: 'Thị trấn Mộc Châu', best: '05:30–07:30 (Săn mây)', cost: 'Xe ôm/bán tải bản địa', chosen: false },
+  { id: 'sp7', name: 'Hang Táu (Làng Nguyên Thủy)', area: 'Bản Tà Số 1, Chiềng Hắc', best: '08:30–14:00', cost: '30.000đ', chosen: false },
+  { id: 'sp8', name: 'Thác Nàng Tiên', area: 'Xã Chiềng Khoa, Vân Hồ', best: '09:00–15:00', cost: '30.000đ', chosen: false },
+];
+
+const REAL_FOODS = [
+  { id: 'fd1', name: 'Bê chao Mộc Châu', price: '160.000đ – 220.000đ/đĩa', tip: 'Ăn nóng chấm tương bần gừng.' },
+  { id: 'fd2', name: 'Lẩu & Sashimi Cá hồi Chiềng Đi', price: '250.000đ – 350.000đ/người', tip: 'Cá hồi nuôi nước suối lạnh, thịt chắc.' },
+  { id: 'fd3', name: 'Mẹt lợn bản & Gà đồi nướng mắc khén', price: '350.000đ – 550.000đ/mẹt', tip: 'Hợp bữa tối se lạnh hoặc BBQ.' },
+  { id: 'fd4', name: 'Rau cải mèo xào tỏi / luộc chấm trứng', price: '40.000đ – 60.000đ/đĩa', tip: 'Rau bản địa giòn ngọt hậu.' },
+  { id: 'fd5', name: 'Sữa chua nếp cẩm & Sữa tươi nóng', price: '15.000đ – 25.000đ/cốc', tip: 'Mua thêm bánh sữa mang về làm quà.' },
+];
+
+const INITIAL_PROMOS = [
+  { id: 'pr1', code: 'QTNHOM4', title: 'Giảm nhóm từ 4 ghế', type: 'fixed', value: 50000, minSeats: 4, active: true },
+  { id: 'pr2', code: 'MOCCHAU10', title: 'Giảm 10% từ 2 ghế', type: 'percent', value: 10, minSeats: 2, active: true },
+];
+
+const INITIAL_CUSTOMERS = [
+  {
+    name: 'Nguyễn Minh Trang',
+    phone: '0988776655',
+    password: '123456',
+    points: 24,
+    confirmedTicketsCount: 5,
+    completedTripsCount: 4,
+    totalPaid: 1400000,
+    vouchers: [{ code: 'VCH-QT30K', title: 'Giảm 30.000đ vé QT Limousine', discount: 30000, used: false }],
+    pointHistory: [
+      { at: '29/11/2026', reason: 'Hoàn thành chuyến HN → Mộc Châu', delta: 10 },
+      { at: '15/11/2026', reason: 'Quà chào mừng Hội viên', delta: 14 },
+    ],
+  },
+  {
+    name: 'Lê Hoàng Nam',
+    phone: '0976112233',
+    password: '123456',
+    points: 10,
+    confirmedTicketsCount: 1,
+    completedTripsCount: 1,
+    totalPaid: 450000,
+    vouchers: [],
+    pointHistory: [{ at: '26/11/2026', reason: 'Quà chào mừng Hội viên', delta: 10 }],
+  },
+];
+
+function getTodayStr() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function addDays(dateStr, days) {
+  const d = new Date(`${dateStr}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function formatVND(n) {
+  return `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
+}
+
+function formatDisplayDate(iso) {
+  if (!iso || !iso.includes('-')) return iso || '';
+  const [y, m, d] = iso.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function getVietQrUrl(amount, info) {
+  const amt = Math.max(0, Math.round(Number(amount) || 0));
+  return `https://img.vietqr.io/image/${BRAND.bankCode}-${BRAND.accountNumber}-compact2.png?amount=${amt}&addInfo=${encodeURIComponent(info)}&accountName=${encodeURIComponent(BRAND.accountHolder)}`;
+}
+
+function randomCaptcha(prevA = -1, prevB = -1) {
+  let a = Math.floor(Math.random() * 8) + 2;
+  let b = Math.floor(Math.random() * 8) + 1;
+  if (a === prevA && b === prevB) {
+    a = (a % 8) + 2;
+    b = (b % 7) + 2;
+  }
+  return { a, b };
+}
+
+function maskAddress(addr) {
+  if (!addr) return '';
+  if (addr.includes('Ngõ 90 Nguyễn Tuân') || addr.includes('Sân bay') || addr.includes('Trung tâm thị trấn')) return addr;
+  const idx = addr.indexOf(',');
+  return idx > 0 ? `[Ẩn số nhà bảo mật]${addr.slice(idx)}` : '[Nhập đúng Mã vé để xem địa chỉ chi tiết]';
+}
+
+function getMemberTier(trips = 0) {
+  if (trips >= 20) return { name: 'Kim Cương', next: null, pct: 100 };
+  if (trips >= 10) return { name: 'Vàng', next: 20, pct: Math.min(100, Math.round((trips / 20) * 100)) };
+  if (trips >= 5) return { name: 'Bạc', next: 10, pct: Math.min(100, Math.round((trips / 10) * 100)) };
+  return { name: 'Đồng', next: 5, pct: Math.min(100, Math.round((trips / 5) * 100)) };
+}
+
+function weatherDesc(code) {
+  if (code === 0) return 'Trời quang, nắng đẹp';
+  if (code <= 3) return 'Ít mây, mát mẻ';
+  if (code <= 48) return 'Có sương mù nhẹ';
+  if (code <= 67) return 'Có mưa rào nhẹ';
+  if (code <= 82) return 'Mưa rào rải rác';
+  return 'Có mây, thời tiết cao nguyên';
+}
+
+function drawRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function downloadTicketPNG(ticket) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080;
+  canvas.height = 1320;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.fillStyle = '#FAFAF7';
+  ctx.fillRect(0, 0, 1080, 1320);
+  const g = ctx.createLinearGradient(0, 0, 1080, 260);
+  g.addColorStop(0, '#064E3B');
+  g.addColorStop(1, '#0F766E');
+  ctx.fillStyle = g;
+  drawRoundRect(ctx, 48, 48, 984, 220, 34);
+  ctx.fill();
+  ctx.fillStyle = '#A7F3D0';
+  ctx.font = '700 24px sans-serif';
+  ctx.fillText('VÉ ĐIỆN TỬ • XEDIMOCCHAU.COM', 90, 110);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 42px sans-serif';
+  ctx.fillText(BRAND.name, 90, 170);
+  ctx.fillStyle = '#ECFDF5';
+  ctx.font = '600 24px sans-serif';
+  ctx.fillText(`Hotline & Zalo: ${BRAND.zaloPhone} • 23 chuyến Limousine & Xe ghép 24/24`, 90, 222);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#E7E5E4';
+  ctx.lineWidth = 3;
+  drawRoundRect(ctx, 48, 300, 984, 880, 34);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#064E3B';
+  ctx.font = '900 40px sans-serif';
+  ctx.fillText(ticket.ticketCode, 90, 375);
+
+  ctx.fillStyle = '#FEF3C7';
+  drawRoundRect(ctx, 560, 332, 430, 56, 28);
+  ctx.fill();
+  ctx.fillStyle = '#92400E';
+  ctx.font = '800 22px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(ticket.status, 775, 368);
+  ctx.textAlign = 'left';
+
+  ctx.fillStyle = '#57534E';
+  ctx.font = '700 24px sans-serif';
+  ctx.fillText(`${ticket.serviceType === 'shared' ? 'Xe ghép 24/24' : 'QT Limousine VIP'} • ${ticket.legType}`, 90, 422);
+  ctx.fillStyle = '#1C1917';
+  ctx.font = '900 36px sans-serif';
+  ctx.fillText(ticket.routeLabel, 90, 482);
+  ctx.fillStyle = '#064E3B';
+  ctx.font = '800 30px sans-serif';
+  ctx.fillText(`${ticket.time} • Ngày ${formatDisplayDate(ticket.date)} • ${ticket.seats} ghế`, 90, 532);
+
+  ctx.fillStyle = '#44403C';
+  ctx.font = '700 26px sans-serif';
+  ctx.fillText(`Hành khách: ${ticket.passengerName} • SĐT: ${ticket.passengerPhone}`, 90, 600);
+  ctx.fillStyle = '#1C1917';
+  ctx.font = '600 24px sans-serif';
+  ctx.fillText(`Đón: ${ticket.pickupLabel.slice(0, 62)}`, 90, 656);
+  ctx.fillText(`Trả: ${ticket.dropoffLabel.slice(0, 62)}`, 90, 704);
+
+  const dep = ticket.depositRequired || Math.round((ticket.finalTotal || 0) * 0.5);
+  const rem = Math.max(0, (ticket.finalTotal || 0) - dep);
+  ctx.fillStyle = '#ECFDF5';
+  drawRoundRect(ctx, 90, 756, 900, 220, 24);
+  ctx.fill();
+
+  ctx.fillStyle = '#1C1917';
+  ctx.font = '700 28px sans-serif';
+  ctx.fillText('Tổng tiền vé:', 126, 816);
+  ctx.textAlign = 'right';
+  ctx.font = '900 32px sans-serif';
+  ctx.fillText(formatVND(ticket.finalTotal), 954, 816);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#064E3B';
+  ctx.font = '800 28px sans-serif';
+  ctx.fillText('Tiền cọc giữ chỗ (50%):', 126, 878);
+  ctx.textAlign = 'right';
+  ctx.font = '900 34px sans-serif';
+  ctx.fillText(formatVND(dep), 954, 878);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#92400E';
+  ctx.font = '800 28px sans-serif';
+  ctx.fillText('Còn lại thanh toán (Tổng - Cọc):', 126, 940);
+  ctx.textAlign = 'right';
+  ctx.font = '900 34px sans-serif';
+  ctx.fillText(formatVND(rem), 954, 940);
+  ctx.textAlign = 'left';
+
+  ctx.fillStyle = '#57534E';
+  ctx.font = '600 22px sans-serif';
+  ctx.fillText('• Quý khách vui lòng có mặt trước giờ xe chạy 30 phút.', 90, 1050);
+  ctx.fillText(`• STK cọc duy nhất: ${BRAND.bankName} ${BRAND.accountNumber} (${BRAND.accountHolder})`, 90, 1086);
+
+  ctx.fillStyle = '#064E3B';
+  ctx.font = 'italic 900 32px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('QT Limousine • xedimocchau.com', 540, 1255);
+
+  const a = document.createElement('a');
+  a.download = `Ve-${ticket.ticketCode}-QTLimousine.png`;
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+}
+
+function downloadStory916PNG(plan, daysLeftLabel) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1080;
+  canvas.height = 1920;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const bg = ctx.createLinearGradient(0, 0, 1080, 1920);
+  bg.addColorStop(0, '#ECFDF5');
+  bg.addColorStop(0.5, '#FFFBEB');
+  bg.addColorStop(1, '#FFF1F2');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 1080, 1920);
+
+  const hg = ctx.createLinearGradient(60, 70, 1020, 380);
+  hg.addColorStop(0, '#064E3B');
+  hg.addColorStop(1, '#0F766E');
+  ctx.fillStyle = hg;
+  drawRoundRect(ctx, 60, 70, 960, 300, 44);
+  ctx.fill();
+
+  ctx.fillStyle = '#A7F3D0';
+  ctx.font = '800 26px sans-serif';
+  ctx.fillText('TRAVEL PLAN MỘC CHÂU • XEDIMOCCHAU.COM', 106, 138);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 44px sans-serif';
+  ctx.fillText((plan.tripTitle || 'Lịch Trình Mộc Châu').slice(0, 32), 106, 214);
+  ctx.fillStyle = '#FEF3C7';
+  ctx.font = '800 28px sans-serif';
+  ctx.fillText(`Khởi hành: ${formatDisplayDate(plan.startDate)} • ${plan.peopleCount} người • ${daysLeftLabel}`, 106, 306);
+
+  let y = 410;
+  (plan.days || []).slice(0, 3).forEach((d) => {
+    const items = (d.items || []).slice(0, 5);
+    const h = 98 + items.length * 62 + 24;
+    if (y + h > 1580) return;
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.strokeStyle = '#E7E5E4';
+    ctx.lineWidth = 2;
+    drawRoundRect(ctx, 60, y, 960, h, 34);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#064E3B';
+    ctx.font = '900 30px sans-serif';
+    ctx.fillText((d.title || `Ngày ${d.day}`).slice(0, 46), 100, y + 60);
+
+    items.forEach((it, idx) => {
+      const iy = y + 116 + idx * 60;
+      ctx.fillStyle = '#D1FAE5';
+      drawRoundRect(ctx, 100, iy - 28, 110, 40, 12);
+      ctx.fill();
+      ctx.fillStyle = '#064E3B';
+      ctx.font = '900 22px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(it.time, 155, iy);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#1C1917';
+      ctx.font = '700 24px sans-serif';
+      ctx.fillText(it.title.slice(0, 44), 230, iy);
+    });
+    y += h + 26;
+  });
+
+  const totalB = (plan.budget || []).reduce((s, b) => s + (Number(b.amount) || 0), 0);
+  const perP = Math.round(totalB / Math.max(1, Number(plan.peopleCount) || 1));
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.strokeStyle = '#A7F3D0';
+  ctx.lineWidth = 3;
+  drawRoundRect(ctx, 60, 1600, 960, 146, 34);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#57534E';
+  ctx.font = '700 24px sans-serif';
+  ctx.fillText('DỰ TOÁN CHI PHÍ NHÓM', 106, 1654);
+  ctx.fillStyle = '#064E3B';
+  ctx.font = '900 40px sans-serif';
+  ctx.fillText(formatVND(totalB), 106, 1708);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#57534E';
+  ctx.font = '700 24px sans-serif';
+  ctx.fillText('BÌNH QUÂN / NGƯỜI', 974, 1654);
+  ctx.fillStyle = '#B45309';
+  ctx.font = '900 40px sans-serif';
+  ctx.fillText(formatVND(perP), 974, 1708);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#064E3B';
+  ctx.font = 'italic 900 44px Georgia, serif';
+  ctx.fillText('QT Limousine', 540, 1824);
+  ctx.fillStyle = '#44403C';
+  ctx.font = '700 24px sans-serif';
+  ctx.fillText(`Đặt xe Hà Nội ⇄ Mộc Châu tại xedimocchau.com • Zalo ${BRAND.zaloPhone}`, 540, 1872);
+
+  const a = document.createElement('a');
+  a.download = 'Travel-Plan-Moc-Chau-9x16-QTLimousine.png';
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+}
+
+export default function QTMocChauDemo() {
+  const TODAY = useMemo(() => getTodayStr(), []);
+  const saved = useMemo(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Navigation & Auth
+  const [activeTab, setActiveTab] = useState('home');
+  const [exploreSubTab, setExploreSubTab] = useState('services'); // services | plan | trust
+  const [serviceCat, setServiceCat] = useState('Nổi bật');
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [adminSection, setAdminSection] = useState('overview');
+  const [currentMemberPhone, setCurrentMemberPhone] = useState(null);
+  const [memberSubTab, setMemberSubTab] = useState('tickets');
+  const [toast, setToast] = useState(null);
+
+  // Live Weather Mộc Châu
+  const [weather, setWeather] = useState({
+    loading: true,
+    temp: 19,
+    feelsLike: 18,
+    humidity: 76,
+    wind: 7,
+    rainProb: 15,
+    desc: 'Ít mây, mát mẻ',
+    syncedAt: 'Đang đồng bộ...',
+    daily: [],
+  });
+  const [weatherExpanded, setWeatherExpanded] = useState(false);
+
+  // Persisted core data
+  const [pricing, setPricing] = useState(saved?.pricing || DEFAULT_PRICING);
+  const [holidays, setHolidays] = useState(saved?.holidays || DEFAULT_HOLIDAYS);
+  const [tripOverrides, setTripOverrides] = useState(saved?.tripOverrides || {});
+  const [offlineLocks, setOfflineLocks] = useState(saved?.offlineLocks || {});
+  const [tickets, setTickets] = useState(
+    saved?.tickets || [
+      {
+        ticketCode: 'QT20261201001',
+        legType: 'Một chiều',
+        serviceType: 'limousine',
+        tripId: `limousine-HN_MC-${TODAY}-09:00`,
+        direction: 'HN_MC',
+        routeLabel: 'Hà Nội → Mộc Châu',
+        date: TODAY,
+        time: '09:00',
+        seats: 2,
+        passengerName: 'Nguyễn Minh Trang',
+        passengerPhone: '0988776655',
+        pickupLabel: 'Ngõ 90 Nguyễn Tuân, Thanh Xuân, Hà Nội (Miễn phí)',
+        dropoffLabel: 'Homestay Nhà Ta Mộc Châu (Trung tâm - Miễn phí)',
+        baseFareTotal: 560000,
+        surchargeTotal: 0,
+        promoDiscount: 0,
+        finalTotal: 560000,
+        depositRequired: 280000,
+        depositPaid: 280000,
+        status: TICKET_STATUSES.CONFIRMED,
+        note: '2 vali xách tay',
+        history: [{ at: 'Hệ thống', text: 'Admin đã xác nhận cọc 50% (280.000đ)' }],
+      },
+    ]
+  );
+  const [customers, setCustomers] = useState(saved?.customers || INITIAL_CUSTOMERS);
+  const [promos, setPromos] = useState(saved?.promos || INITIAL_PROMOS);
+  const [ecosystem, setEcosystem] = useState(saved?.ecosystem || INITIAL_ECOSYSTEM);
+  const [trustPartners, setTrustPartners] = useState(saved?.trustPartners || INITIAL_TRUST_PARTNERS);
+  const [zaloGroups] = useState(INITIAL_ZALO_GROUPS);
+  const [bannerIdx, setBannerIdx] = useState(0);
+  const [readingArticle, setReadingArticle] = useState(null);
+
+  // Travel Plan state (persisted)
+  const [plan, setPlan] = useState(
+    saved?.plan || {
+      tripTitle: 'Mộc Châu 2N1Đ Chill Săn Mây',
+      startDate: addDays(TODAY, 4),
+      peopleCount: 2,
+      mode: 'self',
+      days: [
+        {
+          day: 1,
+          title: 'Ngày 1: Hà Nội → Mộc Châu • Đồi chè & Bản Áng',
+          items: [
+            { id: 'it1', time: '07:00', title: 'Lên xe QT Limousine tại Ngõ 90 Nguyễn Tuân', note: 'Có mặt trước 30 phút' },
+            { id: 'it2', time: '11:30', title: 'Ăn trưa Bê chao & Cá hồi Chiềng Đi', note: 'Đặc sản nóng hổi trung tâm thị trấn' },
+            { id: 'it3', time: '15:00', title: 'Check-in Đồi chè Trái Tim & Rừng thông Bản Áng', note: 'Nắng xiên 15:30–17:00 rất đẹp' },
+            { id: 'it4', time: '19:00', title: 'Tiệc nướng BBQ / Lẩu cá hồi buổi tối', note: 'Mặc áo khoác ấm' },
+          ],
+        },
+        {
+          day: 2,
+          title: 'Ngày 2: Thung lũng mận Nà Ka • Thác Dải Yếm → Hà Nội',
+          items: [
+            { id: 'it5', time: '07:30', title: 'Đi Thung lũng mận Nà Ka chụp ảnh sáng', note: 'Ít đông, nắng trong' },
+            { id: 'it6', time: '10:00', title: 'Tham quan Thác Dải Yếm / Cầu Kính Bạch Long', note: 'Cùng tuyến đường Mường Sang' },
+            { id: 'it7', time: '14:30', title: 'Xe QT Limousine đón về Hà Nội', note: '19:00 có mặt tại Hà Nội' },
+          ],
+        },
+      ],
+      spots: REAL_SPOTS,
+      contentIdeas: [
+        { id: 'ct1', type: 'trend', spot: 'Đồi chè Trái Tim', title: 'Chuyển cảnh outfit váy trắng giữa đồi chè xanh', done: false, img: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80' },
+        { id: 'ct2', type: 'pose', spot: 'Rừng thông Bản Áng', title: 'Quay lưng đi dọc bờ hồ thông, bật lưới 3×3 căn tỷ lệ 1/3', done: false, img: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=800&q=80' },
+      ],
+      checklist: [
+        { id: 'ck1', group: 'Giấy tờ', text: 'CCCD & Bằng lái xe máy (thuê xe tại Mộc Châu)', done: true },
+        { id: 'ck2', group: 'Trang phục', text: 'Áo khoác ấm & giày thể thao bám đường', done: false },
+        { id: 'ck3', group: 'Đặt chỗ', text: 'Lưu ảnh thẻ vé QT Limousine 2 chiều', done: false },
+      ],
+      outfits: [
+        { id: 'of1', day: 'Ngày 1 (Chiều Đồi chè)', desc: 'Váy trắng/be kem + cardigan mỏng nổi bật trên nền xanh' },
+        { id: 'of2', day: 'Ngày 2 (Bản Áng / Nà Ka)', desc: 'Tone nâu đất / xanh pastel + mũ beret' },
+      ],
+      budget: [
+        { id: 'bg1', name: 'Vé xe QT Limousine khứ hồi (2 người)', amount: 1160000 },
+        { id: 'bg2', name: 'Homestay 1 đêm trung tâm', amount: 650000 },
+        { id: 'bg3', name: 'Thuê xe máy 2 ngày + xăng', amount: 300000 },
+        { id: 'bg4', name: 'Ăn uống đặc sản & cà phê', amount: 950000 },
+      ],
+    }
+  );
+  const [planTab, setPlanTab] = useState('today'); // today | schedule | content | prep
+  const [planScheduleSub, setPlanScheduleSub] = useState('days');
+  const [planPrepSub, setPlanPrepSub] = useState('checklist');
+  const [editingPlanItem, setEditingPlanItem] = useState(null);
+  const [newPlanItem, setNewPlanItem] = useState({ day: 1, time: '09:00', title: '', note: '' });
+  const [newCheckText, setNewCheckText] = useState('');
+  const [newBudget, setNewBudget] = useState({ name: '', amount: '' });
+  const [lightboxImg, setLightboxImg] = useState(null);
+  const [showGrid3x3, setShowGrid3x3] = useState(true);
+
+  // Booking form state
+  const [serviceType, setServiceType] = useState('limousine');
+  const [isRoundTrip, setIsRoundTrip] = useState(false);
+  const [outDirection, setOutDirection] = useState('HN_MC');
+  const [outDate, setOutDate] = useState(TODAY);
+  const [outTime, setOutTime] = useState('09:00');
+  const [outTimeBand, setOutTimeBand] = useState('ALL');
+  const [outSeats, setOutSeats] = useState(1);
+  const [outHnMode, setOutHnMode] = useState('FIXED');
+  const [outHnDistrict, setOutHnDistrict] = useState('Thanh Xuân');
+  const [outHnAddress, setOutHnAddress] = useState('');
+  const [outHnKm, setOutHnKm] = useState('4');
+  const [outHnUnknownKm, setOutHnUnknownKm] = useState(false);
+  const [outProvince, setOutProvince] = useState('');
+  const [outMcMode, setOutMcMode] = useState('MC_CENTER');
+  const [outMcAddress, setOutMcAddress] = useState('Trung tâm thị trấn Mộc Châu');
+
+  const [retDate, setRetDate] = useState(addDays(TODAY, 1));
+  const [retTime, setRetTime] = useState('14:30');
+  const [retTimeBand, setRetTimeBand] = useState('ALL');
+  const [retSeats, setRetSeats] = useState(1);
+  const [retHnMode, setRetHnMode] = useState('FIXED');
+  const [retHnDistrict, setRetHnDistrict] = useState('Thanh Xuân');
+  const [retHnAddress, setRetHnAddress] = useState('');
+  const [retProvince, setRetProvince] = useState('');
+  const [retMcMode, setRetMcMode] = useState('MC_CENTER');
+  const [retMcAddress, setRetMcAddress] = useState('Trung tâm thị trấn Mộc Châu');
+
+  const [charterVehicle, setCharterVehicle] = useState('Xe 7 chỗ riêng');
+  const [charterPickup, setCharterPickup] = useState('');
+  const [charterDropoff, setCharterDropoff] = useState('');
+
+  const [passengerName, setPassengerName] = useState('');
+  const [passengerPhone, setPassengerPhone] = useState('');
+  const [passengerNote, setPassengerNote] = useState('');
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromo, setAppliedPromo] = useState('');
+  const [selectedVoucher, setSelectedVoucher] = useState('');
+  const [captcha, setCaptcha] = useState(() => randomCaptcha());
+  const [captchaInput, setCaptchaInput] = useState('');
+
+  // Post-booking & QR Modal
+  const [recentTicketCodes, setRecentTicketCodes] = useState([]);
+  const [paymentModalCodes, setPaymentModalCodes] = useState([]);
+  const [copiedKey, setCopiedKey] = useState('');
+
+  // Auth & Guest Lookup
+  const [authMode, setAuthMode] = useState('login');
+  const [authName, setAuthName] = useState('');
+  const [authPhone, setAuthPhone] = useState('');
+  const [authPass, setAuthPass] = useState('');
+  const [forgotVerify, setForgotVerify] = useState('');
+  const [forgotNewPass, setForgotNewPass] = useState('');
+  const [guestCodeLookup, setGuestCodeLookup] = useState('');
+  const [guestPhoneLookup, setGuestPhoneLookup] = useState('');
+  const [trustQuery, setTrustQuery] = useState('');
+
+  // Admin quick forms
+  const [adminDate, setAdminDate] = useState(TODAY);
+  const [adminService, setAdminService] = useState('limousine');
+  const [adminDir, setAdminDir] = useState('HN_MC');
+  const [newHoliday, setNewHoliday] = useState({ date: '', name: '' });
+  const [newPartner, setNewPartner] = useState({ name: '', category: 'Homestay & Khách sạn', phone: '', page: '', bank: '', note: '' });
+  const [newPromoForm, setNewPromoForm] = useState({ code: '', title: '', type: 'fixed', value: '50000', minSeats: '2' });
+
+  const showToast = (type, text) => {
+    setToast({ type, text });
+    setTimeout(() => setToast((cur) => (cur?.text === text ? null : cur)), 3500);
+  };
+
+  // Persist to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ pricing, holidays, tripOverrides, offlineLocks, tickets, customers, promos, ecosystem, trustPartners, plan })
+      );
+    } catch {
+      // ignore
+    }
+  }, [pricing, holidays, tripOverrides, offlineLocks, tickets, customers, promos, ecosystem, trustPartners, plan]);
+
+  // Fetch real-time weather for Mộc Châu (20.85, 104.64)
+  const fetchWeather = async () => {
+    try {
+      const res = await fetch(
+        'https://api.open-meteo.com/v1/forecast?latitude=20.85&longitude=104.64&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FBangkok&forecast_days=5'
+      );
+      const data = await res.json();
+      const cur = data?.current;
+      const daily = data?.daily;
+      if (cur && daily) {
+        const now = new Date();
+        const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        setWeather({
+          loading: false,
+          temp: Math.round(cur.temperature_2m),
+          feelsLike: Math.round(cur.apparent_temperature),
+          humidity: Math.round(cur.relative_humidity_2m),
+          wind: Math.round(cur.wind_speed_10m),
+          rainProb: daily.precipitation_probability_max?.[0] ?? 10,
+          desc: weatherDesc(cur.weather_code),
+          syncedAt: `Đồng bộ trực tiếp lúc ${hhmm}`,
+          daily: daily.time.map((dt, idx) => ({
+            date: dt,
+            min: Math.round(daily.temperature_2m_min[idx]),
+            max: Math.round(daily.temperature_2m_max[idx]),
+            rain: daily.precipitation_probability_max[idx] ?? 0,
+            desc: weatherDesc(daily.weather_code[idx]),
+          })),
+        });
+      }
+    } catch {
+      setWeather((w) => ({ ...w, loading: false, syncedAt: 'Dữ liệu dự phòng Mộc Châu' }));
+    }
+  };
+
+  useEffect(() => {
+    fetchWeather();
+    const timer = setInterval(() => setBannerIdx((i) => (i + 1) % INITIAL_BANNERS.length), 6000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const resetTransientInputs = (keepContact = false) => {
+    if (!keepContact) {
+      setPassengerName('');
+      setPassengerPhone('');
+    }
+    setPassengerNote('');
+    setPromoInput('');
+    setAppliedPromo('');
+    setSelectedVoucher('');
+    setOutHnAddress('');
+    setOutProvince('');
+    setRetHnAddress('');
+    setRetProvince('');
+    setCharterPickup('');
+    setCharterDropoff('');
+    setCaptchaInput('');
+    setCaptcha((c) => randomCaptcha(c.a, c.b));
+    setAuthName('');
+    setAuthPhone('');
+    setAuthPass('');
+    setForgotVerify('');
+    setForgotNewPass('');
+    setGuestCodeLookup('');
+    setGuestPhoneLookup('');
+  };
+
+  const switchTab = (nextTab) => {
+    if (nextTab !== activeTab) {
+      resetTransientInputs(false);
+      setRecentTicketCodes([]);
+    }
+    setActiveTab(nextTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSelectService = (svc) => {
+    setServiceType(svc);
+    setOutHnMode(svc === 'shared' ? 'HN_DOOR' : 'FIXED');
+    setRetHnMode(svc === 'shared' ? 'HN_DOOR' : 'FIXED');
+    setOutTime(svc === 'shared' ? '09:00' : '09:00');
+    setCaptcha((c) => randomCaptcha(c.a, c.b));
+    setCaptchaInput('');
+  };
+
+  const activeCustomer = useMemo(
+    () => customers.find((c) => c.phone === currentMemberPhone) || null,
+    [customers, currentMemberPhone]
+  );
+
+  // Dynamic trip generator for ANY date
+  const getTripsFor = (dateStr, svc, dir) => {
+    const times = svc === 'shared' ? SHARED_24H_TIMES : dir === 'HN_MC' ? LIMO_HN_MC_TIMES : LIMO_MC_HN_TIMES;
+    return times.map((time) => {
+      const id = `${svc}-${dir}-${dateStr}-${time}`;
+      const ov = tripOverrides[id] || {};
+      const cap = ov.capacity ?? (svc === 'shared' ? 7 : 11);
+      const locked = ov.locked ?? false;
+      const offline = Number(offlineLocks[id]) || 0;
+      const booked = tickets
+        .filter((t) => t.tripId === id && t.status !== TICKET_STATUSES.CANCELLED)
+        .reduce((s, t) => s + (t.seats || 0), 0);
+      return { id, time, capacity: cap, locked, remaining: Math.max(0, cap - offline - booked) };
+    });
+  };
+
+  const checkPeakDate = (dateStr) => {
+    const hol = holidays.find((h) => h.date === dateStr);
+    if (hol) return { peak: true, label: hol.name };
+    const day = new Date(`${dateStr}T00:00:00`).getDay();
+    if (day === 0 || day === 6) return { peak: true, label: 'Cuối tuần' };
+    return { peak: false, label: 'Ngày thường' };
+  };
+
+  const calcLegPrice = (svc, dateStr, seats, hnMode, kmStr, unknownKm) => {
+    if (svc === 'charter') return { base: 0, surcharge: 0, peakLabel: 'Báo giá riêng' };
+    const p = pricing[svc] || DEFAULT_PRICING.limousine;
+    const peakInfo = checkPeakDate(dateStr);
+    if (hnMode === 'AIRPORT') {
+      return { base: (p.airport || 450000) * seats, surcharge: 0, peakLabel: 'Trọn gói Nội Bài' };
+    }
+    const unit = peakInfo.peak ? p.weekend : p.weekday;
+    const base = unit * seats;
+    let surcharge = 0;
+    if (svc === 'limousine' && hnMode === 'HN_DOOR' && !unknownKm) {
+      const km = Math.max(0, Number(kmStr) || 0);
+      surcharge = 50000 * seats + (km > 5 ? (km - 5) * 10000 : 0);
+    }
+    return { base, surcharge, peakLabel: peakInfo.label };
+  };
+
+  const outCalc = calcLegPrice(serviceType, outDate, outSeats, outHnMode, outHnKm, outHnUnknownKm);
+  const retDirectionAuto = outDirection === 'HN_MC' ? 'MC_HN' : 'HN_MC';
+  const retCalc = isRoundTrip
+    ? calcLegPrice(serviceType, retDate, retSeats, retHnMode, '4', true)
+    : { base: 0, surcharge: 0, peakLabel: '' };
+
+  const grossTotal = outCalc.base + outCalc.surcharge + retCalc.base + retCalc.surcharge;
+  const totalSeatsAll = outSeats + (isRoundTrip ? retSeats : 0);
+  const activePromoObj = promos.find(
+    (p) => p.active && p.code.toUpperCase() === appliedPromo.toUpperCase() && totalSeatsAll >= (p.minSeats || 1)
+  );
+  const promoCut = activePromoObj
+    ? activePromoObj.type === 'percent'
+      ? Math.round((grossTotal * activePromoObj.value) / 100)
+      : activePromoObj.value
+    : 0;
+  const voucherObj = activeCustomer?.vouchers?.find((v) => !v.used && v.code === selectedVoucher);
+  const voucherCut = voucherObj ? voucherObj.discount : 0;
+  const finalTotal = Math.max(0, grossTotal - promoCut - voucherCut);
+  const deposit50 = Math.round(finalTotal * 0.5);
+  const remaining50 = Math.max(0, finalTotal - deposit50);
+
+  const outTrips = useMemo(() => getTripsFor(outDate, serviceType === 'charter' ? 'limousine' : serviceType, outDirection), [outDate, serviceType, outDirection, tripOverrides, offlineLocks, tickets]);
+  const retTrips = useMemo(() => getTripsFor(retDate, serviceType === 'charter' ? 'limousine' : serviceType, retDirectionAuto), [retDate, serviceType, retDirectionAuto, tripOverrides, offlineLocks, tickets]);
+
+  const nowObj = new Date();
+  const nowHHMM = `${String(nowObj.getHours()).padStart(2, '0')}:${String(nowObj.getMinutes()).padStart(2, '0')}`;
+  const isPastSlot = (d, t) => d < TODAY || (d === TODAY && t <= nowHHMM);
+
+  const filterBand = (t, band) => {
+    if (band === 'ALL') return true;
+    const h = Number(t.split(':')[0] || 0);
+    if (band === 'NIGHT') return h <= 6;
+    if (band === 'DAY') return h >= 7 && h <= 17;
+    return h >= 18;
+  };
+
+  const copyOneTap = async (key, val, label) => {
+    try {
+      await navigator.clipboard.writeText(String(val));
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = String(val);
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedKey(key);
+    showToast('success', `Đã sao chép ${label}!`);
+    setTimeout(() => setCopiedKey((cur) => (cur === key ? '' : cur)), 2000);
+  };
+
+  const buildHnLabel = (mode, dist, addr, km, unknown, prov) => {
+    if (mode === 'FIXED') return 'Ngõ 90 Nguyễn Tuân, Thanh Xuân, Hà Nội (Miễn phí)';
+    if (mode === 'AIRPORT') return 'Sân bay Quốc tế Nội Bài (Trọn gói 450.000đ/khách)';
+    if (mode === 'PROVINCE') return `Khách tỉnh khác: ${prov.trim() || 'Chưa ghi rõ'} (Admin báo phụ thu)`;
+    const kmTxt = serviceType === 'shared' ? 'Đón/trả tận nơi nội thành 0đ' : unknown ? 'Chưa rõ km - Admin kiểm tra' : `~${km || 4}km từ Ngõ 90`;
+    return `${addr.trim() || 'Địa chỉ nội thành'}, Q. ${dist}, Hà Nội (${kmTxt})`;
+  };
+
+  const handleSubmitBooking = (e) => {
+    e.preventDefault();
+    if (Number(captchaInput) !== captcha.a + captcha.b) {
+      setCaptcha((c) => randomCaptcha(c.a, c.b));
+      setCaptchaInput('');
+      showToast('error', 'Kết quả phép tính xác thực nhanh chưa đúng!');
+      return;
+    }
+    if (!passengerName.trim() || passengerPhone.replace(/\D/g, '').length < 9) {
+      showToast('error', 'Vui lòng nhập đầy đủ Họ tên và Số điện thoại (≥ 9 số).');
+      return;
+    }
+    if (serviceType === 'charter') {
+      window.open(BRAND.zaloLink, '_blank');
+      resetTransientInputs(false);
+      showToast('success', `Đã chuyển yêu cầu Bao xe riêng tới Zalo Admin ${BRAND.zaloPhone}!`);
+      return;
+    }
+
+    const selOut = outTrips.find((t) => t.time === outTime) || outTrips.find((t) => !t.locked && !isPastSlot(outDate, t.time));
+    if (!selOut || selOut.locked || selOut.remaining < outSeats || isPastSlot(outDate, selOut.time)) {
+      showToast('error', 'Khung giờ chiều đi đã qua, bị khóa hoặc không đủ ghế trống.');
+      return;
+    }
+    if (outHnMode === 'HN_DOOR' && !outHnAddress.trim()) {
+      showToast('error', 'Vui lòng nhập địa chỉ đón/trả chi tiết tại Hà Nội.');
+      return;
+    }
+
+    const stamp = Date.now().toString().slice(-4);
+    const outHnTxt = buildHnLabel(outHnMode, outHnDistrict, outHnAddress, outHnKm, outHnUnknownKm, outProvince);
+    const outMcTxt = `${outMcAddress.trim() || 'Trung tâm thị trấn Mộc Châu'} (${outMcMode === 'MC_CENTER' ? 'Trung tâm - Miễn phí' : 'Ngoài trung tâm - Admin kiểm tra'})`;
+    const outFinal = Math.max(0, outCalc.base + outCalc.surcharge - (isRoundTrip ? Math.round(promoCut / 2) : promoCut) - voucherCut);
+
+    const created = [
+      {
+        ticketCode: `QT${outDate.replace(/-/g, '')}${stamp}`,
+        legType: isRoundTrip ? 'Chiều đi' : 'Một chiều',
+        serviceType,
+        tripId: selOut.id,
+        direction: outDirection,
+        routeLabel: outDirection === 'HN_MC' ? 'Hà Nội → Mộc Châu' : 'Mộc Châu → Hà Nội',
+        date: outDate,
+        time: selOut.time,
+        seats: outSeats,
+        passengerName: passengerName.trim(),
+        passengerPhone: passengerPhone.trim(),
+        pickupLabel: outDirection === 'HN_MC' ? outHnTxt : outMcTxt,
+        dropoffLabel: outDirection === 'HN_MC' ? outMcTxt : outHnTxt,
+        baseFareTotal: outCalc.base,
+        surchargeTotal: outCalc.surcharge,
+        promoDiscount: isRoundTrip ? Math.round(promoCut / 2) : promoCut + voucherCut,
+        finalTotal: outFinal,
+        depositRequired: Math.round(outFinal * 0.5),
+        depositPaid: 0,
+        status: TICKET_STATUSES.PENDING_PAYMENT,
+        note: passengerNote.trim(),
+        history: [{ at: 'Vừa xong', text: 'Khách đặt vé trên web — Giữ chỗ 10 phút' }],
+      },
+    ];
+
+    if (isRoundTrip) {
+      const selRet = retTrips.find((t) => t.time === retTime) || retTrips.find((t) => !t.locked && !isPastSlot(retDate, t.time));
+      if (!selRet || selRet.locked || selRet.remaining < retSeats) {
+        showToast('error', 'Khung giờ chiều về không khả dụng.');
+        return;
+      }
+      const retHnTxt = buildHnLabel(retHnMode, retHnDistrict, retHnAddress, '4', true, retProvince);
+      const retMcTxt = `${retMcAddress.trim() || 'Trung tâm thị trấn Mộc Châu'} (${retMcMode === 'MC_CENTER' ? 'Trung tâm - Miễn phí' : 'Ngoài trung tâm - Admin kiểm tra'})`;
+      const retFinal = Math.max(0, retCalc.base + retCalc.surcharge - (promoCut - Math.round(promoCut / 2)));
+      created.push({
+        ticketCode: `QT${retDate.replace(/-/g, '')}${Number(stamp) + 1}`,
+        legType: 'Chiều về',
+        serviceType,
+        tripId: selRet.id,
+        direction: retDirectionAuto,
+        routeLabel: retDirectionAuto === 'HN_MC' ? 'Hà Nội → Mộc Châu' : 'Mộc Châu → Hà Nội',
+        date: retDate,
+        time: selRet.time,
+        seats: retSeats,
+        passengerName: passengerName.trim(),
+        passengerPhone: passengerPhone.trim(),
+        pickupLabel: retDirectionAuto === 'HN_MC' ? retHnTxt : retMcTxt,
+        dropoffLabel: retDirectionAuto === 'HN_MC' ? retMcTxt : retHnTxt,
+        baseFareTotal: retCalc.base,
+        surchargeTotal: retCalc.surcharge,
+        promoDiscount: promoCut - Math.round(promoCut / 2),
+        finalTotal: retFinal,
+        depositRequired: Math.round(retFinal * 0.5),
+        depositPaid: 0,
+        status: TICKET_STATUSES.PENDING_PAYMENT,
+        note: passengerNote.trim(),
+        history: [{ at: 'Vừa xong', text: 'Khách đặt vé chiều về khứ hồi' }],
+      });
+    }
+
+    const codes = created.map((t) => t.ticketCode);
+    setTickets((prev) => [...created, ...prev]);
+    resetTransientInputs(false);
+    setRecentTicketCodes(codes);
+    setPaymentModalCodes(codes);
+  };
+
+  const confirmBillSent = (codes) => {
+    setTickets((prev) =>
+      prev.map((t) =>
+        codes.includes(t.ticketCode)
+          ? {
+              ...t,
+              status: TICKET_STATUSES.PENDING_ADMIN,
+              history: [...(t.history || []), { at: 'Vừa xong', text: 'Khách bấm Xác nhận thanh toán & gửi bill Zalo' }],
+            }
+          : t
+      )
+    );
+    setPaymentModalCodes([]);
+    setRecentTicketCodes(codes);
+    window.open(BRAND.zaloLink, '_blank');
+    showToast('success', 'Đã chuyển sang Zalo 0971050324 gửi bill • Vé đang Chờ Admin xác nhận!');
+  };
+
+  const choosePayLater = (codes) => {
+    setPaymentModalCodes([]);
+    setRecentTicketCodes(codes);
+    showToast('info', 'Vé đã tạo ở trạng thái Chưa thanh toán • Chưa xác nhận.');
+  };
+
+  // Guest Lookup (1 of 2: Code OR Phone; mask street number if phone-only)
+  const guestLookupResult = useMemo(() => {
+    const codeQ = guestCodeLookup.trim().toUpperCase();
+    const phoneQ = guestPhoneLookup.replace(/\D/g, '');
+    if (!codeQ && phoneQ.length < 9) return { list: [], phoneOnly: false };
+    const list = tickets.filter((t) => {
+      const mCode = codeQ ? t.ticketCode.toUpperCase() === codeQ : false;
+      const mPhone = phoneQ.length >= 9 ? t.passengerPhone.replace(/\D/g, '') === phoneQ : false;
+      return mCode || mPhone;
+    });
+    return { list, phoneOnly: !codeQ && phoneQ.length >= 9 };
+  }, [tickets, guestCodeLookup, guestPhoneLookup]);
+
+  // Travel Plan countdown & budget
+  const daysLeft = useMemo(() => {
+    const diff = Math.ceil((new Date(`${plan.startDate}T00:00:00`) - new Date(`${TODAY}T00:00:00`)) / 86400000);
+    if (diff > 0) return `Còn ${diff} ngày`;
+    if (diff === 0) return 'Khởi hành hôm nay!';
+    return 'Đang trong chuyến đi';
+  }, [plan.startDate, TODAY]);
+
+  const planTotalBudget = useMemo(
+    () => (plan.budget || []).reduce((s, b) => s + (Number(b.amount) || 0), 0),
+    [plan.budget]
+  );
+
+  // Admin stats
+  const pendingAdminCount = tickets.filter((t) => t.status === TICKET_STATUSES.PENDING_ADMIN).length;
+  const confirmedDepositSum = tickets.reduce((s, t) => s + (Number(t.depositPaid) || 0), 0);
+
+  const renderTicketCard = (t, options = {}) => {
+    const { hideAddress = false, showPostActions = false } = options;
+    const dep = t.depositRequired || Math.round((t.finalTotal || 0) * 0.5);
+    const rem = Math.max(0, (t.finalTotal || 0) - dep);
+    const isUnpaid = t.status === TICKET_STATUSES.PENDING_PAYMENT;
+    const badgeCls =
+      t.status === TICKET_STATUSES.CONFIRMED || t.status === TICKET_STATUSES.COMPLETED
+        ? 'bg-emerald-100 text-[#064E3B]'
+        : t.status === TICKET_STATUSES.PENDING_ADMIN
+        ? 'bg-amber-100 text-amber-900'
+        : t.status === TICKET_STATUSES.CANCELLED
+        ? 'bg-rose-100 text-rose-800'
+        : 'bg-stone-200 text-stone-800';
+
+    return (
+      <div key={t.ticketCode} className="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-2.5">
+          <div>
+            <span className="text-sm sm:text-base font-black text-[#064E3B]">{t.ticketCode}</span>
+            <span className="ml-2 px-2 py-0.5 rounded-lg bg-stone-100 text-[10px] font-bold text-stone-600">
+              {t.serviceType === 'shared' ? 'Xe ghép 24/24' : 'QT Limousine VIP'} • {t.legType}
+            </span>
+          </div>
+          <span className={`px-2.5 py-1 rounded-full text-[11px] font-black ${badgeCls}`}>{t.status}</span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-stone-700">
+          <p><strong>Hành khách:</strong> {t.passengerName} ({t.passengerPhone})</p>
+          <p><strong>Hành trình:</strong> {t.routeLabel} • <strong>{t.time}</strong> ({formatDisplayDate(t.date)}) • <strong>{t.seats} ghế</strong></p>
+          <p className="sm:col-span-2"><strong>Điểm đón:</strong> {hideAddress ? maskAddress(t.pickupLabel) : t.pickupLabel}</p>
+          <p className="sm:col-span-2"><strong>Điểm trả:</strong> {hideAddress ? maskAddress(t.dropoffLabel) : t.dropoffLabel}</p>
+          {t.note && <p className="sm:col-span-2 text-stone-500"><strong>Ghi chú:</strong> {t.note}</p>}
+        </div>
+
+        <div className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+          <div>
+            <span className="text-stone-500 block">Tổng tiền vé</span>
+            <strong className="text-sm text-stone-900">{formatVND(t.finalTotal)}</strong>
+          </div>
+          <div>
+            <span className="text-[#064E3B] block font-bold">Tiền cọc (50%)</span>
+            <strong className="text-sm text-[#064E3B]">{formatVND(dep)}</strong>
+          </div>
+          <div>
+            <span className="text-amber-900 block font-bold">Còn lại thanh toán (Tổng - Cọc)</span>
+            <strong className="text-sm text-amber-900">{formatVND(rem)}</strong>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2 pt-1">
+          {showPostActions && isUnpaid && (
+            <>
+              <button
+                type="button"
+                onClick={() => confirmBillSent([t.ticketCode])}
+                className="min-h-[40px] px-4 rounded-xl bg-[#064E3B] text-white font-black text-xs"
+              >
+                Xác nhận thanh toán (Gửi bill Zalo)
+              </button>
+              <button
+                type="button"
+                onClick={() => switchTab('home')}
+                className="min-h-[40px] px-4 rounded-xl bg-stone-100 text-stone-700 font-bold text-xs"
+              >
+                Bỏ qua (Về Trang chủ)
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => downloadTicketPNG(t)}
+            className="min-h-[38px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#064E3B] font-extrabold text-xs inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Tải ảnh thẻ vé (PNG)</span>
+          </button>
+          <a
+            href={BRAND.zaloLink}
+            target="_blank"
+            rel="noreferrer"
+            className="min-h-[38px] px-3.5 rounded-xl bg-white border border-stone-300 text-stone-700 font-bold text-xs inline-flex items-center gap-1.5"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>Zalo {BRAND.zaloPhone}</span>
+          </a>
+        </div>
+      </div>
+    );
+  };
+
+  const paymentModalTickets = tickets.filter((t) => paymentModalCodes.includes(t.ticketCode));
+  const modalTotalDeposit = paymentModalTickets.reduce((s, t) => s + (t.depositRequired || Math.round(t.finalTotal * 0.5)), 0);
+  const modalTransferContent = paymentModalTickets.length
+    ? `COC ${paymentModalTickets.map((t) => t.ticketCode).join(' ')}`
+    : 'COC QT LIMOUSINE';
+
+  return (
+    <div className="min-h-screen bg-[#FAFAF7] text-stone-900 pb-24 md:pb-10 font-sans">
+      {/* TOAST */}
+      {toast && (
+        <div
+          className={`fixed top-3 right-3 z-50 max-w-sm px-4 py-3 rounded-2xl shadow-lg text-xs font-extrabold text-white flex items-center gap-2 ${
+            toast.type === 'error' ? 'bg-rose-600' : toast.type === 'info' ? 'bg-stone-800' : 'bg-[#064E3B]'
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{toast.text}</span>
+        </div>
+      )}
+
+      {/* HEADER */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200">
+        <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+          <button type="button" onClick={() => switchTab('home')} className="flex items-center gap-2 text-left">
+            <div className="w-9 h-9 rounded-2xl bg-[#064E3B] text-white font-black text-sm flex items-center justify-center shadow-sm">
+              QT
+            </div>
+            <div className="leading-tight">
+              <p className="font-black text-xs sm:text-sm text-[#064E3B]">{BRAND.name}</p>
+              <p className="text-[10px] text-stone-500 font-semibold">{BRAND.domain} • 23 chuyến/ngày</p>
+            </div>
+          </button>
+
+          <nav className="hidden md:flex items-center gap-1 text-xs">
+            {[
+              { id: 'home', label: 'Trang chủ' },
+              { id: 'booking', label: 'Đặt vé xe' },
+              { id: 'explore', label: 'Khám phá & Travel Plan' },
+              { id: 'account', label: activeCustomer ? `Hội viên (${activeCustomer.name.split(' ').slice(-1)[0]})` : 'Vé & Tài khoản' },
+              ...(adminUnlocked ? [{ id: 'admin', label: `Quản trị (${pendingAdminCount})` }] : []),
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => switchTab(item.id)}
+                className={`px-3.5 py-2 rounded-xl font-extrabold transition ${
+                  activeTab === item.id ? 'bg-[#064E3B] text-white' : 'text-stone-700 hover:bg-stone-100'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="flex items-center gap-1.5">
+            {(adminUnlocked || activeCustomer) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminUnlocked(false);
+                  setCurrentMemberPhone(null);
+                  switchTab('home');
+                  showToast('info', 'Đã đăng xuất khỏi hệ thống.');
+                }}
+                className="min-h-[36px] px-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-extrabold text-[11px] inline-flex items-center gap-1"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Đăng xuất</span>
+              </button>
+            )}
+            <a
+              href={BRAND.zaloLink}
+              target="_blank"
+              rel="noreferrer"
+              className="min-h-[36px] px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[#064E3B] font-black text-[11px] inline-flex items-center gap-1"
+            >
+              <Phone className="w-3.5 h-3.5" />
+              <span>{BRAND.zaloPhone}</span>
+            </a>
+          </div>
+        </div>
+      </header>
+
+      {/* =============================================================== */}
+      {/* TAB 1: TRANG CHỦ (MOBILE-FIRST, GỌN THỜI TIẾT, ĐẶT VÉ NHANH)    */}
+      {/* =============================================================== */}
+      {activeTab === 'home' && (
+        <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 space-y-4">
+          {/* DỰ BÁO THỜI TIẾT MỘC CHÂU THỜI GIAN THỰC (GỌN ĐẦU TRANG, MỞ RỘNG 5 NGÀY) */}
+          <section className="bg-white rounded-3xl border border-emerald-200 p-3.5 sm:p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                  <Sun className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-base sm:text-lg font-black text-stone-900">{weather.temp}°C</span>
+                    <span className="text-xs font-extrabold text-[#064E3B]">Mộc Châu • {weather.desc}</span>
+                  </div>
+                  <p className="text-[11px] text-stone-500">
+                    Cảm nhận {weather.feelsLike}°C • Ẩm {weather.humidity}% • Mưa {weather.rainProb}% • {weather.syncedAt}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={fetchWeather}
+                  className="min-h-[34px] px-2.5 rounded-xl bg-stone-100 text-stone-700 text-[11px] font-bold inline-flex items-center gap-1"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Làm mới</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWeatherExpanded((v) => !v)}
+                  className="min-h-[34px] px-3 rounded-xl bg-emerald-50 text-[#064E3B] text-[11px] font-extrabold inline-flex items-center gap-1"
+                >
+                  <span>{weatherExpanded ? 'Thu gọn' : 'Xem 5 ngày'}</span>
+                  {weatherExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            {weatherExpanded && (
+              <div className="mt-3 pt-3 border-t border-stone-100 space-y-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  {(weather.daily || []).map((d) => (
+                    <div key={d.date} className="p-2.5 rounded-2xl bg-[#FAFAF7] border border-stone-200 text-center text-xs">
+                      <p className="font-black text-[#064E3B]">{formatDisplayDate(d.date).slice(0, 5)}</p>
+                      <p className="font-black text-stone-900 mt-0.5">{d.min}° – {d.max}°C</p>
+                      <p className="text-[10px] text-stone-500">{d.desc}</p>
+                      <p className="text-[10px] text-sky-700 font-bold">Mưa {d.rain}%</p>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-emerald-900 bg-emerald-50 p-2.5 rounded-xl font-semibold">
+                  Lưu ý lộ trình QL6 & Trang phục: Buổi tối và sáng sớm Mộc Châu se lạnh, quý khách nên mang áo khoác nhẹ; hoa cải trắng & mùa cam chín đang đẹp.
+                </p>
+              </div>
+            )}
+          </section>
+
+          {/* BANNER XOAY VÒNG + NÚT ĐẶT VÉ NHANH NGAY MÀN HÌNH ĐẦU */}
+          <section className={`rounded-3xl bg-gradient-to-br ${INITIAL_BANNERS[bannerIdx].bg} text-white p-5 sm:p-7 shadow-md space-y-3`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="px-2.5 py-1 rounded-full bg-white/15 text-[10px] font-black tracking-wide">
+                {INITIAL_BANNERS[bannerIdx].badge}
+              </span>
+              <div className="flex gap-1.5">
+                {INITIAL_BANNERS.map((b, i) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setBannerIdx(i)}
+                    className={`h-2 rounded-full transition-all ${bannerIdx === i ? 'w-6 bg-amber-300' : 'w-2 bg-white/40'}`}
+                  />
+                ))}
+              </div>
+            </div>
+            <h1 className="text-xl sm:text-3xl font-black leading-tight">{INITIAL_BANNERS[bannerIdx].title}</h1>
+            <p className="text-xs sm:text-sm text-emerald-100 max-w-2xl">{INITIAL_BANNERS[bannerIdx].subtitle}</p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const act = INITIAL_BANNERS[bannerIdx].action;
+                  if (act === 'travel_plan') {
+                    setExploreSubTab('plan');
+                    switchTab('explore');
+                  } else {
+                    handleSelectService(act);
+                    switchTab('booking');
+                  }
+                }}
+                className="min-h-[44px] px-5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs sm:text-sm shadow"
+              >
+                {INITIAL_BANNERS[bannerIdx].cta} →
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setExploreSubTab('trust');
+                  switchTab('explore');
+                }}
+                className="min-h-[44px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-extrabold text-xs inline-flex items-center gap-1.5"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Check Uy Tín Đối Tác</span>
+              </button>
+            </div>
+          </section>
+
+          {/* 4 LỐI VÀO NHANH + GIÁ MINH BẠCH */}
+          <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+            {[
+              { title: 'QT Limousine VIP', sub: '280k thường • 300k cuối tuần', tag: '23 chuyến/ngày', onClick: () => { handleSelectService('limousine'); switchTab('booking'); } },
+              { title: 'Xe ghép 24/24', sub: '320k thường • 350k cuối tuần', tag: 'Đón tận nhà HN 0đ', onClick: () => { handleSelectService('shared'); switchTab('booking'); } },
+              { title: 'Travel Plan Mộc Châu', sub: 'Lịch trình • Outfit • Story 9:16', tag: 'Miễn phí 100%', onClick: () => { setExploreSubTab('plan'); switchTab('explore'); } },
+              { title: 'Đón Sân Bay Nội Bài', sub: 'Cố định 450.000đ/khách', tag: 'Limo & Xe ghép', onClick: () => { handleSelectService('limousine'); setOutHnMode('AIRPORT'); switchTab('booking'); } },
+            ].map((c) => (
+              <button
+                key={c.title}
+                type="button"
+                onClick={c.onClick}
+                className="bg-white rounded-3xl border border-stone-200 hover:border-[#064E3B] p-3.5 text-left shadow-sm transition space-y-1"
+              >
+                <span className="inline-block px-2 py-0.5 rounded-lg bg-emerald-50 text-[#064E3B] text-[10px] font-black">{c.tag}</span>
+                <p className="font-black text-stone-900 text-xs sm:text-sm">{c.title}</p>
+                <p className="text-[11px] text-stone-500">{c.sub}</p>
+              </button>
+            ))}
+          </section>
+
+          {/* ĐÁNH GIÁ KHÁCH HÀNG THẬT */}
+          <section className="space-y-2.5">
+            <h2 className="text-sm sm:text-base font-black text-[#064E3B]">Khách hàng nói gì về QT Limousine</h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {INITIAL_REVIEWS.map((r) => (
+                <div key={r.id} className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <p className="font-black text-stone-900">{r.name}</p>
+                    <span className="text-amber-500 font-black">{'★'.repeat(r.rating)}</span>
+                  </div>
+                  <p className="text-[10px] font-bold text-[#064E3B]">{r.route}</p>
+                  <p className="text-stone-600 leading-relaxed">“{r.text}”</p>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* CẨM NANG DU LỊCH MỘC CHÂU */}
+          <section className="space-y-2.5">
+            <h2 className="text-sm sm:text-base font-black text-[#064E3B]">Cẩm nang du lịch Mộc Châu</h2>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {INITIAL_ARTICLES.map((art) => (
+                <article
+                  key={art.id}
+                  onClick={() => setReadingArticle(art)}
+                  className="bg-white rounded-3xl border border-stone-200 overflow-hidden shadow-sm hover:border-[#064E3B] cursor-pointer transition flex flex-col"
+                >
+                  <div className="aspect-video w-full bg-stone-200 overflow-hidden">
+                    <img src={art.cover} alt={art.title} className="w-full h-full object-cover" />
+                  </div>
+                  <div className="p-4 space-y-1.5 flex-1">
+                    <span className="text-[10px] font-black text-[#064E3B] bg-emerald-50 px-2 py-0.5 rounded-lg">{art.category}</span>
+                    <h3 className="font-black text-xs sm:text-sm text-stone-900">{art.title}</h3>
+                    <p className="text-[11px] text-stone-500 line-clamp-2">{art.summary}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        </main>
+      )}
+
+      {/* =============================================================== */}
+      {/* TAB 2: ĐẶT VÉ XE (GỌN THẺ VÉ SAU ĐẶT + STICKY BOTTOM BAR)       */}
+      {/* =============================================================== */}
+      {activeTab === 'booking' && (
+        <main className="max-w-6xl mx-auto px-3 sm:px-5 pt-3 space-y-4 text-xs">
+          {recentTicketCodes.length > 0 ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h1 className="text-base font-black text-[#064E3B]">
+                  Thông tin vé của quý khách ({recentTicketCodes.length} vé)
+                </h1>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecentTicketCodes([]);
+                      resetTransientInputs(false);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-white border border-stone-300 font-extrabold"
+                  >
+                    + Đặt vé khác
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchTab('account')}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-[#064E3B] text-white font-extrabold"
+                  >
+                    Mở mục Vé điện tử →
+                  </button>
+                </div>
+              </div>
+              {tickets
+                .filter((t) => recentTicketCodes.includes(t.ticketCode))
+                .map((t) => renderTicketCard(t, { showPostActions: true }))}
+            </div>
+          ) : (
+            <>
+              {/* CHỌN LOẠI DỊCH VỤ XE */}
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { id: 'limousine', title: 'QT Limousine VIP', sub: '23 chuyến/ngày' },
+                  { id: 'shared', title: 'Xe ghép 24/24', sub: 'Cách 1h/chuyến' },
+                  { id: 'charter', title: 'Bao xe riêng', sub: '4 – 16 chỗ trọn gói' },
+                ].map((svc) => (
+                  <button
+                    key={svc.id}
+                    type="button"
+                    onClick={() => handleSelectService(svc.id)}
+                    className={`p-3 rounded-2xl border text-left transition ${
+                      serviceType === svc.id
+                        ? 'bg-[#064E3B] border-[#064E3B] text-white shadow-sm'
+                        : 'bg-white border-stone-200 text-stone-800'
+                    }`}
+                  >
+                    <p className="font-black text-xs sm:text-sm">{svc.title}</p>
+                    <p className={`text-[10px] ${serviceType === svc.id ? 'text-emerald-200' : 'text-stone-500'}`}>{svc.sub}</p>
+                  </button>
+                ))}
+              </div>
+
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-stone-800">
+                {serviceType === 'limousine' && (
+                  <p>
+                    <strong className="text-[#064E3B]">QT Limousine VIP:</strong> Ngày thường {formatVND(pricing.limousine.weekday)}, cuối tuần/Lễ Tết {formatVND(pricing.limousine.weekend)}. Đón/trả <strong>Sân bay Nội Bài cố định {formatVND(pricing.limousine.airport)}/khách</strong>.
+                  </p>
+                )}
+                {serviceType === 'shared' && (
+                  <p>
+                    <strong className="text-[#064E3B]">Xe ghép 24/24:</strong> Chạy cách 1h/chuyến (00:00–24:00). Đón/trả tận cửa nội thành Hà Nội <strong>0đ phụ thu</strong>. Sân bay Nội Bài <strong>{formatVND(pricing.shared.airport)}/khách</strong>.
+                  </p>
+                )}
+                {serviceType === 'charter' && (
+                  <p>
+                    <strong className="text-[#064E3B]">Bao xe riêng 4–16 chỗ:</strong> Đưa đón tận nơi theo giờ riêng. Nhập lịch trình để nhận báo giá ngay qua Zalo {BRAND.zaloPhone}.
+                  </p>
+                )}
+              </div>
+
+              <form id="booking-form" onSubmit={handleSubmitBooking} className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <div className="lg:col-span-8 space-y-4">
+                  {/* BƯỚC 1 */}
+                  <div className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-2">
+                      <h2 className="text-sm font-black text-[#064E3B]">1. Chọn chuyến & khung giờ</h2>
+                      {serviceType !== 'charter' && (
+                        <button
+                          type="button"
+                          onClick={() => setIsRoundTrip((v) => !v)}
+                          className={`min-h-[34px] px-3 rounded-xl font-extrabold border ${
+                            isRoundTrip ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-[#FAFAF7] text-stone-700 border-stone-300'
+                          }`}
+                        >
+                          {isRoundTrip ? '✓ Khứ hồi (2 vé độc lập)' : '+ Thêm chiều về (Khứ hồi)'}
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div>
+                        <label className="font-bold text-stone-600 block mb-1">Tuyến đường</label>
+                        <select value={outDirection} onChange={(e) => setOutDirection(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7] font-bold">
+                          <option value="HN_MC">Hà Nội → Mộc Châu</option>
+                          <option value="MC_HN">Mộc Châu → Hà Nội</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="font-bold text-stone-600 block mb-1">Ngày đi ({outCalc.peakLabel})</label>
+                        <input
+                          type="date"
+                          min={TODAY}
+                          value={outDate}
+                          onChange={(e) => {
+                            const nd = e.target.value < TODAY ? TODAY : e.target.value;
+                            setOutDate(nd);
+                            if (retDate < nd) setRetDate(nd);
+                          }}
+                          className="w-full min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7] font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="font-bold text-stone-600 block mb-1">{serviceType === 'charter' ? 'Dòng xe' : 'Số ghế'}</label>
+                        {serviceType === 'charter' ? (
+                          <select value={charterVehicle} onChange={(e) => setCharterVehicle(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7] font-bold">
+                            <option>Xe 4 chỗ riêng</option>
+                            <option>Xe 7 chỗ riêng</option>
+                            <option>Limousine VIP 11 chỗ</option>
+                            <option>Xe 16 chỗ riêng</option>
+                          </select>
+                        ) : (
+                          <select value={outSeats} onChange={(e) => setOutSeats(Number(e.target.value))} className="w-full min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7] font-bold">
+                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => (
+                              <option key={n} value={n}>{n} ghế</option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                    </div>
+
+                    {serviceType !== 'charter' && (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="font-bold text-stone-600">Khung giờ chiều đi</span>
+                          {serviceType === 'shared' && (
+                            <div className="flex gap-1">
+                              {[{ id: 'ALL', l: '25h' }, { id: 'NIGHT', l: '00–06h' }, { id: 'DAY', l: '07–17h' }, { id: 'EVENING', l: '18–24h' }].map((b) => (
+                                <button key={b.id} type="button" onClick={() => setOutTimeBand(b.id)} className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${outTimeBand === b.id ? 'bg-[#064E3B] text-white' : 'bg-stone-100 text-stone-600'}`}>{b.l}</button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                          {outTrips
+                            .filter((t) => (serviceType === 'shared' ? filterBand(t.time, outTimeBand) : true))
+                            .map((trip) => {
+                              const past = isPastSlot(outDate, trip.time);
+                              const off = trip.locked || trip.remaining <= 0 || past;
+                              return (
+                                <button
+                                  key={trip.id}
+                                  type="button"
+                                  disabled={off}
+                                  onClick={() => setOutTime(trip.time)}
+                                  className={`min-h-[38px] rounded-xl border font-black transition ${
+                                    off
+                                      ? 'bg-stone-100 border-stone-200 text-stone-400 cursor-not-allowed'
+                                      : outTime === trip.time
+                                      ? 'bg-[#064E3B] border-[#064E3B] text-white'
+                                      : 'bg-white border-stone-300 text-stone-800 hover:border-[#064E3B]'
+                                  }`}
+                                >
+                                  {trip.time}
+                                  {off && <span className="block text-[9px] font-normal">{past ? 'Qua giờ' : trip.locked ? 'Khóa' : 'Hết'}</span>}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+
+                    {isRoundTrip && serviceType !== 'charter' && (
+                      <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+                        <p className="font-black text-amber-950">Chiều về ({retDirectionAuto === 'HN_MC' ? 'Hà Nội → Mộc Châu' : 'Mộc Châu → Hà Nội'})</p>
+                        <div className="grid grid-cols-2 gap-2">
+                          <input type="date" min={outDate} value={retDate} onChange={(e) => setRetDate(e.target.value < outDate ? outDate : e.target.value)} className="min-h-[38px] px-3 rounded-xl border border-stone-300 bg-white font-bold" />
+                          <select value={retSeats} onChange={(e) => setRetSeats(Number(e.target.value))} className="min-h-[38px] px-3 rounded-xl border border-stone-300 bg-white font-bold">
+                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => <option key={n} value={n}>{n} ghế</option>)}
+                          </select>
+                        </div>
+                        <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                          {retTrips
+                            .filter((t) => (serviceType === 'shared' ? filterBand(t.time, retTimeBand) : true))
+                            .map((trip) => {
+                              const off = trip.locked || trip.remaining <= 0 || isPastSlot(retDate, trip.time);
+                              return (
+                                <button
+                                  key={trip.id}
+                                  type="button"
+                                  disabled={off}
+                                  onClick={() => setRetTime(trip.time)}
+                                  className={`min-h-[36px] rounded-xl border font-black ${
+                                    off ? 'bg-stone-100 text-stone-400' : retTime === trip.time ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-white border-stone-300'
+                                  }`}
+                                >
+                                  {trip.time}
+                                </button>
+                              );
+                            })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* BƯỚC 2: ĐIỂM ĐÓN / TRẢ TỰ ĐẢO CHIỀU */}
+                  <div className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3">
+                    <h2 className="text-sm font-black text-[#064E3B] border-b border-stone-100 pb-2">2. Điểm đón & Điểm trả</h2>
+                    {serviceType === 'charter' ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <input type="text" placeholder="Địa chỉ điểm đón..." value={charterPickup} onChange={(e) => setCharterPickup(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
+                        <input type="text" placeholder="Địa chỉ điểm trả..." value={charterDropoff} onChange={(e) => setCharterDropoff(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
+                      </div>
+                    ) : (
+                      (() => {
+                        const hnFirst = outDirection === 'HN_MC';
+                        const hnBox = (
+                          <div key="hn" className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200 space-y-2">
+                            <p className="font-black text-[#064E3B]">{hnFirst ? 'Điểm đón tại Hà Nội / Sân bay / Tỉnh' : 'Điểm trả tại Hà Nội / Sân bay / Tỉnh'}</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(serviceType === 'shared'
+                                ? [
+                                    { id: 'HN_DOOR', l: 'Nội thành HN tận nơi (0đ)' },
+                                    { id: 'AIRPORT', l: 'Sân bay Nội Bài (450k/khách)' },
+                                    { id: 'PROVINCE', l: 'Tỉnh khác (Admin báo phí)' },
+                                  ]
+                                : [
+                                    { id: 'FIXED', l: 'Ngõ 90 Nguyễn Tuân (0đ)' },
+                                    { id: 'HN_DOOR', l: 'Nội thành HN (+50k/ghế)' },
+                                    { id: 'AIRPORT', l: 'Sân bay Nội Bài (450k/khách)' },
+                                    { id: 'PROVINCE', l: 'Tỉnh khác (Admin báo phí)' },
+                                  ]
+                              ).map((o) => (
+                                <button key={o.id} type="button" onClick={() => setOutHnMode(o.id)} className={`min-h-[34px] px-2.5 rounded-xl font-extrabold border ${outHnMode === o.id ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-white border-stone-300 text-stone-700'}`}>
+                                  {o.l}
+                                </button>
+                              ))}
+                            </div>
+                            {outHnMode === 'HN_DOOR' && (
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                  <select value={outHnDistrict} onChange={(e) => setOutHnDistrict(e.target.value)} className="min-h-[38px] px-3 rounded-xl border border-stone-300 bg-white font-bold">
+                                    {HN_DISTRICTS.map((d) => <option key={d} value={d}>Quận {d}</option>)}
+                                  </select>
+                                  <input type="text" placeholder="Số nhà, ngõ, đường..." value={outHnAddress} onChange={(e) => setOutHnAddress(e.target.value)} className="sm:col-span-2 min-h-[38px] px-3 rounded-xl border border-stone-300 bg-white" />
+                                </div>
+                                {serviceType === 'limousine' && (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <button type="button" onClick={() => { setOutHnUnknownKm(false); setOutHnKm('4'); }} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${!outHnUnknownKm && Number(outHnKm) <= 5 ? 'bg-emerald-100 border-emerald-400 text-[#064E3B]' : 'bg-white border-stone-300'}`}>Gần Ngõ 90 (≤ 5km)</button>
+                                    <button type="button" onClick={() => setOutHnUnknownKm(true)} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${outHnUnknownKm ? 'bg-amber-100 border-amber-400 text-amber-900' : 'bg-white border-stone-300'}`}>Chưa rõ km (Admin báo)</button>
+                                    {!outHnUnknownKm && (
+                                      <input type="number" min="1" max="40" value={outHnKm} onChange={(e) => setOutHnKm(e.target.value)} className="w-20 min-h-[30px] px-2 rounded-lg border border-stone-300 bg-white font-bold" />
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                            {outHnMode === 'PROVINCE' && (
+                              <input type="text" placeholder="Nhập Tỉnh/Thành phố & địa chỉ..." value={outProvince} onChange={(e) => setOutProvince(e.target.value)} className="w-full min-h-[38px] px-3 rounded-xl border border-amber-300 bg-white" />
+                            )}
+                          </div>
+                        );
+
+                        const mcBox = (
+                          <div key="mc" className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200 space-y-2">
+                            <p className="font-black text-[#064E3B]">{hnFirst ? 'Điểm trả tại Mộc Châu' : 'Điểm đón tại Mộc Châu'}</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {[
+                                { id: 'MC_CENTER', l: 'Trung tâm Mộc Châu (Miễn phí)' },
+                                { id: 'MC_OUTSIDE', l: 'Ngoài trung tâm (Admin kiểm tra)' },
+                              ].map((o) => (
+                                <button key={o.id} type="button" onClick={() => setOutMcMode(o.id)} className={`min-h-[34px] px-2.5 rounded-xl font-extrabold border ${outMcMode === o.id ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-white border-stone-300 text-stone-700'}`}>
+                                  {o.l}
+                                </button>
+                              ))}
+                            </div>
+                            <input list="mc-sugg" type="text" value={outMcAddress} onChange={(e) => setOutMcAddress(e.target.value)} placeholder="Tên Homestay / Khách sạn tại Mộc Châu..." className="w-full min-h-[38px] px-3 rounded-xl border border-stone-300 bg-white" />
+                            <datalist id="mc-sugg">{MC_SUGGESTIONS.map((s) => <option key={s} value={s} />)}</datalist>
+                          </div>
+                        );
+
+                        return hnFirst ? [hnBox, mcBox] : [mcBox, hnBox];
+                      })()
+                    )}
+                  </div>
+
+                  {/* BƯỚC 3: THÔNG TIN HÀNH KHÁCH & XÁC THỰC NGẪU NHIÊN */}
+                  <div className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3">
+                    <h2 className="text-sm font-black text-[#064E3B] border-b border-stone-100 pb-2">3. Thông tin hành khách & Xác thực</h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input type="text" placeholder="Họ và tên *" value={passengerName} onChange={(e) => setPassengerName(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
+                      <input type="tel" placeholder="Số điện thoại (Zalo) *" value={passengerPhone} onChange={(e) => setPassengerPhone(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
+                    </div>
+                    {serviceType !== 'charter' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="flex gap-1.5">
+                          <input type="text" placeholder="Mã khuyến mãi (VD: QTNHOM4)..." value={promoInput} onChange={(e) => setPromoInput(e.target.value.toUpperCase())} className="flex-1 min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7] uppercase font-bold" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const f = promos.find((p) => p.active && p.code.toUpperCase() === promoInput.trim());
+                              if (!f) return showToast('error', 'Mã khuyến mãi không hợp lệ.');
+                              if (totalSeatsAll < f.minSeats) return showToast('error', `Mã ${f.code} yêu cầu từ ${f.minSeats} ghế.`);
+                              setAppliedPromo(f.code);
+                              showToast('success', `Đã áp dụng mã ${f.code}!`);
+                            }}
+                            className="min-h-[40px] px-3 rounded-xl bg-stone-900 text-white font-extrabold"
+                          >
+                            Áp dụng
+                          </button>
+                        </div>
+                        <select value={selectedVoucher} onChange={(e) => setSelectedVoucher(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7] font-bold">
+                          <option value="">{activeCustomer ? '-- Chọn Voucher Hội viên --' : '-- Đăng nhập để dùng Voucher --'}</option>
+                          {(activeCustomer?.vouchers || []).filter((v) => !v.used).map((v) => (
+                            <option key={v.code} value={v.code}>{v.code} (-{formatVND(v.discount)})</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <input type="text" placeholder="Ghi chú hành lý, trẻ em..." value={passengerNote} onChange={(e) => setPassengerNote(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
+                    <div className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-black text-stone-800">Xác thực nhanh: {captcha.a} + {captcha.b} = ?</span>
+                        <button type="button" onClick={() => setCaptcha((c) => randomCaptcha(c.a, c.b))} className="text-[11px] font-extrabold text-[#064E3B] inline-flex items-center gap-1">
+                          <RefreshCw className="w-3.5 h-3.5" /> Đổi phép tính
+                        </button>
+                      </div>
+                      <input type="number" placeholder="Nhập kết quả..." value={captchaInput} onChange={(e) => setCaptchaInput(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border border-stone-300 bg-white font-bold" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* CỘT PHẢI: TÓM TẮT CHI PHÍ */}
+                <div className="lg:col-span-4 bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3 lg:sticky lg:top-16">
+                  <h3 className="text-sm font-black text-[#064E3B] border-b border-stone-100 pb-2">Tóm tắt chi phí</h3>
+                  {serviceType === 'charter' ? (
+                    <button type="submit" className="w-full min-h-[44px] rounded-2xl bg-[#064E3B] text-white font-black">
+                      Gửi yêu cầu báo giá Bao xe
+                    </button>
+                  ) : (
+                    <>
+                      <div className="space-y-1.5 text-stone-700">
+                        <div className="flex justify-between"><span>Chiều đi ({outSeats} ghế):</span><strong>{formatVND(outCalc.base + outCalc.surcharge)}</strong></div>
+                        {isRoundTrip && <div className="flex justify-between"><span>Chiều về ({retSeats} ghế):</span><strong>{formatVND(retCalc.base + retCalc.surcharge)}</strong></div>}
+                        {promoCut + voucherCut > 0 && <div className="flex justify-between text-[#064E3B] font-bold"><span>Giảm giá:</span><strong>-{formatVND(promoCut + voucherCut)}</strong></div>}
+                      </div>
+                      <div className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200 space-y-1">
+                        <div className="flex justify-between"><span>Tổng tiền vé:</span><strong className="text-sm">{formatVND(finalTotal)}</strong></div>
+                        <div className="flex justify-between text-[#064E3B] font-extrabold"><span>Tiền cọc (50%):</span><strong className="text-sm">{formatVND(deposit50)}</strong></div>
+                        <div className="flex justify-between text-amber-900 font-bold pt-1 border-t border-stone-200"><span>Còn lại thanh toán:</span><strong>{formatVND(remaining50)}</strong></div>
+                      </div>
+                      <button type="submit" className="w-full min-h-[46px] rounded-2xl bg-[#064E3B] hover:bg-emerald-900 text-white font-black text-sm">
+                        Đặt vé & Thanh toán cọc 50%
+                      </button>
+                    </>
+                  )}
+                </div>
+              </form>
+
+              {/* STICKY BOTTOM BAR TRÊN MOBILE KHI ĐẶT VÉ */}
+              {serviceType !== 'charter' && (
+                <div className="fixed bottom-14 left-0 right-0 z-20 md:hidden bg-white/95 backdrop-blur border-t border-stone-200 px-3 py-2 flex items-center justify-between gap-2 shadow-lg">
+                  <div>
+                    <p className="text-[10px] text-stone-500 font-bold">Tổng: {formatVND(finalTotal)}</p>
+                    <p className="text-xs font-black text-[#064E3B]">Cọc 50%: {formatVND(deposit50)}</p>
+                  </div>
+                  <button
+                    type="submit"
+                    form="booking-form"
+                    className="min-h-[40px] px-5 rounded-xl bg-[#064E3B] text-white font-black text-xs"
+                  >
+                    Đặt vé ngay
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </main>
+      )}
+
+      {/* =============================================================== */}
+      {/* TAB 3: KHÁM PHÁ • DỊCH VỤ • TRAVEL PLAN • CHECK UY TÍN          */}
+      {/* =============================================================== */}
+      {activeTab === 'explore' && (
+        <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 space-y-4 text-xs">
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { id: 'services', title: 'Dịch vụ & Lưu trú', sub: 'Thuê xe • Homestay • Combo' },
+              { id: 'plan', title: 'Travel Plan Mộc Châu', sub: 'Lịch trình • Outfit • Story 9:16' },
+              { id: 'trust', title: 'Check Uy Tín', sub: 'Đối tác Admin xác nhận' },
+            ].map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setExploreSubTab(s.id)}
+                className={`p-3 rounded-2xl border text-left transition ${
+                  exploreSubTab === s.id ? 'bg-[#064E3B] text-white border-[#064E3B] shadow-sm' : 'bg-white border-stone-200 text-stone-800'
+                }`}
+              >
+                <p className="font-black text-xs sm:text-sm">{s.title}</p>
+                <p className={`text-[10px] ${exploreSubTab === s.id ? 'text-emerald-200' : 'text-stone-500'}`}>{s.sub}</p>
+              </button>
+            ))}
+          </div>
+
+          {/* 3A: DỊCH VỤ & LƯU TRÚ (KHÔNG CÓ STK TỰ BỊA) */}
+          {exploreSubTab === 'services' && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-1.5">
+                {['Nổi bật', 'Dịch vụ Mộc Châu', 'Homestay & Khách sạn', 'Combo trọn gói', 'Nhà hàng đặc sản', 'Điểm check-in', 'Cộng đồng Zalo'].map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setServiceCat(cat)}
+                    className={`min-h-[34px] px-3 rounded-xl font-extrabold border ${
+                      serviceCat === cat ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-white text-stone-700 border-stone-200'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              {serviceCat === 'Cộng đồng Zalo' ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {zaloGroups.map((g) => (
+                    <div key={g.id} className="bg-white rounded-3xl border border-stone-200 p-4 flex items-center justify-between gap-3 shadow-sm">
+                      <div>
+                        <p className="font-black text-sm text-[#064E3B]">{g.name}</p>
+                        <p className="text-stone-500 mt-0.5">{g.members}</p>
+                      </div>
+                      <a href={g.link} target="_blank" rel="noreferrer" className="min-h-[38px] px-4 rounded-xl bg-[#064E3B] text-white font-black inline-flex items-center shrink-0">
+                        Tham gia
+                      </a>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {ecosystem
+                    .filter((ec) => (serviceCat === 'Nổi bật' ? ec.featured : ec.category === serviceCat))
+                    .map((ec) => (
+                      <div key={ec.id} className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm flex flex-col justify-between space-y-3">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-[#064E3B] text-[10px] font-black">{ec.category}</span>
+                            <span className="font-black text-amber-800">{ec.priceText}</span>
+                          </div>
+                          <h3 className="text-sm font-black text-stone-900">{ec.name}</h3>
+                          <p className="text-stone-600">{ec.description}</p>
+                        </div>
+                        <div className="flex gap-2">
+                          <a href={BRAND.zaloLink} target="_blank" rel="noreferrer" className="flex-1 min-h-[36px] rounded-xl bg-[#064E3B] text-white font-extrabold inline-flex items-center justify-center">
+                            Tư vấn Zalo
+                          </a>
+                          <button type="button" onClick={() => switchTab('booking')} className="min-h-[36px] px-3 rounded-xl border border-stone-300 font-bold">
+                            Đặt xe kèm
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3B: TRAVEL PLAN MỘC CHÂU (PASTEL MOBILE APP • THÊM/SỬA/XÓA • LƯỚI 3×3 • STORY 9:16) */}
+          {exploreSubTab === 'plan' && (
+            <div className="max-w-3xl mx-auto space-y-3">
+              {/* HEADER PASTEL ĐẾM NGƯỢC */}
+              <div className="rounded-3xl bg-gradient-to-br from-emerald-50 via-amber-50 to-rose-50 border border-emerald-200 p-4 sm:p-5 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="px-2.5 py-1 rounded-full bg-[#064E3B] text-white text-[10px] font-black">
+                    ⏳ {daysLeft}
+                  </span>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        downloadStory916PNG(plan, daysLeft);
+                        showToast('success', 'Đã xuất ảnh Story 9:16 kèm chữ ký QT Limousine!');
+                      }}
+                      className="min-h-[34px] px-3 rounded-xl bg-[#064E3B] text-white font-black text-[11px] inline-flex items-center gap-1"
+                    >
+                      <Share2 className="w-3.5 h-3.5" /> Xuất Story 9:16
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const txt = `${plan.tripTitle} (${formatDisplayDate(plan.startDate)} • ${plan.peopleCount} người)\n` +
+                          plan.days.map((d) => `\n${d.title}\n` + d.items.map((i) => `- ${i.time}: ${i.title}`).join('\n')).join('\n') +
+                          `\n\nDự toán: ${formatVND(planTotalBudget)} (~${formatVND(Math.round(planTotalBudget / Math.max(1, plan.peopleCount)))}/người)\nĐặt xe QT Limousine tại xedimocchau.com`;
+                        copyOneTap('plan', txt, 'Lịch trình gửi nhóm Zalo');
+                      }}
+                      className="min-h-[34px] px-3 rounded-xl bg-white border border-stone-300 font-bold text-[11px] inline-flex items-center gap-1"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Copy gửi Zalo
+                    </button>
+                  </div>
+                </div>
+
+                <input
+                  type="text"
+                  value={plan.tripTitle}
+                  onChange={(e) => setPlan((p) => ({ ...p, tripTitle: e.target.value }))}
+                  className="w-full text-base sm:text-lg font-black text-stone-900 bg-transparent border-b border-dashed border-stone-300 focus:outline-none pb-1"
+                />
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="bg-white/80 rounded-2xl p-2 border border-white">
+                    <span className="text-[10px] text-stone-500 block font-bold">Ngày đi</span>
+                    <input type="date" value={plan.startDate} onChange={(e) => setPlan((p) => ({ ...p, startDate: e.target.value }))} className="w-full font-black text-xs bg-transparent" />
+                  </div>
+                  <div className="bg-white/80 rounded-2xl p-2 border border-white">
+                    <span className="text-[10px] text-stone-500 block font-bold">Số người</span>
+                    <input type="number" min="1" max="30" value={plan.peopleCount} onChange={(e) => setPlan((p) => ({ ...p, peopleCount: Math.max(1, Number(e.target.value) || 1) }))} className="w-full font-black text-xs bg-transparent" />
+                  </div>
+                  <div className="bg-white/80 rounded-2xl p-2 border border-white">
+                    <span className="text-[10px] text-stone-500 block font-bold">Bình quân/người</span>
+                    <p className="font-black text-xs text-[#064E3B]">{formatVND(Math.round(planTotalBudget / Math.max(1, plan.peopleCount)))}</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4 TAB CON CỦA TRAVEL PLAN */}
+              <div className="grid grid-cols-4 gap-1.5">
+                {[
+                  { id: 'today', label: 'Hôm nay' },
+                  { id: 'schedule', label: 'Lịch trình' },
+                  { id: 'content', label: 'Content & Pose' },
+                  { id: 'prep', label: 'Chuẩn bị' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setPlanTab(t.id)}
+                    className={`min-h-[38px] rounded-2xl font-black border ${
+                      planTab === t.id ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-white border-stone-200 text-stone-700'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {planTab === 'today' && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {[
+                      { title: 'Vé xe QT Limousine', sub: 'Đặt khứ hồi 1 chạm', cls: 'bg-emerald-50 border-emerald-200', onClick: () => { setIsRoundTrip(true); setOutDate(plan.startDate); setOutSeats(plan.peopleCount); switchTab('booking'); } },
+                      { title: 'Checklist Hành lý', sub: `${plan.checklist.filter((c) => c.done).length}/${plan.checklist.length} món xong`, cls: 'bg-amber-50 border-amber-200', onClick: () => { setPlanTab('prep'); setPlanPrepSub('checklist'); } },
+                      { title: 'Lên Outfit từng ngày', sub: `${plan.outfits.length} bộ trang phục`, cls: 'bg-rose-50 border-rose-200', onClick: () => { setPlanTab('prep'); setPlanPrepSub('outfit'); } },
+                      { title: 'Content & Pose dáng', sub: `${plan.contentIdeas.length} ý tưởng + lưới 3×3`, cls: 'bg-purple-50 border-purple-200', onClick: () => setPlanTab('content') },
+                      { title: 'Ví tiền & Ngân sách', sub: formatVND(planTotalBudget), cls: 'bg-sky-50 border-sky-200', onClick: () => { setPlanTab('prep'); setPlanPrepSub('budget'); } },
+                      { title: 'Khẩn cấp Mộc Châu', sub: `Zalo ${BRAND.zaloPhone} • 113/115`, cls: 'bg-stone-100 border-stone-200', onClick: () => { setPlanTab('prep'); setPlanPrepSub('emergency'); } },
+                    ].map((tile) => (
+                      <button key={tile.title} type="button" onClick={tile.onClick} className={`p-3 rounded-2xl border text-left ${tile.cls}`}>
+                        <p className="font-black text-stone-900">{tile.title}</p>
+                        <p className="text-[10px] text-stone-600 mt-0.5">{tile.sub}</p>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-2">
+                    <div className="flex justify-between items-center">
+                      <p className="font-black text-[#064E3B]">Xem trước {plan.days[0]?.title}</p>
+                      <button type="button" onClick={() => setPlanTab('schedule')} className="text-[11px] font-bold text-[#064E3B] underline">Sửa lịch →</button>
+                    </div>
+                    {(plan.days[0]?.items || []).map((it) => (
+                      <div key={it.id} className="flex gap-2.5 items-start py-1 border-b border-stone-100 last:border-0">
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-[#064E3B] font-black shrink-0">{it.time}</span>
+                        <div>
+                          <p className="font-bold text-stone-900">{it.title}</p>
+                          {it.note && <p className="text-[10px] text-stone-500">{it.note}</p>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {planTab === 'schedule' && (
+                <div className="space-y-3">
+                  <div className="flex gap-1.5">
+                    {[{ id: 'days', l: 'Theo ngày (Thêm/Sửa/Xóa)' }, { id: 'spots', l: 'Điểm Mộc Châu có thật' }, { id: 'foods', l: 'Ăn gì ở Mộc Châu' }].map((s) => (
+                      <button key={s.id} type="button" onClick={() => setPlanScheduleSub(s.id)} className={`px-3 py-1.5 rounded-xl font-extrabold border ${planScheduleSub === s.id ? 'bg-stone-900 text-white' : 'bg-white border-stone-200'}`}>{s.l}</button>
+                    ))}
+                  </div>
+
+                  {planScheduleSub === 'days' && (
+                    <div className="space-y-3">
+                      {plan.days.map((d) => (
+                        <div key={d.day} className="bg-white rounded-3xl border border-stone-200 p-4 space-y-2.5">
+                          <p className="font-black text-[#064E3B]">{d.title}</p>
+                          {d.items.map((it) =>
+                            editingPlanItem?.id === it.id ? (
+                              <div key={it.id} className="p-2.5 rounded-2xl bg-emerald-50 space-y-2">
+                                <div className="grid grid-cols-3 gap-2">
+                                  <input value={editingPlanItem.time} onChange={(e) => setEditingPlanItem({ ...editingPlanItem, time: e.target.value })} className="px-2 py-1.5 rounded-lg border bg-white font-bold" />
+                                  <input value={editingPlanItem.title} onChange={(e) => setEditingPlanItem({ ...editingPlanItem, title: e.target.value })} className="col-span-2 px-2 py-1.5 rounded-lg border bg-white" />
+                                </div>
+                                <input value={editingPlanItem.note} onChange={(e) => setEditingPlanItem({ ...editingPlanItem, note: e.target.value })} placeholder="Ghi chú..." className="w-full px-2 py-1.5 rounded-lg border bg-white" />
+                                <div className="flex gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPlan((p) => ({
+                                        ...p,
+                                        days: p.days.map((dayObj) =>
+                                          dayObj.day === d.day
+                                            ? { ...dayObj, items: dayObj.items.map((x) => (x.id === it.id ? editingPlanItem : x)) }
+                                            : dayObj
+                                        ),
+                                      }));
+                                      setEditingPlanItem(null);
+                                    }}
+                                    className="px-3 py-1 rounded-lg bg-[#064E3B] text-white font-bold"
+                                  >
+                                    Lưu
+                                  </button>
+                                  <button type="button" onClick={() => setEditingPlanItem(null)} className="px-3 py-1 rounded-lg bg-white border">Hủy</button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div key={it.id} className="flex items-start justify-between gap-2 p-2.5 rounded-2xl bg-[#FAFAF7] border border-stone-100">
+                                <div className="flex gap-2">
+                                  <span className="px-2 py-0.5 rounded-lg bg-emerald-100 text-[#064E3B] font-black h-fit">{it.time}</span>
+                                  <div>
+                                    <p className="font-bold text-stone-900">{it.title}</p>
+                                    {it.note && <p className="text-[10px] text-stone-500">{it.note}</p>}
+                                  </div>
+                                </div>
+                                <div className="flex gap-1 shrink-0">
+                                  <button type="button" onClick={() => setEditingPlanItem({ ...it })} className="p-1.5 rounded-lg bg-white border border-stone-200 text-stone-600"><Edit3 className="w-3.5 h-3.5" /></button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPlan((p) => ({
+                                        ...p,
+                                        days: p.days.map((dayObj) =>
+                                          dayObj.day === d.day ? { ...dayObj, items: dayObj.items.filter((x) => x.id !== it.id) } : dayObj
+                                        ),
+                                      }))
+                                    }
+                                    className="p-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-600"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            )
+                          )}
+                        </div>
+                      ))}
+
+                      {/* THÊM HOẠT ĐỘNG MỚI */}
+                      <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-2">
+                        <p className="font-black text-[#064E3B]">+ Thêm mốc lịch trình mới</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                          <select value={newPlanItem.day} onChange={(e) => setNewPlanItem({ ...newPlanItem, day: Number(e.target.value) })} className="min-h-[38px] px-2.5 rounded-xl border bg-[#FAFAF7] font-bold">
+                            {plan.days.map((d) => <option key={d.day} value={d.day}>Ngày {d.day}</option>)}
+                          </select>
+                          <input type="time" value={newPlanItem.time} onChange={(e) => setNewPlanItem({ ...newPlanItem, time: e.target.value })} className="min-h-[38px] px-2.5 rounded-xl border bg-[#FAFAF7] font-bold" />
+                          <input type="text" placeholder="Tên hoạt động..." value={newPlanItem.title} onChange={(e) => setNewPlanItem({ ...newPlanItem, title: e.target.value })} className="sm:col-span-2 min-h-[38px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!newPlanItem.title.trim()) return;
+                            setPlan((p) => ({
+                              ...p,
+                              days: p.days.map((d) =>
+                                d.day === newPlanItem.day
+                                  ? { ...d, items: [...d.items, { id: `it-${Date.now()}`, time: newPlanItem.time, title: newPlanItem.title.trim(), note: '' }].sort((a, b) => a.time.localeCompare(b.time)) }
+                                  : d
+                              ),
+                            }));
+                            setNewPlanItem({ ...newPlanItem, title: '' });
+                            showToast('success', 'Đã thêm vào lịch trình!');
+                          }}
+                          className="min-h-[38px] px-4 rounded-xl bg-[#064E3B] text-white font-black"
+                        >
+                          Thêm vào ngày {newPlanItem.day}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {planScheduleSub === 'spots' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {plan.spots.map((sp) => (
+                        <div key={sp.id} className="bg-white rounded-2xl border border-stone-200 p-3.5 space-y-1.5">
+                          <div className="flex justify-between items-start gap-2">
+                            <p className="font-black text-stone-900">{sp.name}</p>
+                            <span className="text-[10px] font-bold text-[#064E3B] bg-emerald-50 px-2 py-0.5 rounded-lg">{sp.cost}</span>
+                          </div>
+                          <p className="text-[11px] text-stone-500">{sp.area} • Đẹp nhất: {sp.best}</p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPlan((p) => ({
+                                ...p,
+                                days: p.days.map((d, idx) =>
+                                  idx === 0 ? { ...d, items: [...d.items, { id: `sp-${Date.now()}`, time: '10:30', title: `Tham quan ${sp.name}`, note: sp.area }] } : d
+                                ),
+                              }));
+                              showToast('success', `Đã thêm ${sp.name} vào Ngày 1!`);
+                            }}
+                            className="px-3 py-1 rounded-lg bg-[#064E3B] text-white font-bold text-[11px]"
+                          >
+                            + Đưa vào Ngày 1
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {planScheduleSub === 'foods' && (
+                    <div className="space-y-2">
+                      {REAL_FOODS.map((f) => (
+                        <div key={f.id} className="bg-white rounded-2xl border border-stone-200 p-3.5 flex justify-between items-center gap-2">
+                          <div>
+                            <p className="font-black text-stone-900">{f.name}</p>
+                            <p className="text-[11px] text-stone-500">{f.tip}</p>
+                          </div>
+                          <span className="font-black text-amber-800 shrink-0">{f.price}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {planTab === 'content' && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {plan.contentIdeas.map((ct) => (
+                    <div key={ct.id} className="bg-white rounded-3xl border border-stone-200 overflow-hidden shadow-sm">
+                      <div
+                        onClick={() => setLightboxImg(ct)}
+                        className="aspect-[4/3] bg-stone-200 relative cursor-pointer overflow-hidden"
+                      >
+                        <img src={ct.img} alt={ct.title} className="w-full h-full object-cover" />
+                        <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-black/60 text-white text-[10px] font-black">
+                          {ct.type === 'trend' ? '🔥 Trend' : '📸 Pose dáng'} • {ct.spot}
+                        </span>
+                        <span className="absolute bottom-2 right-2 px-2 py-1 rounded-lg bg-white/90 text-[#064E3B] text-[10px] font-black inline-flex items-center gap-1">
+                          <Grid className="w-3 h-3" /> Mở lưới 3×3
+                        </span>
+                      </div>
+                      <div className="p-3.5 flex items-center justify-between gap-2">
+                        <p className="font-bold text-stone-800">{ct.title}</p>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPlan((p) => ({
+                              ...p,
+                              contentIdeas: p.contentIdeas.map((x) => (x.id === ct.id ? { ...x, done: !x.done } : x)),
+                            }))
+                          }
+                          className={`px-2.5 py-1 rounded-xl font-black text-[10px] shrink-0 ${ct.done ? 'bg-emerald-100 text-[#064E3B]' : 'bg-stone-100 text-stone-600'}`}
+                        >
+                          {ct.done ? '✓ Đã quay' : 'Chưa quay'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {planTab === 'prep' && (
+                <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {[{ id: 'checklist', l: 'Hành lý' }, { id: 'outfit', l: 'Outfit' }, { id: 'budget', l: 'Ví tiền' }, { id: 'emergency', l: 'Khẩn cấp' }].map((s) => (
+                      <button key={s.id} type="button" onClick={() => setPlanPrepSub(s.id)} className={`px-3 py-1.5 rounded-xl font-extrabold border ${planPrepSub === s.id ? 'bg-[#064E3B] text-white' : 'bg-[#FAFAF7] border-stone-200'}`}>{s.l}</button>
+                    ))}
+                  </div>
+
+                  {planPrepSub === 'checklist' && (
+                    <div className="space-y-2">
+                      {plan.checklist.map((ck) => (
+                        <label key={ck.id} className="flex items-center justify-between p-2.5 rounded-xl bg-[#FAFAF7] border border-stone-100 cursor-pointer">
+                          <span className={`flex items-center gap-2 font-bold ${ck.done ? 'line-through text-stone-400' : 'text-stone-800'}`}>
+                            <input
+                              type="checkbox"
+                              checked={ck.done}
+                              onChange={() =>
+                                setPlan((p) => ({ ...p, checklist: p.checklist.map((x) => (x.id === ck.id ? { ...x, done: !x.done } : x)) }))
+                              }
+                            />
+                            {ck.text}
+                          </span>
+                          <button type="button" onClick={() => setPlan((p) => ({ ...p, checklist: p.checklist.filter((x) => x.id !== ck.id) }))} className="text-rose-500"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </label>
+                      ))}
+                      <div className="flex gap-2">
+                        <input value={newCheckText} onChange={(e) => setNewCheckText(e.target.value)} placeholder="Thêm đồ cần mang..." className="flex-1 min-h-[38px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!newCheckText.trim()) return;
+                            setPlan((p) => ({ ...p, checklist: [...p.checklist, { id: `ck-${Date.now()}`, group: 'Khác', text: newCheckText.trim(), done: false }] }));
+                            setNewCheckText('');
+                          }}
+                          className="px-4 rounded-xl bg-[#064E3B] text-white font-black"
+                        >
+                          Thêm
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {planPrepSub === 'outfit' && (
+                    <div className="space-y-2">
+                      {plan.outfits.map((o) => (
+                        <div key={o.id} className="p-3 rounded-2xl bg-rose-50/60 border border-rose-200">
+                          <p className="font-black text-rose-950">{o.day}</p>
+                          <p className="text-stone-700 mt-0.5">{o.desc}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {planPrepSub === 'budget' && (
+                    <div className="space-y-2.5">
+                      {plan.budget.map((b) => (
+                        <div key={b.id} className="flex items-center justify-between p-2.5 rounded-xl bg-[#FAFAF7] border border-stone-100">
+                          <span className="font-bold text-stone-800">{b.name}</span>
+                          <div className="flex items-center gap-2">
+                            <strong className="text-[#064E3B]">{formatVND(b.amount)}</strong>
+                            <button type="button" onClick={() => setPlan((p) => ({ ...p, budget: p.budget.filter((x) => x.id !== b.id) }))} className="text-rose-500"><Trash2 className="w-3.5 h-3.5" /></button>
+                          </div>
+                        </div>
+                      ))}
+                      <div className="grid grid-cols-3 gap-2">
+                        <input value={newBudget.name} onChange={(e) => setNewBudget({ ...newBudget, name: e.target.value })} placeholder="Khoản chi..." className="col-span-2 min-h-[38px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                        <input type="number" value={newBudget.amount} onChange={(e) => setNewBudget({ ...newBudget, amount: e.target.value })} placeholder="Số tiền..." className="min-h-[38px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!newBudget.name.trim() || !Number(newBudget.amount)) return;
+                          setPlan((p) => ({ ...p, budget: [...p.budget, { id: `bg-${Date.now()}`, name: newBudget.name.trim(), amount: Number(newBudget.amount) }] }));
+                          setNewBudget({ name: '', amount: '' });
+                        }}
+                        className="min-h-[36px] px-4 rounded-xl bg-[#064E3B] text-white font-black"
+                      >
+                        + Thêm khoản chi
+                      </button>
+                    </div>
+                  )}
+
+                  {planPrepSub === 'emergency' && (
+                    <div className="space-y-2 text-stone-700">
+                      <p className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 font-bold text-[#064E3B]">
+                        Hotline & Zalo điều hành QT Limousine 24/7: {BRAND.zaloPhone}
+                      </p>
+                      <p className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200">
+                        Công an: <strong>113</strong> • Cứu hỏa: <strong>114</strong> • Cấp cứu Y tế: <strong>115</strong> • Bệnh viện Đa khoa Mộc Châu (Tiểu khu 4, TT Mộc Châu).
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3C: CHECK UY TÍN (CHỈ ĐỐI TÁC ADMIN XÁC NHẬN + NÚT GỬI XÁC MINH KHI KHÔNG TÌM THẤY) */}
+          {exploreSubTab === 'trust' && (
+            <div className="max-w-4xl mx-auto space-y-3">
+              <div className="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#064E3B] text-[10px] font-black">
+                  <ShieldCheck className="w-3.5 h-3.5" /> ĐỐI TÁC ĐÃ ĐƯỢC ADMIN XÁC NHẬN
+                </span>
+                <h2 className="text-base font-black text-stone-900">Tra cứu Uy tín Page • Sale • Nhà hàng • Homestay • STK</h2>
+                <div className="relative">
+                  <Search className="w-4 h-4 text-stone-400 absolute left-3 top-3" />
+                  <input
+                    type="text"
+                    value={trustQuery}
+                    onChange={(e) => setTrustQuery(e.target.value)}
+                    placeholder="Nhập SĐT, tên Fanpage, Homestay, Nhà hàng hoặc Số tài khoản..."
+                    className="w-full min-h-[42px] pl-9 pr-3 rounded-2xl border border-stone-300 bg-[#FAFAF7] font-semibold"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const q = trustQuery.trim().toLowerCase();
+                const matched = trustPartners.filter((tp) =>
+                  !q ? true : `${tp.name} ${tp.phone} ${tp.page} ${tp.bank} ${tp.category}`.toLowerCase().includes(q)
+                );
+                if (matched.length === 0) {
+                  return (
+                    <div className="bg-amber-50 rounded-3xl border border-amber-200 p-5 text-center space-y-2.5">
+                      <AlertTriangle className="w-7 h-7 text-amber-600 mx-auto" />
+                      <p className="font-black text-amber-950 text-sm">Chưa tìm thấy “{trustQuery}” trong danh sách đã xác nhận</p>
+                      <p className="text-stone-600">Hãy cẩn trọng trước khi chuyển khoản đặt cọc. Nhắn ngay cho Admin kiểm tra giúp miễn phí trong 5 phút!</p>
+                      <a href={BRAND.zaloLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 min-h-[40px] px-5 rounded-2xl bg-[#064E3B] text-white font-black">
+                        <MessageCircle className="w-4 h-4" /> Gửi Admin xác minh miễn phí qua Zalo
+                      </a>
+                    </div>
+                  );
+                }
+                return matched.map((tp) => (
+                  <div key={tp.id} className="bg-white rounded-3xl border border-emerald-200 p-4 shadow-sm space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#064E3B] text-[10px] font-black">✓ ĐÃ XÁC THỰC • {tp.code}</span>
+                      <span className="px-2 py-0.5 rounded-lg bg-stone-100 text-stone-600 text-[10px] font-bold">{tp.category}</span>
+                    </div>
+                    <p className="text-sm font-black text-stone-900">{tp.name}</p>
+                    <p className="text-stone-700"><strong>SĐT / Zalo:</strong> {tp.phone} • <strong>Kênh:</strong> {tp.page}</p>
+                    {tp.bank && <p className="text-[#064E3B] font-bold">STK chính chủ: {tp.bank}</p>}
+                    <p className="text-stone-500">{tp.note}</p>
+                  </div>
+                ));
+              })()}
+            </div>
+          )}
+        </main>
+      )}
+
+      {/* =============================================================== */}
+      {/* TAB 4: VÉ & TÀI KHOẢN (ĐĂNG NHẬP CHUNG ADMIN/HỘI VIÊN + TRA 1/2)*/}
+      {/* =============================================================== */}
+      {activeTab === 'account' && (
+        <main className="max-w-5xl mx-auto px-3 sm:px-5 pt-3 space-y-4 text-xs">
+          {!activeCustomer ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* ĐĂNG NHẬP / ĐĂNG KÝ / QUÊN MK */}
+              <div className="lg:col-span-5 bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[{ id: 'login', l: 'Đăng nhập' }, { id: 'register', l: 'Đăng ký' }, { id: 'forgot', l: 'Quên MK' }].map((m) => (
+                    <button key={m.id} type="button" onClick={() => setAuthMode(m.id)} className={`min-h-[36px] rounded-xl font-black border ${authMode === m.id ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-[#FAFAF7] border-stone-200'}`}>
+                      {m.l}
+                    </button>
+                  ))}
+                </div>
+
+                {authMode === 'login' && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const clean = authPhone.replace(/\D/g, '');
+                      const pass = authPass.trim();
+                      if (false && clean === BRAND.adminPhone) { // Admin must authenticate through the secured server before production.
+                        setAdminUnlocked(true);
+                        setCurrentMemberPhone(null);
+                        resetTransientInputs(false);
+                        setActiveTab('admin');
+                        showToast('success', 'Đăng nhập Quản trị viên thành công!');
+                        return;
+                      }
+                      const found = customers.find((c) => c.phone.replace(/\D/g, '') === clean && c.password === pass);
+                      if (!found) return showToast('error', 'SĐT hoặc mật khẩu chưa đúng.');
+                      setCurrentMemberPhone(found.phone);
+                      resetTransientInputs(false);
+                      showToast('success', `Chào mừng ${found.name}!`);
+                    }}
+                    className="space-y-2.5"
+                  >
+                    <p className="text-[11px] text-stone-500">Đăng nhập hội viên bằng SĐT & mật khẩu. Đăng nhập Admin sẽ được bật sau khi kết nối xác thực máy chủ an toàn.</p>
+                    <input type="tel" placeholder="Số điện thoại..." value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                    <input type="password" placeholder="Mật khẩu..." value={authPass} onChange={(e) => setAuthPass(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                    <button type="submit" className="w-full min-h-[42px] rounded-2xl bg-[#064E3B] text-white font-black">Đăng nhập</button>
+                  </form>
+                )}
+
+                {authMode === 'register' && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const clean = authPhone.replace(/\D/g, '');
+                      if (!authName.trim() || clean.length < 9 || authPass.trim().length < 4) return showToast('error', 'Nhập đủ Họ tên, SĐT (≥ 9 số) và Mật khẩu (≥ 4 ký tự).');
+                      if (clean === BRAND.adminPhone || customers.some((c) => c.phone.replace(/\D/g, '') === clean)) return showToast('error', 'SĐT này đã tồn tại.');
+                      const nc = {
+                        name: authName.trim(),
+                        phone: clean,
+                        password: authPass.trim(),
+                        points: 10,
+                        confirmedTicketsCount: 0,
+                        completedTripsCount: 0,
+                        totalPaid: 0,
+                        vouchers: [],
+                        pointHistory: [{ at: 'Vừa xong', reason: 'Quà chào mừng Hội viên mới', delta: 10 }],
+                      };
+                      setCustomers((p) => [nc, ...p]);
+                      setCurrentMemberPhone(clean);
+                      resetTransientInputs(false);
+                      showToast('success', 'Đăng ký Hội viên thành công! Tặng +10 điểm.');
+                    }}
+                    className="space-y-2.5"
+                  >
+                    <input type="text" placeholder="Họ và tên..." value={authName} onChange={(e) => setAuthName(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                    <input type="tel" placeholder="Số điện thoại..." value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                    <input type="password" placeholder="Tạo mật khẩu..." value={authPass} onChange={(e) => setAuthPass(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                    <button type="submit" className="w-full min-h-[42px] rounded-2xl bg-[#064E3B] text-white font-black">Đăng ký Hội viên (+10 điểm)</button>
+                  </form>
+                )}
+
+                {authMode === 'forgot' && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const clean = authPhone.replace(/\D/g, '');
+                      const found = customers.find((c) => c.phone.replace(/\D/g, '') === clean);
+                      if (!found) return showToast('error', 'Không tìm thấy tài khoản với SĐT này.');
+                      const v = forgotVerify.trim().toLowerCase();
+                      const ok = (v.length >= 2 && found.name.toLowerCase().includes(v)) || tickets.some((t) => t.passengerPhone.replace(/\D/g, '') === clean && t.ticketCode.toLowerCase() === v);
+                      if (!ok) return showToast('error', 'Họ tên hoặc Mã vé xác minh chưa khớp.');
+                      if (forgotNewPass.trim().length < 4) return showToast('error', 'Mật khẩu mới tối thiểu 4 ký tự.');
+                      setCustomers((p) => p.map((c) => (c.phone === found.phone ? { ...c, password: forgotNewPass.trim() } : c)));
+                      setCurrentMemberPhone(found.phone);
+                      resetTransientInputs(false);
+                      showToast('success', 'Đã đặt lại mật khẩu & đăng nhập!');
+                    }}
+                    className="space-y-2.5"
+                  >
+                    <input type="tel" placeholder="SĐT đã đăng ký..." value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                    <input type="text" placeholder="Họ tên đăng ký hoặc Mã vé đã đặt..." value={forgotVerify} onChange={(e) => setForgotVerify(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                    <input type="password" placeholder="Mật khẩu mới..." value={forgotNewPass} onChange={(e) => setForgotNewPass(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                    <button type="submit" className="w-full min-h-[42px] rounded-2xl bg-[#064E3B] text-white font-black">Đặt lại mật khẩu</button>
+                  </form>
+                )}
+              </div>
+
+              {/* TRA CỨU VÉ 1 TRONG 2 (MÃ VÉ HOẶC SĐT) */}
+              <div className="lg:col-span-7 bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+                <div>
+                  <h2 className="text-sm font-black text-[#064E3B]">Tra cứu vé điện tử (Không cần đăng nhập)</h2>
+                  <p className="text-[11px] text-stone-500">Chỉ cần nhập <strong>Mã đặt vé</strong> HOẶC <strong>Số điện thoại</strong> (1 trong 2). Tra bằng SĐT sẽ tự ẩn số nhà để bảo mật.</p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input type="text" placeholder="Nhập Mã vé (VD: QT20261201001)..." value={guestCodeLookup} onChange={(e) => setGuestCodeLookup(e.target.value.toUpperCase())} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] uppercase font-bold" />
+                  <input type="tel" placeholder="Hoặc nhập SĐT đặt vé..." value={guestPhoneLookup} onChange={(e) => setGuestPhoneLookup(e.target.value)} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] font-bold" />
+                </div>
+                {guestLookupResult.list.length === 0 ? (
+                  <p className="p-4 rounded-2xl bg-[#FAFAF7] border border-stone-200 text-center text-stone-500">
+                    Nhập Mã vé hoặc Số điện thoại để xem chi tiết vé của quý khách.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {guestLookupResult.list.map((t) => renderTicketCard(t, { hideAddress: guestLookupResult.phoneOnly }))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* TRANG HỘI VIÊN CÁ NHÂN NÂNG CẤP */
+            (() => {
+              const tier = getMemberTier(activeCustomer.completedTripsCount);
+              const myTickets = tickets.filter((t) => t.passengerPhone.replace(/\D/g, '') === activeCustomer.phone.replace(/\D/g, ''));
+              return (
+                <div className="space-y-4">
+                  <div className="rounded-3xl bg-gradient-to-br from-[#064E3B] to-teal-900 text-white p-5 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <p className="text-[10px] text-emerald-200 font-bold uppercase">Thẻ Hội Viên Điện Tử</p>
+                        <h2 className="text-lg font-black">{activeCustomer.name}</h2>
+                        <p className="text-xs text-emerald-100">SĐT: {activeCustomer.phone}</p>
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-amber-400 text-stone-950 font-black">Hạng {tier.name}</span>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px]">
+                        <span>Tiến độ thăng hạng ({activeCustomer.completedTripsCount} chuyến hoàn thành)</span>
+                        <span>{tier.next ? `Mốc tiếp: ${tier.next} chuyến` : 'Hạng cao nhất'}</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-white/20 overflow-hidden">
+                        <div className="h-full bg-amber-300" style={{ width: `${tier.pct}%` }} />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 pt-1 text-center">
+                      <div className="p-2.5 rounded-2xl bg-white/10"><p className="text-base font-black">{activeCustomer.points}</p><p className="text-[10px] text-emerald-200">Điểm thưởng</p></div>
+                      <div className="p-2.5 rounded-2xl bg-white/10"><p className="text-base font-black">{myTickets.length}</p><p className="text-[10px] text-emerald-200">Vé đã đặt</p></div>
+                      <div className="p-2.5 rounded-2xl bg-white/10"><p className="text-base font-black">{(activeCustomer.vouchers || []).filter((v) => !v.used).length}</p><p className="text-[10px] text-emerald-200">Voucher sẵn dùng</p></div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {[{ id: 'tickets', l: 'Vé của tôi' }, { id: 'rewards', l: 'Điểm & Voucher' }, { id: 'profile', l: 'Hồ sơ & Nhắc chuyến' }].map((t) => (
+                      <button key={t.id} type="button" onClick={() => setMemberSubTab(t.id)} className={`min-h-[38px] rounded-2xl font-black border ${memberSubTab === t.id ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-white border-stone-200'}`}>{t.l}</button>
+                    ))}
+                  </div>
+
+                  {memberSubTab === 'tickets' && (
+                    <div className="space-y-3">
+                      {myTickets.length === 0 ? (
+                        <p className="p-6 bg-white rounded-3xl border text-center text-stone-500">Bạn chưa có vé nào. Đặt vé ngay để tích điểm!</p>
+                      ) : (
+                        myTickets.map((t) => renderTicketCard(t))
+                      )}
+                    </div>
+                  )}
+
+                  {memberSubTab === 'rewards' && (
+                    <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-3">
+                      <p className="font-black text-[#064E3B]">Đổi điểm lấy Voucher giảm giá</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {[{ pts: 5, disc: 30000, title: 'Voucher Giảm 30.000đ' }, { pts: 8, disc: 50000, title: 'Voucher Giảm 50.000đ' }].map((rw) => (
+                          <div key={rw.pts} className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200 flex items-center justify-between gap-2">
+                            <div>
+                              <p className="font-black text-stone-900">{rw.title}</p>
+                              <p className="text-[11px] text-stone-500">Cần {rw.pts} điểm</p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={activeCustomer.points < rw.pts}
+                              onClick={() => {
+                                const code = `VCH-${Date.now().toString().slice(-4)}`;
+                                setCustomers((prev) =>
+                                  prev.map((c) =>
+                                    c.phone === activeCustomer.phone
+                                      ? {
+                                          ...c,
+                                          points: c.points - rw.pts,
+                                          vouchers: [{ code, title: rw.title, discount: rw.disc, used: false }, ...(c.vouchers || [])],
+                                          pointHistory: [{ at: 'Vừa xong', reason: `Đổi ${rw.title}`, delta: -rw.pts }, ...(c.pointHistory || [])],
+                                        }
+                                      : c
+                                  )
+                                );
+                                showToast('success', `Đổi thành công mã ${code}!`);
+                              }}
+                              className="min-h-[34px] px-3 rounded-xl bg-[#064E3B] disabled:bg-stone-300 text-white font-black"
+                            >
+                              Đổi ngay
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="font-black text-stone-800 pt-2">Lịch sử tích & đổi điểm</p>
+                      {(activeCustomer.pointHistory || []).map((h, i) => (
+                        <div key={i} className="flex justify-between py-1.5 border-b border-stone-100">
+                          <span>{h.at} • {h.reason}</span>
+                          <strong className={h.delta >= 0 ? 'text-[#064E3B]' : 'text-rose-600'}>{h.delta >= 0 ? `+${h.delta}` : h.delta} điểm</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {memberSubTab === 'profile' && (
+                    <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-2.5">
+                      <p className="font-black text-[#064E3B]">Nhắc chuyến tự động</p>
+                      <p className="p-3 rounded-2xl bg-emerald-50 text-emerald-900 font-semibold">
+                        Hệ thống sẽ nhắc lịch qua Zalo {activeCustomer.phone} trước giờ khởi hành 24 giờ và 2 giờ. Quý khách vui lòng có mặt trước giờ xe chạy 30 phút.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              );
+            })()
+          )}
+        </main>
+      )}
+
+      {/* =============================================================== */}
+      {/* TAB 5: QUẢN TRỊ ADMIN (CHỈ MỞ KHI ĐĂNG NHẬP 0971050324)         */}
+      {/* =============================================================== */}
+      {activeTab === 'admin' && adminUnlocked && (
+        <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 space-y-4 text-xs">
+          <div className="bg-[#064E3B] text-white rounded-3xl p-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-[10px] text-emerald-200 font-bold">BẢNG ĐIỀU HÀNH QUẢN TRỊ • {BRAND.adminPhone}</p>
+              <h1 className="text-base font-black">Quản trị Vận hành {BRAND.name}</h1>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setAdminUnlocked(false);
+                switchTab('home');
+              }}
+              className="min-h-[36px] px-3.5 rounded-xl bg-white/15 hover:bg-white/25 font-black inline-flex items-center gap-1"
+            >
+              <LogOut className="w-3.5 h-3.5" /> Đăng xuất quản trị
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'overview', l: `Tổng quan & Vé (${pendingAdminCount} chờ)` },
+              { id: 'schedule', l: 'Lịch chạy & Khóa ghế' },
+              { id: 'pricing', l: 'Bảng giá & Lễ/Tết' },
+              { id: 'members', l: 'Khách hàng & Xếp hạng' },
+              { id: 'promos', l: 'Mã khuyến mãi' },
+              { id: 'trust', l: 'Check Uy Tín Đối Tác' },
+            ].map((s) => (
+              <button key={s.id} type="button" onClick={() => setAdminSection(s.id)} className={`min-h-[36px] px-3 rounded-xl font-extrabold border ${adminSection === s.id ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-white border-stone-200 text-stone-700'}`}>
+                {s.l}
+              </button>
+            ))}
+          </div>
+
+          {adminSection === 'overview' && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="bg-white rounded-2xl border p-3.5"><p className="text-stone-500">Tổng vé</p><p className="text-lg font-black">{tickets.length}</p></div>
+                <div className="bg-amber-50 rounded-2xl border border-amber-200 p-3.5"><p className="text-amber-800">Chờ duyệt bill</p><p className="text-lg font-black text-amber-900">{pendingAdminCount}</p></div>
+                <div className="bg-emerald-50 rounded-2xl border border-emerald-200 p-3.5"><p className="text-[#064E3B]">Thực thu cọc 50%</p><p className="text-lg font-black text-[#064E3B]">{formatVND(confirmedDepositSum)}</p></div>
+                <div className="bg-white rounded-2xl border p-3.5"><p className="text-stone-500">Hội viên đăng ký</p><p className="text-lg font-black">{customers.length}</p></div>
+              </div>
+
+              <div className="space-y-2.5">
+                {tickets.map((t) => (
+                  <div key={t.ticketCode} className="bg-white rounded-3xl border border-stone-200 p-4 space-y-2">
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <p className="font-black text-[#064E3B]">{t.ticketCode} • {t.passengerName} ({t.passengerPhone})</p>
+                      <span className="px-2.5 py-0.5 rounded-full bg-stone-100 font-bold">{t.status}</span>
+                    </div>
+                    <p>{t.serviceType === 'shared' ? 'Xe ghép 24/24' : 'QT Limousine'} • {t.routeLabel} • {t.time} ({formatDisplayDate(t.date)}) • {t.seats} ghế</p>
+                    <p className="text-stone-600">Tổng: <strong>{formatVND(t.finalTotal)}</strong> • Cọc 50%: <strong>{formatVND(t.depositRequired)}</strong> • Đã ghi nhận cọc: <strong className="text-[#064E3B]">{formatVND(t.depositPaid)}</strong></p>
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {t.status !== TICKET_STATUSES.CONFIRMED && t.status !== TICKET_STATUSES.COMPLETED && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTickets((prev) =>
+                              prev.map((x) =>
+                                x.ticketCode === t.ticketCode
+                                  ? { ...x, status: TICKET_STATUSES.CONFIRMED, depositPaid: x.depositRequired || Math.round(x.finalTotal * 0.5) }
+                                  : x
+                              )
+                            );
+                            showToast('success', `Đã duyệt cọc 50% cho vé ${t.ticketCode}!`);
+                          }}
+                          className="min-h-[34px] px-3 rounded-xl bg-[#064E3B] text-white font-black"
+                        >
+                          ✓ Duyệt cọc 50%
+                        </button>
+                      )}
+                      {t.status === TICKET_STATUSES.CONFIRMED && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTickets((prev) => prev.map((x) => (x.ticketCode === t.ticketCode ? { ...x, status: TICKET_STATUSES.COMPLETED } : x)));
+                            showToast('success', `Đã hoàn thành chuyến ${t.ticketCode}!`);
+                          }}
+                          className="min-h-[34px] px-3 rounded-xl bg-sky-700 text-white font-black"
+                        >
+                          Hoàn thành chuyến
+                        </button>
+                      )}
+                      {t.status !== TICKET_STATUSES.CANCELLED && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTickets((prev) => prev.map((x) => (x.ticketCode === t.ticketCode ? { ...x, status: TICKET_STATUSES.CANCELLED } : x)));
+                            showToast('info', `Đã hủy vé ${t.ticketCode}.`);
+                          }}
+                          className="min-h-[34px] px-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold"
+                        >
+                          Hủy vé
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {adminSection === 'schedule' && (
+            <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input type="date" value={adminDate} onChange={(e) => setAdminDate(e.target.value)} className="min-h-[38px] px-3 rounded-xl border bg-[#FAFAF7] font-bold" />
+                <select value={adminService} onChange={(e) => setAdminService(e.target.value)} className="min-h-[38px] px-3 rounded-xl border bg-[#FAFAF7] font-bold">
+                  <option value="limousine">QT Limousine VIP (23 chuyến)</option>
+                  <option value="shared">Xe ghép 24/24 (25 khung giờ)</option>
+                </select>
+                <select value={adminDir} onChange={(e) => setAdminDir(e.target.value)} className="min-h-[38px] px-3 rounded-xl border bg-[#FAFAF7] font-bold">
+                  <option value="HN_MC">Hà Nội → Mộc Châu</option>
+                  <option value="MC_HN">Mộc Châu → Hà Nội</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-2">
+                {getTripsFor(adminDate, adminService, adminDir).map((tr) => (
+                  <div key={tr.id} className={`p-2.5 rounded-2xl border space-y-1.5 ${tr.locked ? 'bg-rose-50 border-rose-200' : 'bg-[#FAFAF7] border-stone-200'}`}>
+                    <div className="flex justify-between items-center">
+                      <span className="font-black text-sm">{tr.time}</span>
+                      <span className="text-[10px] font-bold text-[#064E3B]">Còn {tr.remaining}/{tr.capacity}</span>
+                    </div>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setTripOverrides((p) => ({ ...p, [tr.id]: { ...(p[tr.id] || {}), locked: !tr.locked } }))}
+                        className={`flex-1 py-1 rounded-lg text-[10px] font-black ${tr.locked ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}`}
+                      >
+                        {tr.locked ? 'Mở' : 'Khóa'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOfflineLocks((p) => ({ ...p, [tr.id]: (Number(p[tr.id]) || 0) + 1 }))}
+                        className="px-2 py-1 rounded-lg bg-stone-800 text-white text-[10px] font-black"
+                      >
+                        -1 chỗ
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {adminSection === 'pricing' && (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-3">
+                <p className="font-black text-[#064E3B]">Chỉnh bảng giá vé trực tiếp (Áp dụng ngay)</p>
+                {['limousine', 'shared'].map((svc) => (
+                  <div key={svc} className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200 space-y-2">
+                    <p className="font-black">{svc === 'limousine' ? 'QT Limousine VIP' : 'Xe ghép 24/24'}</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="text-[10px] text-stone-500">Ngày thường</label>
+                        <input type="number" value={pricing[svc].weekday} onChange={(e) => setPricing((p) => ({ ...p, [svc]: { ...p[svc], weekday: Number(e.target.value) || 0 } }))} className="w-full min-h-[36px] px-2 rounded-xl border bg-white font-bold" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-stone-500">Cuối tuần/Lễ</label>
+                        <input type="number" value={pricing[svc].weekend} onChange={(e) => setPricing((p) => ({ ...p, [svc]: { ...p[svc], weekend: Number(e.target.value) || 0 } }))} className="w-full min-h-[36px] px-2 rounded-xl border bg-white font-bold" />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-stone-500">Nội Bài (450k)</label>
+                        <input type="number" value={pricing[svc].airport} onChange={(e) => setPricing((p) => ({ ...p, [svc]: { ...p[svc], airport: Number(e.target.value) || 0 } }))} className="w-full min-h-[36px] px-2 rounded-xl border bg-white font-bold" />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-3">
+                <p className="font-black text-[#064E3B]">Danh sách Ngày Lễ / Tết (Tự áp giá cao điểm)</p>
+                <div className="flex gap-2">
+                  <input type="date" value={newHoliday.date} onChange={(e) => setNewHoliday({ ...newHoliday, date: e.target.value })} className="min-h-[36px] px-2 rounded-xl border bg-[#FAFAF7]" />
+                  <input type="text" placeholder="Tên dịp lễ..." value={newHoliday.name} onChange={(e) => setNewHoliday({ ...newHoliday, name: e.target.value })} className="flex-1 min-h-[36px] px-2 rounded-xl border bg-[#FAFAF7]" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newHoliday.date || !newHoliday.name.trim()) return;
+                      setHolidays((p) => [...p, { date: newHoliday.date, name: newHoliday.name.trim() }]);
+                      setNewHoliday({ date: '', name: '' });
+                      showToast('success', 'Đã thêm ngày Lễ/Tết!');
+                    }}
+                    className="px-3 rounded-xl bg-[#064E3B] text-white font-black"
+                  >
+                    Thêm
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  {holidays.map((h) => (
+                    <div key={h.date} className="flex justify-between items-center p-2 rounded-xl bg-[#FAFAF7] border">
+                      <span><strong>{formatDisplayDate(h.date)}</strong> • {h.name}</span>
+                      <button type="button" onClick={() => setHolidays((p) => p.filter((x) => x.date !== h.date))} className="text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {adminSection === 'members' && (
+            <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-3">
+              <p className="font-black text-[#064E3B]">Bảng xếp hạng & Hồ sơ Hội viên (Chỉ hiển thị trong Quản trị)</p>
+              {[...customers]
+                .sort((a, b) => (b.completedTripsCount || 0) - (a.completedTripsCount || 0))
+                .map((c, idx) => (
+                  <div key={c.phone} className="p-3 rounded-2xl bg-[#FAFAF7] border flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-black">#{idx + 1} {c.name} • {c.phone}</p>
+                      <p className="text-stone-500">{c.completedTripsCount} chuyến • {c.points} điểm • Hạng {getMemberTier(c.completedTripsCount).name}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomers((p) => p.map((x) => (x.phone === c.phone ? { ...x, password: '123456' } : x)));
+                        showToast('success', `Đã cấp lại mật khẩu mặc định 123456 cho ${c.phone}`);
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-white border border-stone-300 font-bold"
+                    >
+                      Cấp lại MK (123456)
+                    </button>
+                  </div>
+                ))}
+            </div>
+          )}
+
+          {adminSection === 'promos' && (
+            <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-3">
+              <p className="font-black text-[#064E3B]">Quản lý Mã khuyến mãi</p>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                <input placeholder="Mã (VD: HE2027)" value={newPromoForm.code} onChange={(e) => setNewPromoForm({ ...newPromoForm, code: e.target.value.toUpperCase() })} className="min-h-[36px] px-2.5 rounded-xl border bg-[#FAFAF7] uppercase font-bold" />
+                <input placeholder="Mô tả..." value={newPromoForm.title} onChange={(e) => setNewPromoForm({ ...newPromoForm, title: e.target.value })} className="min-h-[36px] px-2.5 rounded-xl border bg-[#FAFAF7]" />
+                <select value={newPromoForm.type} onChange={(e) => setNewPromoForm({ ...newPromoForm, type: e.target.value })} className="min-h-[36px] px-2 rounded-xl border bg-[#FAFAF7]">
+                  <option value="fixed">Giảm VNĐ</option>
+                  <option value="percent">Giảm %</option>
+                </select>
+                <input type="number" placeholder="Giá trị" value={newPromoForm.value} onChange={(e) => setNewPromoForm({ ...newPromoForm, value: e.target.value })} className="min-h-[36px] px-2.5 rounded-xl border bg-[#FAFAF7]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newPromoForm.code.trim()) return;
+                    setPromos((p) => [{ id: `pr-${Date.now()}`, code: newPromoForm.code.trim(), title: newPromoForm.title.trim() || 'Ưu đãi mới', type: newPromoForm.type, value: Number(newPromoForm.value) || 0, minSeats: 1, active: true }, ...p]);
+                    setNewPromoForm({ code: '', title: '', type: 'fixed', value: '50000', minSeats: '2' });
+                    showToast('success', 'Đã thêm mã khuyến mãi!');
+                  }}
+                  className="rounded-xl bg-[#064E3B] text-white font-black"
+                >
+                  + Thêm mã
+                </button>
+              </div>
+              {promos.map((pr) => (
+                <div key={pr.id} className="flex justify-between items-center p-2.5 rounded-2xl bg-[#FAFAF7] border">
+                  <span><strong>{pr.code}</strong> • {pr.title} ({pr.type === 'percent' ? `${pr.value}%` : formatVND(pr.value)})</span>
+                  <button type="button" onClick={() => setPromos((p) => p.filter((x) => x.id !== pr.id))} className="text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {adminSection === 'trust' && (
+            <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-3">
+              <p className="font-black text-[#064E3B]">Quản lý Đối tác Đã Xác Nhận (Check Uy Tín)</p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input placeholder="Tên đối tác / Page / Homestay *" value={newPartner.name} onChange={(e) => setNewPartner({ ...newPartner, name: e.target.value })} className="min-h-[38px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                <input placeholder="SĐT / Zalo *" value={newPartner.phone} onChange={(e) => setNewPartner({ ...newPartner, phone: e.target.value })} className="min-h-[38px] px-3 rounded-xl border bg-[#FAFAF7]" />
+                <input placeholder="STK ngân hàng chính chủ..." value={newPartner.bank} onChange={(e) => setNewPartner({ ...newPartner, bank: e.target.value })} className="min-h-[38px] px-3 rounded-xl border bg-[#FAFAF7]" />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!newPartner.name.trim() || !newPartner.phone.trim()) return;
+                  setTrustPartners((p) => [
+                    { id: `tp-${Date.now()}`, code: `QT-VER-${p.length + 1}`, category: newPartner.category, name: newPartner.name.trim(), phone: newPartner.phone.trim(), page: newPartner.page || 'Đã xác minh', bank: newPartner.bank, note: 'Đối tác được Admin xác nhận uy tín.' },
+                    ...p,
+                  ]);
+                  setNewPartner({ name: '', category: 'Homestay & Khách sạn', phone: '', page: '', bank: '', note: '' });
+                  showToast('success', 'Đã thêm đối tác xác thực!');
+                }}
+                className="min-h-[38px] px-4 rounded-xl bg-[#064E3B] text-white font-black"
+              >
+                + Thêm đối tác uy tín
+              </button>
+              {trustPartners.map((tp) => (
+                <div key={tp.id} className="flex justify-between items-center p-3 rounded-2xl bg-[#FAFAF7] border">
+                  <div>
+                    <p className="font-black">{tp.name} ({tp.phone})</p>
+                    <p className="text-[11px] text-stone-500">{tp.bank}</p>
+                  </div>
+                  <button type="button" onClick={() => setTrustPartners((p) => p.filter((x) => x.id !== tp.id))} className="text-rose-600"><Trash2 className="w-4 h-4" /></button>
+                </div>
+              ))}
+            </div>
+          )}
+        </main>
+      )}
+
+      {/* =============================================================== */}
+      {/* MODAL THANH TOÁN CỌC 50% (LƯU QR + COPY 1 CHẠM + 2 LUỒNG CHUẨN) */}
+      {/* =============================================================== */}
+      {paymentModalTickets.length > 0 && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl space-y-3 text-xs my-auto">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-2">
+              <h3 className="text-sm font-black text-[#064E3B]">Thanh toán cọc 50% giữ chỗ</h3>
+              <button type="button" onClick={() => choosePayLater(paymentModalCodes)} className="p-1 rounded-lg bg-stone-100"><X className="w-4 h-4" /></button>
+            </div>
+
+            <div className="bg-[#FAFAF7] rounded-2xl border border-stone-200 p-3 flex flex-col items-center space-y-2">
+              <img
+                src={getVietQrUrl(modalTotalDeposit, modalTransferContent)}
+                alt="QR MB Bank cọc 50%"
+                className="w-48 h-48 object-contain rounded-xl bg-white p-1 border"
+              />
+              <a
+                href={getVietQrUrl(modalTotalDeposit, modalTransferContent)}
+                download={`QR-Coc-${paymentModalCodes[0]}.png`}
+                target="_blank"
+                rel="noreferrer"
+                className="min-h-[34px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#064E3B] font-black inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" /> Lưu ảnh QR về máy (Dùng cho 1 điện thoại)
+              </a>
+            </div>
+
+            <div className="space-y-1.5">
+              {[
+                { k: 'stk', label: `${BRAND.bankName} • ${BRAND.accountHolder}`, val: BRAND.accountNumber, display: BRAND.accountNumber },
+                { k: 'amt', label: 'Số tiền cọc 50%', val: String(modalTotalDeposit), display: formatVND(modalTotalDeposit) },
+                { k: 'msg', label: 'Nội dung chuyển khoản', val: modalTransferContent, display: modalTransferContent },
+              ].map((row) => (
+                <div key={row.k} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[#FAFAF7] border border-stone-200">
+                  <div className="min-w-0">
+                    <p className="text-[10px] text-stone-500 font-bold">{row.label}</p>
+                    <p className="font-black text-stone-900 truncate">{row.display}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyOneTap(row.k, row.val, row.label)}
+                    className={`min-h-[32px] px-2.5 rounded-lg font-black shrink-0 ${copiedKey === row.k ? 'bg-emerald-600 text-white' : 'bg-white border border-stone-300 text-[#064E3B]'}`}
+                  >
+                    {copiedKey === row.k ? '✓ Đã copy' : 'Copy'}
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => confirmBillSent(paymentModalCodes)}
+                className="min-h-[44px] rounded-2xl bg-[#064E3B] text-white font-black"
+              >
+                Xác nhận thanh toán
+              </button>
+              <button
+                type="button"
+                onClick={() => choosePayLater(paymentModalCodes)}
+                className="min-h-[44px] rounded-2xl bg-stone-100 text-stone-800 font-extrabold"
+              >
+                Thanh toán sau
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL ĐỌC BÀI VIẾT */}
+      {readingArticle && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3">
+          <div className="bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl">
+            <img src={readingArticle.cover} alt={readingArticle.title} className="w-full aspect-video object-cover" />
+            <div className="p-5 space-y-3 text-xs">
+              <div className="flex justify-between items-start gap-2">
+                <h3 className="text-base font-black text-[#064E3B]">{readingArticle.title}</h3>
+                <button type="button" onClick={() => setReadingArticle(null)} className="p-1 rounded-lg bg-stone-100"><X className="w-4 h-4" /></button>
+              </div>
+              <p className="text-stone-700 whitespace-pre-line leading-relaxed">{readingArticle.content}</p>
+              <button type="button" onClick={() => { setReadingArticle(null); switchTab('booking'); }} className="w-full min-h-[40px] rounded-2xl bg-[#064E3B] text-white font-black">
+                Đặt vé QT Limousine đi Mộc Châu ngay
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LIGHTBOX POSE DÁNG + LƯỚI 3×3 CĂN GÓC */}
+      {lightboxImg && (
+        <div className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-3">
+          <div className="max-w-md w-full space-y-3">
+            <div className="flex justify-between items-center text-white text-xs">
+              <span className="font-black">{lightboxImg.spot}</span>
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setShowGrid3x3((v) => !v)} className="px-3 py-1 rounded-xl bg-white/20 font-bold">
+                  {showGrid3x3 ? 'Ẩn lưới 3×3' : 'Hiện lưới 3×3'}
+                </button>
+                <button type="button" onClick={() => setLightboxImg(null)} className="p-1.5 rounded-xl bg-white/20"><X className="w-4 h-4" /></button>
+              </div>
+            </div>
+            <div className="relative rounded-2xl overflow-hidden aspect-[3/4] bg-black">
+              <img src={lightboxImg.img} alt={lightboxImg.title} className="w-full h-full object-cover" />
+              {showGrid3x3 && (
+                <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none">
+                  {Array.from({ length: 9 }).map((_, i) => (
+                    <div key={i} className="border border-white/45" />
+                  ))}
+                </div>
+              )}
+            </div>
+            <p className="text-center text-white/90 text-xs font-semibold">{lightboxImg.title}</p>
+          </div>
+        </div>
+      )}
+
+      {/* MOBILE BOTTOM NAVIGATION */}
+      <nav className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t border-stone-200 grid grid-cols-4 h-14 text-[10px] font-extrabold">
+        {[
+          { id: 'home', label: 'Trang chủ', icon: Sun },
+          { id: 'booking', label: 'Đặt vé', icon: Bus },
+          { id: 'explore', label: 'Khám phá', icon: Compass },
+          { id: 'account', label: activeCustomer ? 'Hội viên' : 'Vé & TK', icon: User },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button key={item.id} type="button" onClick={() => switchTab(item.id)} className={`flex flex-col items-center justify-center gap-0.5 ${active ? 'text-[#064E3B]' : 'text-stone-500'}`}>
+              <Icon className="w-4 h-4" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}
