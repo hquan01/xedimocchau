@@ -26,6 +26,7 @@ export default function PrivateCharterQuotesManagement({ bookings, onRefresh }: 
         <p className="text-sm font-bold">{b.passengerName}</p><a className="inline-flex items-center gap-2 text-sm text-emerald-800 font-semibold" href={"tel:" + b.passengerPhone}><Phone className="w-4 h-4"/>{b.passengerPhone}</a>
         <p className="text-xs text-stone-700"><MapPin className="w-3.5 h-3.5 inline"/> Đón: {b.pickupPoint}</p><p className="text-xs text-stone-700"><MapPin className="w-3.5 h-3.5 inline"/> Trả: {b.dropoffPoint}</p>
         {b.notes && <p className="text-xs text-stone-500">Ghi chú: {b.notes}</p>}
+        {b.charterQuoteStatus === "quoted" && <a href={"https://zalo.me/" + b.passengerPhone.replace(/[^0-9]/g,"")} target="_blank" rel="noreferrer" className="inline-flex items-center justify-center w-full rounded-xl border border-sky-200 bg-sky-50 text-sky-900 p-2.5 text-xs font-bold">Mở Zalo để gửi mã yêu cầu và báo giá cho khách</a>}
         {b.charterQuoteStatus !== "accepted" ? <div className="space-y-2 border-t pt-3">
           <label className="block text-xs font-bold text-stone-600">Giá báo cho khách (VNĐ)</label>
           <input inputMode="numeric" value={amounts[b.id] ?? (b.charterQuoteAmount ? String(b.charterQuoteAmount) : "")} onChange={e=>setAmounts(p=>({...p,[b.id]:e.target.value.replace(/[^0-9]/g,"")}))} placeholder="Ví dụ: 2500000" className="w-full border rounded-xl p-3 text-sm font-bold"/>
