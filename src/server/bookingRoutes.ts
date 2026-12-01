@@ -219,14 +219,24 @@ export async function withStoreLock<T>(
   fn: (store: BookingEngineStore) => Promise<T> | T
 ): Promise<T> {
   const run = storeQueue.then(async () => {
-    const store = loadStoreFromDisk();
-    const result = await fn(store);
-    if (process.env.VERCEL) {
-      await saveEncryptedGitHubStore(store);
-    } else {
-      saveStoreToDisk(store);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      // Refresh the durable snapshot before every mutation so separate Vercel
+      // instances do not allocate the same ticket sequence from stale memory.
+      const store = process.env.VERCEL ? await loadEncryptedGitHubStore() : loadStoreFromDisk();
+      const result = await fn(store);
+      try {
+        if (process.env.VERCEL) {
+          await saveEncryptedGitHubStore(store);
+        } else {
+          saveStoreToDisk(store);
+        }
+        storeCache = store;
+        return result;
+      } catch (err: any) {
+        if (err?.code !== "GITHUB_STORE_CONFLICT" || attempt === 2) throw err;
+      }
     }
-    return result;
+    throw new Error("Không thể đồng bộ dữ liệu đặt vé. Vui lòng thử lại.");
   });
   storeQueue = run.then(
     () => undefined,
@@ -324,7 +334,7 @@ async function loadEncryptedGitHubStore(): Promise<BookingEngineStore> {
 }
 
 async function saveEncryptedGitHubStore(store: BookingEngineStore): Promise<void> {
-  const { response: current } = await githubStoreRequest("GET");
+  const { response: current, cfg } = await githubStoreRequest("GET");
   let sha: string | undefined;
   if (current.ok) {
     const file = await current.json() as { sha?: string };
@@ -332,7 +342,6 @@ async function saveEncryptedGitHubStore(store: BookingEngineStore): Promise<void
   } else if (current.status !== 404) {
     throw new Error(`Không kiểm tra được phiên bản dữ liệu đặt vé (GitHub ${current.status}).`);
   }
-  const { cfg } = await githubStoreRequest("GET");
   const content = Buffer.from(encryptBookingStore(store, cfg.key), "utf8").toString("base64");
   const { response } = await githubStoreRequest("PUT", {
     message: "chore(data): save encrypted booking engine state",
@@ -342,7 +351,9 @@ async function saveEncryptedGitHubStore(store: BookingEngineStore): Promise<void
   });
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    throw new Error(`Không lưu được dữ liệu đặt vé an toàn (GitHub ${response.status}). ${detail.slice(0, 180)}`);
+    const error: any = new Error(`Không lưu được dữ liệu đặt vé an toàn (GitHub ${response.status}). ${detail.slice(0, 180)}`);
+    if (response.status === 409 || response.status === 422) error.code = "GITHUB_STORE_CONFLICT";
+    throw error;
   }
   const saved = await response.json() as { content?: { sha?: string } };
   githubStoreSha = saved.content?.sha || null;
