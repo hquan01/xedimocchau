@@ -952,7 +952,7 @@ export default function QTMocChauDemo() {
       try {
         const result = await createCharterQuoteRequest({
           passengerName: passengerName.trim(), passengerPhone: passengerPhone.trim(), travelDate: outDate,
-          departureTime: outTime, routeSelection: outDirection, charterVehicle, pickupPoint: charterPickup.trim(),
+          departureTime: outTime, routeSelection: "CUSTOM", charterVehicle, pickupPoint: charterPickup.trim(),
           dropoffPoint: charterDropoff.trim(), notes: passengerNote.trim(),
         });
         const requestCode = result.booking.charterRequestCode || result.booking.id;
@@ -1121,7 +1121,7 @@ export default function QTMocChauDemo() {
           legType: b.legType === 'outbound' ? 'Chiều đi' : b.legType === 'return' ? 'Chiều về' : 'Một chiều',
           serviceType: b.type === 'shared_car' ? 'shared' : b.type === 'private_charter' ? 'charter' : 'limousine',
           tripId: b.id, direction: b.routeSelection || 'HN_MC',
-          routeLabel: b.routeSelection === 'MC_HN' ? 'Mộc Châu → Hà Nội' : 'Hà Nội → Mộc Châu',
+          routeLabel: b.type === 'private_charter' ? 'Bao xe riêng · Theo lộ trình khách yêu cầu' : b.routeSelection === 'MC_HN' ? 'Mộc Châu → Hà Nội' : 'Hà Nội → Mộc Châu',
           date: b.travelDate, time: b.departureTime || '', seats: b.seatCount || 1,
           passengerName: b.passengerName, passengerPhone: b.passengerPhone,
           pickupLabel: b.pickupPoint, dropoffLabel: b.dropoffPoint,
@@ -1201,7 +1201,6 @@ export default function QTMocChauDemo() {
           <p className="sm:col-span-2"><strong>Điểm trả:</strong> {hideAddress ? maskAddress(t.dropoffLabel) : t.dropoffLabel}</p>
           {t.note && <p className="sm:col-span-2 text-stone-500"><strong>Ghi chú:</strong> {t.note}</p>}
           {isCharterRequest && <p className="sm:col-span-2 text-amber-800 font-bold">{t.charterQuoteStatus === 'quoted' ? 'Nhà xe đã gửi báo giá. Vui lòng xem giá và xác nhận bên dưới.' : 'Yêu cầu đã gửi. Nhà xe sẽ kiểm tra lịch trình và gửi báo giá.'}</p>}
-          {isCharterRequest && t.charterQuoteMessage && <p className="sm:col-span-2 text-stone-600"><strong>Ghi chú báo giá:</strong> {t.charterQuoteMessage}</p>}
           {isCharterRequest && t.charterQuoteMessage && <p className="sm:col-span-2 text-stone-600"><strong>Thông tin báo giá:</strong> {t.charterQuoteMessage}</p>}
         </div>
 
@@ -1226,7 +1225,21 @@ export default function QTMocChauDemo() {
               try {
                 const result = await confirmCharterQuoteApi({ requestCode: t.charterRequestCode || t.ticketCode, passengerPhone: t.passengerPhone });
                 const b = result.booking;
-                setGuestLookupTickets(prev => prev.map(x => x.id === t.id ? { ...x, ticketCode: b.ticketCode, finalTotal: b.totalPrice, depositRequired: b.requiredDepositAmount, status: TICKET_STATUSES.PENDING_PAYMENT, charterQuoteStatus: 'accepted', charterQuoteAmount: b.totalPrice } : x));
+                const issuedTicket = {
+                  id: b.id, serverBookingId: b.id, ticketCode: b.ticketCode,
+                  legType: 'Một chiều', serviceType: 'charter', charterQuoteStatus: 'accepted',
+                  charterVehicle: b.charterVehicle, charterQuoteAmount: b.totalPrice,
+                  tripId: b.id, direction: 'CUSTOM', routeLabel: 'Bao xe riêng · Theo lộ trình khách yêu cầu',
+                  date: b.travelDate, time: b.departureTime, seats: b.seatCount || 1,
+                  passengerName: b.passengerName, passengerPhone: b.passengerPhone,
+                  pickupLabel: b.pickupPoint, dropoffLabel: b.dropoffPoint,
+                  baseFareTotal: b.baseFareAmount || b.totalPrice, surchargeTotal: 0, promoDiscount: 0,
+                  finalTotal: b.totalPrice, depositRequired: b.requiredDepositAmount, depositPaid: b.depositAmount || 0,
+                  status: TICKET_STATUSES.PENDING_PAYMENT, holdExpiresAt: b.holdExpiresAt,
+                  note: b.notes || t.note || '', history: [{ at: 'Vừa xong', text: 'Khách xác nhận báo giá; hệ thống phát hành vé chính thức.' }],
+                };
+                setTickets(prev => [issuedTicket, ...prev.filter(x => x.serverBookingId !== b.id && x.id !== b.id)]);
+                setGuestLookupTickets(prev => prev.map(x => x.id === t.id ? { ...x, ...issuedTicket } : x));
                 setRecentTicketCodes([b.ticketCode]);
                 setPaymentModalCodes([b.ticketCode]);
                 showToast('success', 'Bạn đã xác nhận báo giá. Vé chính thức đã được tạo.');
@@ -1637,11 +1650,15 @@ export default function QTMocChauDemo() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       <div>
-                        <label className="font-bold text-stone-600 block mb-1">Tuyến đường</label>
-                        <select value={outDirection} onChange={(e) => setOutDirection(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7] font-bold">
-                          <option value="HN_MC">Hà Nội → Mộc Châu</option>
-                          <option value="MC_HN">Mộc Châu → Hà Nội</option>
-                        </select>
+                        <label className="font-bold text-stone-600 block mb-1">{serviceType === 'charter' ? 'Lộ trình bao xe' : 'Tuyến đường'}</label>
+                        {serviceType === 'charter' ? (
+                          <div className="w-full min-h-[40px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 font-bold flex items-center">Theo điểm đón và điểm trả bạn nhập</div>
+                        ) : (
+                          <select value={outDirection} onChange={(e) => setOutDirection(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7] font-bold">
+                            <option value="HN_MC">Hà Nội → Mộc Châu</option>
+                            <option value="MC_HN">Mộc Châu → Hà Nội</option>
+                          </select>
+                        )}
                       </div>
                       <div>
                         <label className="font-bold text-stone-600 block mb-1">Ngày đi ({outCalc.peakLabel})</label>
@@ -1760,9 +1777,12 @@ export default function QTMocChauDemo() {
                   <div className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3">
                     <h2 className="text-sm font-black text-[#064E3B] border-b border-stone-100 pb-2">2. Điểm đón & Điểm trả</h2>
                     {serviceType === 'charter' ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <input type="text" placeholder="Địa chỉ điểm đón..." value={charterPickup} onChange={(e) => setCharterPickup(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
-                        <input type="text" placeholder="Địa chỉ điểm trả..." value={charterDropoff} onChange={(e) => setCharterDropoff(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
+                      <div className="space-y-2">
+                        <p className="text-xs text-stone-500">Không giới hạn Hà Nội – Mộc Châu. Bạn có thể nhập địa chỉ ở bất kỳ tỉnh/thành nào và ghi nhiều điểm theo thứ tự.</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <textarea rows={3} placeholder="Điểm đón: địa chỉ, tỉnh/thành phố; có thể ghi nhiều điểm..." value={charterPickup} onChange={(e) => setCharterPickup(e.target.value)} className="w-full min-h-[82px] p-3 rounded-xl border border-stone-300 bg-[#FAFAF7] resize-y" />
+                          <textarea rows={3} placeholder="Điểm trả: địa chỉ, tỉnh/thành phố; có thể ghi nhiều điểm..." value={charterDropoff} onChange={(e) => setCharterDropoff(e.target.value)} className="w-full min-h-[82px] p-3 rounded-xl border border-stone-300 bg-[#FAFAF7] resize-y" />
+                        </div>
                       </div>
                     ) : (
                       (() => {
