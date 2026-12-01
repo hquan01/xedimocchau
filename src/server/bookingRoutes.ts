@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
 import { getApps, initializeApp, applicationDefault, cert, type App } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
@@ -186,6 +186,9 @@ function loadStoreFromDisk(): BookingEngineStore {
 }
 
 function saveStoreToDisk(store: BookingEngineStore): void {
+  // Vercel serverless filesystems are read-only outside /tmp. Production data is
+  // persisted in the encrypted GitHub data repository below, not in the bundle.
+  if (process.env.VERCEL) return;
   const storeDir = getStoreDir();
   const storeFile = getStoreFile();
   fs.mkdirSync(storeDir, { recursive: true });
@@ -218,7 +221,11 @@ export async function withStoreLock<T>(
   const run = storeQueue.then(async () => {
     const store = loadStoreFromDisk();
     const result = await fn(store);
-    saveStoreToDisk(store);
+    if (process.env.VERCEL) {
+      await saveEncryptedGitHubStore(store);
+    } else {
+      saveStoreToDisk(store);
+    }
     return result;
   });
   storeQueue = run.then(
@@ -227,6 +234,132 @@ export async function withStoreLock<T>(
   );
   return run;
 }
+
+
+const GITHUB_STORE_FILE = "github-data/bookings/booking-engine.enc.json";
+let githubStoreSha: string | null = null;
+
+function getGitHubStoreConfig() {
+  const token = process.env.GITHUB_DATA_TOKEN?.trim();
+  const repo = process.env.GITHUB_DATA_REPO?.trim();
+  const branch = process.env.GITHUB_DATA_BRANCH?.trim() || "main";
+  const secret = process.env.GITHUB_DATA_ENCRYPTION_KEY?.trim();
+  if (!token || !repo || !secret) throw new Error("Máy chủ chưa cấu hình kho dữ liệu đặt vé an toàn.");
+  const key = /^[a-f0-9]{64}$/i.test(secret)
+    ? Buffer.from(secret, "hex")
+    : Buffer.from(secret, "base64").length === 32
+      ? Buffer.from(secret, "base64")
+      : createHash("sha256").update(secret).digest();
+  return { token, repo, branch, key };
+}
+
+function encryptBookingStore(store: BookingEngineStore, key: Buffer): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key, iv);
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(store), "utf8"), cipher.final()]);
+  return JSON.stringify({
+    version: 1,
+    algorithm: "aes-256-gcm",
+    iv: iv.toString("base64"),
+    tag: cipher.getAuthTag().toString("base64"),
+    data: encrypted.toString("base64"),
+  });
+}
+
+function decryptBookingStore(payloadText: string, key: Buffer): BookingEngineStore {
+  const payload = JSON.parse(payloadText) as { version?: number; iv?: string; tag?: string; data?: string };
+  if (payload.version !== 1 || !payload.iv || !payload.tag || !payload.data) throw new Error("Dữ liệu đặt vé mã hóa không đúng định dạng.");
+  const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(payload.iv, "base64"));
+  decipher.setAuthTag(Buffer.from(payload.tag, "base64"));
+  const plain = Buffer.concat([decipher.update(Buffer.from(payload.data, "base64")), decipher.final()]).toString("utf8");
+  const parsed = JSON.parse(plain) as Partial<BookingEngineStore>;
+  const base = createInitialStore();
+  return {
+    ...base, ...parsed,
+    bookings: parsed.bookings || {},
+    ticketSequences: parsed.ticketSequences || {},
+    tripOps: parsed.tripOps || {},
+    vehicles: parsed.vehicles && Object.keys(parsed.vehicles).length ? parsed.vehicles : base.vehicles,
+    drivers: parsed.drivers && Object.keys(parsed.drivers).length ? parsed.drivers : base.drivers,
+    customerNotes: parsed.customerNotes || {},
+    reservedCredits: parsed.reservedCredits || {},
+    coupons: parsed.coupons || {},
+    limousineConfig: { ...base.limousineConfig, ...(parsed.limousineConfig || {}), mocChauZones: parsed.limousineConfig?.mocChauZones || DEFAULT_MOC_CHAU_ZONES },
+    usedTransactionCodes: parsed.usedTransactionCodes || {},
+    transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+    debts: Array.isArray(parsed.debts) ? parsed.debts : [],
+    auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+  };
+}
+
+async function githubStoreRequest(method: "GET" | "PUT", body?: unknown) {
+  const cfg = getGitHubStoreConfig();
+  const url = `https://api.github.com/repos/${cfg.repo}/contents/${GITHUB_STORE_FILE}`;
+  const response = await fetch(url, {
+    method,
+    headers: {
+      Authorization: `Bearer ${cfg.token}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+      "Content-Type": "application/json",
+      "User-Agent": "QT-Limousine-Booking-Engine",
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  return { response, cfg };
+}
+
+async function loadEncryptedGitHubStore(): Promise<BookingEngineStore> {
+  const { response, cfg } = await githubStoreRequest("GET");
+  if (response.status === 404) {
+    githubStoreSha = null;
+    return createInitialStore();
+  }
+  if (!response.ok) throw new Error(`Không đọc được kho dữ liệu đặt vé (GitHub ${response.status}).`);
+  const file = await response.json() as { content?: string; sha?: string };
+  if (!file.content || !file.sha) throw new Error("Kho dữ liệu đặt vé trả về tệp rỗng.");
+  githubStoreSha = file.sha;
+  const encryptedText = Buffer.from(file.content.replace(/\\s/g, ""), "base64").toString("utf8");
+  return decryptBookingStore(encryptedText, cfg.key);
+}
+
+async function saveEncryptedGitHubStore(store: BookingEngineStore): Promise<void> {
+  const { response: current } = await githubStoreRequest("GET");
+  let sha: string | undefined;
+  if (current.ok) {
+    const file = await current.json() as { sha?: string };
+    sha = file.sha;
+  } else if (current.status !== 404) {
+    throw new Error(`Không kiểm tra được phiên bản dữ liệu đặt vé (GitHub ${current.status}).`);
+  }
+  const { cfg } = await githubStoreRequest("GET");
+  const content = Buffer.from(encryptBookingStore(store, cfg.key), "utf8").toString("base64");
+  const { response } = await githubStoreRequest("PUT", {
+    message: "chore(data): save encrypted booking engine state",
+    branch: cfg.branch,
+    content,
+    ...(sha ? { sha } : {}),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`Không lưu được dữ liệu đặt vé an toàn (GitHub ${response.status}). ${detail.slice(0, 180)}`);
+  }
+  const saved = await response.json() as { content?: { sha?: string } };
+  githubStoreSha = saved.content?.sha || null;
+}
+
+
+bookingRouter.use(async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    if (process.env.VERCEL && !storeCache) {
+      storeCache = await loadEncryptedGitHubStore();
+    }
+    next();
+  } catch (err: any) {
+    console.error("[BookingEngine] Persistent store initialization failed:", err?.message || err);
+    res.status(503).json({ error: err?.message || "Kho dữ liệu đặt vé hiện chưa sẵn sàng. Vui lòng thử lại." });
+  }
+});
 
 export function resetStoreForTest(): void {
   storeCache = createInitialStore();
@@ -1231,7 +1364,7 @@ bookingRouter.post("/bookings/charter-request", async (req: Request, res: Respon
       const seats = Number((charterVehicle.match(/(4|7|9|11|16)/) || [])[1] || 4);
       const bk: Booking = {
         id, charterRequestCode: requestCode, type: "private_charter", bookingDate: nowIso,
-        travelDate, departureTime, routeSelection: routeSelection === "MC_HN" ? "MC_HN" : "HN_MC",
+        travelDate, departureTime, routeSelection: "CUSTOM",
         passengerName: passengerName.trim(), passengerPhone: normalizePhoneKey(passengerPhone),
         passengerEmail: "", pickupPoint: pickupPoint.trim(), dropoffPoint: dropoffPoint.trim(),
         totalPrice: 0, requiredDepositAmount: 0, depositAmount: 0, status: "pending",
