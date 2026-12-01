@@ -1417,7 +1417,7 @@ function ExistingApp() {
 const QTMocChauStandalone = lazy(() => import("./standalone/QTMocChauStandalone"));
 
 export default function App() {
-  const path = window.location.pathname.replace(/\\/+$/, "") || "/";
+  const path = window.location.pathname.replace(/\/+$/, "") || "/";
   // Keep the established, server-authenticated operator portal and the previous site reachable.
   if (path === "/admin" || path.startsWith("/admin/") || path === "/legacy") {
     return <ExistingApp />;
