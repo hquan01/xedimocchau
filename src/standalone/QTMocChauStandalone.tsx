@@ -1250,14 +1250,14 @@ export default function QTMocChauDemo() {
               </button>
             </>
           )}
-          <button
+          {!isCharterRequest && (          <button
             type="button"
             onClick={() => downloadTicketPNG(t)}
             className="min-h-[38px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#064E3B] font-extrabold text-xs inline-flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" />
             <span>Tải ảnh thẻ vé (PNG)</span>
-          </button>
+          </button>)}
           <a
             href={BRAND.zaloLink}
             target="_blank"
