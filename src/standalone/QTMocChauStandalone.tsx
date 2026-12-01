@@ -2957,13 +2957,17 @@ export default function QTMocChauDemo() {
               ))}
             </div>
 
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] leading-relaxed text-emerald-900">
+              Sau khi chuyển khoản, bấm xác nhận để mở Zalo QT Limousine và gửi ảnh bill.
+              Vé chỉ được xác nhận chính thức sau khi Admin đối chiếu tiền về tài khoản.
+            </div>
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button
                 type="button"
                 onClick={() => confirmBillSent(paymentModalCodes)}
                 className="min-h-[44px] rounded-2xl bg-[#064E3B] text-white font-black"
               >
-                Xác nhận thanh toán
+                Xác nhận & gửi bill Zalo
               </button>
               <button
                 type="button"
