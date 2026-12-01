@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { createServerBooking, submitPaymentProofApi, lookupBookingsApi } from '../lib/bookingApi';
+import { createServerBooking, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
 import {
   Phone,
   MessageCircle,
@@ -689,6 +689,7 @@ export default function QTMocChauDemo() {
 
   // Post-booking & QR Modal
   const [recentTicketCodes, setRecentTicketCodes] = useState([]);
+  const [recentCharterRequestCode, setRecentCharterRequestCode] = useState('');
   const [paymentModalCodes, setPaymentModalCodes] = useState([]);
   const [copiedKey, setCopiedKey] = useState('');
 
@@ -947,9 +948,20 @@ export default function QTMocChauDemo() {
       return;
     }
     if (serviceType === 'charter') {
-      window.open(BRAND.zaloLink, '_blank');
-      resetTransientInputs(false);
-      showToast('success', `Đã chuyển yêu cầu Bao xe riêng tới Zalo Admin ${BRAND.zaloPhone}!`);
+      if (!charterPickup.trim() || !charterDropoff.trim()) { showToast('error', 'Vui lòng nhập đầy đủ địa chỉ điểm đón và điểm trả.'); return; }
+      try {
+        const result = await createCharterQuoteRequest({
+          passengerName: passengerName.trim(), passengerPhone: passengerPhone.trim(), travelDate: outDate,
+          departureTime: outTime, routeSelection: outDirection, charterVehicle, pickupPoint: charterPickup.trim(),
+          dropoffPoint: charterDropoff.trim(), notes: passengerNote.trim(),
+        });
+        const requestCode = result.booking.charterRequestCode || result.booking.id;
+        setRecentCharterRequestCode(requestCode);
+        setGuestCodeLookup(requestCode);
+        setGuestPhoneLookup(passengerPhone.trim());
+        resetTransientInputs(false);
+        showToast('success', 'Đã gửi yêu cầu báo giá bao xe. Chưa tạo vé và chưa thu tiền.');
+      } catch (error) { showToast('error', error?.message || 'Chưa gửi được yêu cầu báo giá. Vui lòng thử lại.'); }
       return;
     }
     if (serviceType === 'shared') {
@@ -1104,16 +1116,17 @@ export default function QTMocChauDemo() {
         const result = await lookupBookingsApi(codeQ ? { ticketCode: codeQ } : { phone: phoneQ });
         if (!active) return;
         const rows = (result.bookings || []).map((b) => ({
-          id: b.id, serverBookingId: b.id, ticketCode: b.ticketCode || b.id,
+          id: b.id, serverBookingId: b.id, ticketCode: b.ticketCode || b.charterRequestCode || b.id,
+          charterRequestCode: b.charterRequestCode, charterVehicle: b.charterVehicle, charterQuoteStatus: b.charterQuoteStatus, charterQuoteAmount: b.charterQuoteAmount, charterQuoteMessage: b.charterQuoteMessage,
           legType: b.legType === 'outbound' ? 'Chiều đi' : b.legType === 'return' ? 'Chiều về' : 'Một chiều',
-          serviceType: b.type === 'shared_car' ? 'shared' : 'limousine',
+          serviceType: b.type === 'shared_car' ? 'shared' : b.type === 'private_charter' ? 'charter' : 'limousine',
           tripId: b.id, direction: b.routeSelection || 'HN_MC',
           routeLabel: b.routeSelection === 'MC_HN' ? 'Mộc Châu → Hà Nội' : 'Hà Nội → Mộc Châu',
           date: b.travelDate, time: b.departureTime || '', seats: b.seatCount || 1,
           passengerName: b.passengerName, passengerPhone: b.passengerPhone,
           pickupLabel: b.pickupPoint, dropoffLabel: b.dropoffPoint,
           baseFareTotal: b.baseFareAmount || b.totalPrice, surchargeTotal: (b.pickupSurcharge || 0) + (b.dropoffSurcharge || 0),
-          promoDiscount: b.discountAmount || 0, finalTotal: b.totalPrice,
+          promoDiscount: b.discountAmount || 0, finalTotal: b.totalPrice || b.charterQuoteAmount || 0,
           depositRequired: b.requiredDepositAmount || Math.round((b.totalPrice || 0) * 0.5),
           depositPaid: b.depositAmount || 0,
           status: b.status === 'confirmed' || b.status === 'success' ? TICKET_STATUSES.CONFIRMED
@@ -1158,6 +1171,7 @@ export default function QTMocChauDemo() {
     const { hideAddress = false, showPostActions = false } = options;
     const dep = t.depositRequired || Math.round((t.finalTotal || 0) * 0.5);
     const rem = Math.max(0, (t.finalTotal || 0) - dep);
+    const isCharterRequest = t.serviceType === 'charter' && t.charterQuoteStatus !== 'accepted';
     const isUnpaid = t.status === TICKET_STATUSES.PENDING_PAYMENT;
     const badgeCls =
       t.status === TICKET_STATUSES.CONFIRMED || t.status === TICKET_STATUSES.COMPLETED
@@ -1172,9 +1186,9 @@ export default function QTMocChauDemo() {
       <div key={t.ticketCode} className="bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-2.5">
           <div>
-            <span className="text-sm sm:text-base font-black text-[#064E3B]">{t.ticketCode}</span>
+            <span className="text-sm sm:text-base font-black text-[#064E3B]">{isCharterRequest ? (t.charterRequestCode || t.ticketCode) : t.ticketCode}</span>
             <span className="ml-2 px-2 py-0.5 rounded-lg bg-stone-100 text-[10px] font-bold text-stone-600">
-              {t.serviceType === 'shared' ? 'Xe ghép 24/24' : 'QT Limousine VIP'} • {t.legType}
+              {t.serviceType === 'shared' ? 'Xe ghép 24/24' : t.serviceType === 'charter' ? 'Bao xe riêng' : 'QT Limousine VIP'} • {t.legType}
             </span>
           </div>
           <span className={`px-2.5 py-1 rounded-full text-[11px] font-black ${badgeCls}`}>{t.status}</span>
@@ -1182,28 +1196,41 @@ export default function QTMocChauDemo() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-stone-700">
           <p><strong>Hành khách:</strong> {t.passengerName} ({t.passengerPhone})</p>
-          <p><strong>Hành trình:</strong> {t.routeLabel} • <strong>{t.time}</strong> ({formatDisplayDate(t.date)}) • <strong>{t.seats} ghế</strong></p>
+          <p><strong>Lịch trình:</strong> {t.routeLabel} • <strong>{t.time}</strong> ({formatDisplayDate(t.date)}) • <strong>{t.charterVehicle || `${t.seats} ghế`}</strong></p>
           <p className="sm:col-span-2"><strong>Điểm đón:</strong> {hideAddress ? maskAddress(t.pickupLabel) : t.pickupLabel}</p>
           <p className="sm:col-span-2"><strong>Điểm trả:</strong> {hideAddress ? maskAddress(t.dropoffLabel) : t.dropoffLabel}</p>
           {t.note && <p className="sm:col-span-2 text-stone-500"><strong>Ghi chú:</strong> {t.note}</p>}
+          {isCharterRequest && <p className="sm:col-span-2 text-amber-800 font-bold">{t.charterQuoteStatus === 'quoted' ? 'Nhà xe đã gửi báo giá. Vui lòng xem giá và xác nhận bên dưới.' : 'Yêu cầu đã gửi. Nhà xe sẽ kiểm tra lịch trình và gửi báo giá.'}</p>}
         </div>
 
         <div className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
           <div>
             <span className="text-stone-500 block">Tổng tiền vé</span>
-            <strong className="text-sm text-stone-900">{formatVND(t.finalTotal)}</strong>
+            <strong className="text-sm text-stone-900">{isCharterRequest && t.charterQuoteStatus !== 'quoted' ? 'Đang chờ báo giá' : formatVND(t.finalTotal)}</strong>
           </div>
           <div>
             <span className="text-[#064E3B] block font-bold">Tiền cọc (50%)</span>
-            <strong className="text-sm text-[#064E3B]">{formatVND(dep)}</strong>
+            <strong className="text-sm text-[#064E3B]">{isCharterRequest ? (t.charterQuoteStatus === 'quoted' ? formatVND(Math.round((t.charterQuoteAmount || t.finalTotal || 0) * 0.5)) : 'Chưa xác định') : formatVND(dep)}</strong>
           </div>
           <div>
             <span className="text-amber-900 block font-bold">Còn lại thanh toán (Tổng - Cọc)</span>
-            <strong className="text-sm text-amber-900">{formatVND(rem)}</strong>
+            <strong className="text-sm text-amber-900">{isCharterRequest ? (t.charterQuoteStatus === 'quoted' ? formatVND(Math.round((t.charterQuoteAmount || t.finalTotal || 0) * 0.5)) : 'Chưa xác định') : formatVND(rem)}</strong>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-2 pt-1">
+          {isCharterRequest && t.charterQuoteStatus === 'quoted' && (
+            <button type="button" onClick={async () => {
+              try {
+                const result = await confirmCharterQuoteApi({ requestCode: t.charterRequestCode || t.ticketCode, passengerPhone: t.passengerPhone });
+                const b = result.booking;
+                setGuestLookupTickets(prev => prev.map(x => x.id === t.id ? { ...x, ticketCode: b.ticketCode, finalTotal: b.totalPrice, depositRequired: b.requiredDepositAmount, status: TICKET_STATUSES.PENDING_PAYMENT, charterQuoteStatus: 'accepted', charterQuoteAmount: b.totalPrice } : x));
+                setRecentTicketCodes([b.ticketCode]);
+                setPaymentModalCodes([b.ticketCode]);
+                showToast('success', 'Bạn đã xác nhận báo giá. Vé chính thức đã được tạo.');
+              } catch (error) { showToast('error', error?.message || 'Không xác nhận được báo giá.'); }
+            }} className="min-h-[42px] px-4 rounded-xl bg-[#064E3B] text-white font-black text-xs">Đồng ý báo giá & tạo vé</button>
+          )}
           {showPostActions && isUnpaid && (
             <>
               <button
@@ -1506,6 +1533,13 @@ export default function QTMocChauDemo() {
       {/* =============================================================== */}
       {activeTab === 'booking' && (
         <main className="max-w-6xl mx-auto px-3 sm:px-5 pt-3 space-y-4 text-xs">
+          {recentCharterRequestCode && (
+            <div className="mb-4 p-4 rounded-2xl border border-amber-300 bg-amber-50 space-y-2">
+              <p className="font-black text-amber-950">Đã nhận yêu cầu báo giá bao xe riêng</p>
+              <p className="text-sm text-amber-900">Mã yêu cầu: <strong className="text-lg">{recentCharterRequestCode}</strong></p>
+              <p className="text-xs text-amber-800">Lưu mã này. Khi nhà xe báo giá, nhập mã yêu cầu và số điện thoại ở mục Tra cứu vé để xem giá và xác nhận. Chưa có vé và chưa phát sinh thanh toán.</p>
+            </div>
+          )}
           {recentTicketCodes.length > 0 ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
