@@ -82,6 +82,13 @@ export interface Booking {
   ticketCode?: string; // Sequential QTYYYYMMDDNNN generated immediately on booking submit
   userId?: string;
   type: 'limousine' | 'combo' | 'shared_car' | 'private_charter';
+  charterRequestCode?: string;
+  charterVehicle?: string;
+  charterQuoteStatus?: 'pending_quote' | 'quoted' | 'accepted' | 'declined';
+  charterQuoteAmount?: number;
+  charterQuoteMessage?: string;
+  charterQuoteSentAt?: string;
+  charterQuoteAcceptedAt?: string;
   bookingDate: string;
   travelDate: string;
   returnDate?: string;
