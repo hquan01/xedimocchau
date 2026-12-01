@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { createServerBooking, submitPaymentProofApi } from '../lib/bookingApi';
+import { createServerBooking, submitPaymentProofApi, lookupBookingsApi } from '../lib/bookingApi';
 import {
   Phone,
   MessageCircle,
@@ -576,36 +576,10 @@ export default function QTMocChauDemo() {
   const [holidays, setHolidays] = useState(saved?.holidays || DEFAULT_HOLIDAYS);
   const [tripOverrides, setTripOverrides] = useState(saved?.tripOverrides || {});
   const [offlineLocks, setOfflineLocks] = useState(saved?.offlineLocks || {});
-  const [tickets, setTickets] = useState(
-    saved?.tickets || [
-      {
-        ticketCode: 'QT20261201001',
-        legType: 'Một chiều',
-        serviceType: 'limousine',
-        tripId: `limousine-HN_MC-${TODAY}-09:00`,
-        direction: 'HN_MC',
-        routeLabel: 'Hà Nội → Mộc Châu',
-        date: TODAY,
-        time: '09:00',
-        seats: 2,
-        passengerName: 'Nguyễn Minh Trang',
-        passengerPhone: '0988776655',
-        pickupLabel: 'Ngõ 90 Nguyễn Tuân, Thanh Xuân, Hà Nội (Miễn phí)',
-        dropoffLabel: 'Homestay Nhà Ta Mộc Châu (Trung tâm - Miễn phí)',
-        baseFareTotal: 560000,
-        surchargeTotal: 0,
-        promoDiscount: 0,
-        finalTotal: 560000,
-        depositRequired: 280000,
-        depositPaid: 280000,
-        status: TICKET_STATUSES.CONFIRMED,
-        note: '2 vali xách tay',
-        history: [{ at: 'Hệ thống', text: 'Admin đã xác nhận cọc 50% (280.000đ)' }],
-      },
-    ]
-  );
-  const [customers, setCustomers] = useState(saved?.customers || INITIAL_CUSTOMERS);
-  const [promos, setPromos] = useState(saved?.promos || INITIAL_PROMOS);
+  // Never seed a live booking system with a fictional demo ticket.
+  const [tickets, setTickets] = useState(saved?.tickets || []);
+  const [customers, setCustomers] = useState(saved?.customers || []);
+  const [promos, setPromos] = useState(saved?.promos || []);
   const [ecosystem, setEcosystem] = useState(saved?.ecosystem || INITIAL_ECOSYSTEM);
   const [trustPartners, setTrustPartners] = useState(saved?.trustPartners || INITIAL_TRUST_PARTNERS);
   const [zaloGroups] = useState(INITIAL_ZALO_GROUPS);
@@ -727,6 +701,8 @@ export default function QTMocChauDemo() {
   const [forgotNewPass, setForgotNewPass] = useState('');
   const [guestCodeLookup, setGuestCodeLookup] = useState('');
   const [guestPhoneLookup, setGuestPhoneLookup] = useState('');
+  const [guestLookupTickets, setGuestLookupTickets] = useState([]);
+  const [guestLookupLoading, setGuestLookupLoading] = useState(false);
   const [trustQuery, setTrustQuery] = useState('');
 
   // Admin quick forms
@@ -977,7 +953,10 @@ export default function QTMocChauDemo() {
       return;
     }
     if (serviceType === 'shared') {
-      showToast('error', 'Dịch vụ xe ghép chưa có cấu hình sức chứa và giá riêng trên máy chủ. Vui lòng đặt qua Zalo QT Limousine.');
+      const details = `YÊU CẦU ĐẶT XE GHÉP 24/24\\nHọ tên: ${passengerName.trim()}\\nSĐT: ${passengerPhone.trim()}\\nNgày đi: ${outDate} - ${outTime}\\nChiều: ${outDirection === 'HN_MC' ? 'Hà Nội → Mộc Châu' : 'Mộc Châu → Hà Nội'}\\nSố ghế: ${outSeats}\\nĐiểm đón: ${outDirection === 'HN_MC' ? outHnAddress || outHnDistrict : outMcAddress}\\nGhi chú: ${passengerNote.trim()}`;
+      try { await navigator.clipboard.writeText(details); } catch { /* clipboard may be unavailable */ }
+      window.open(BRAND.zaloLink, '_blank', 'noopener,noreferrer');
+      showToast('info', 'Đã mở Zalo QT Limousine. Nội dung yêu cầu đã được sao chép để gửi tư vấn; xe ghép chưa nhận đặt chỗ tự động.');
       return;
     }
     if (selectedVoucher) {
@@ -1112,18 +1091,51 @@ export default function QTMocChauDemo() {
     showToast('info', 'Vé đã tạo ở trạng thái Chưa thanh toán • Chưa xác nhận.');
   };
 
-  // Guest Lookup (1 of 2: Code OR Phone; mask street number if phone-only)
-  const guestLookupResult = useMemo(() => {
+  // Guest ticket lookup is always verified against the booking server, never browser-only demo data.
+  useEffect(() => {
     const codeQ = guestCodeLookup.trim().toUpperCase();
     const phoneQ = guestPhoneLookup.replace(/\D/g, '');
-    if (!codeQ && phoneQ.length < 9) return { list: [], phoneOnly: false };
-    const list = tickets.filter((t) => {
-      const mCode = codeQ ? t.ticketCode.toUpperCase() === codeQ : false;
-      const mPhone = phoneQ.length >= 9 ? t.passengerPhone.replace(/\D/g, '') === phoneQ : false;
-      return mCode || mPhone;
-    });
-    return { list, phoneOnly: !codeQ && phoneQ.length >= 9 };
-  }, [tickets, guestCodeLookup, guestPhoneLookup]);
+    setGuestLookupTickets([]);
+    if (!codeQ && phoneQ.length < 9) return undefined;
+    let active = true;
+    const handle = window.setTimeout(async () => {
+      setGuestLookupLoading(true);
+      try {
+        const result = await lookupBookingsApi(codeQ ? { ticketCode: codeQ } : { phone: phoneQ });
+        if (!active) return;
+        const rows = (result.bookings || []).map((b) => ({
+          id: b.id, serverBookingId: b.id, ticketCode: b.ticketCode || b.id,
+          legType: b.legType === 'outbound' ? 'Chiều đi' : b.legType === 'return' ? 'Chiều về' : 'Một chiều',
+          serviceType: b.type === 'shared_car' ? 'shared' : 'limousine',
+          tripId: b.id, direction: b.routeSelection || 'HN_MC',
+          routeLabel: b.routeSelection === 'MC_HN' ? 'Mộc Châu → Hà Nội' : 'Hà Nội → Mộc Châu',
+          date: b.travelDate, time: b.departureTime || '', seats: b.seatCount || 1,
+          passengerName: b.passengerName, passengerPhone: b.passengerPhone,
+          pickupLabel: b.pickupPoint, dropoffLabel: b.dropoffPoint,
+          baseFareTotal: b.baseFareAmount || b.totalPrice, surchargeTotal: (b.pickupSurcharge || 0) + (b.dropoffSurcharge || 0),
+          promoDiscount: b.discountAmount || 0, finalTotal: b.totalPrice,
+          depositRequired: b.requiredDepositAmount || Math.round((b.totalPrice || 0) * 0.5),
+          depositPaid: b.depositAmount || 0,
+          status: b.status === 'confirmed' || b.status === 'success' ? TICKET_STATUSES.CONFIRMED
+            : b.status === 'completed' ? TICKET_STATUSES.COMPLETED
+            : b.status === 'cancelled' ? TICKET_STATUSES.CANCELLED
+            : b.status === 'payment_invalid' ? TICKET_STATUSES.PAYMENT_INVALID
+            : b.status === 'pending_admin_confirmation' ? TICKET_STATUSES.PENDING_ADMIN : TICKET_STATUSES.PENDING_PAYMENT,
+          note: b.notes || '', history: [],
+        }));
+        setGuestLookupTickets(rows);
+      } catch (error) {
+        if (active) showToast('error', error?.message || 'Không tra cứu được vé. Vui lòng kiểm tra lại mã vé hoặc số điện thoại.');
+      } finally {
+        if (active) setGuestLookupLoading(false);
+      }
+    }, 350);
+    return () => { active = false; window.clearTimeout(handle); };
+  }, [guestCodeLookup, guestPhoneLookup]);
+  const guestLookupResult = useMemo(() => ({
+    list: guestLookupTickets,
+    phoneOnly: !guestCodeLookup.trim() && guestPhoneLookup.replace(/\D/g, '').length >= 9,
+  }), [guestLookupTickets, guestCodeLookup, guestPhoneLookup]);
 
   // Travel Plan countdown & budget
   const daysLeft = useMemo(() => {
@@ -2439,12 +2451,9 @@ export default function QTMocChauDemo() {
                       e.preventDefault();
                       const clean = authPhone.replace(/\D/g, '');
                       const pass = authPass.trim();
-                      if (false && clean === BRAND.adminPhone) { // Admin must authenticate through the secured server before production.
-                        setAdminUnlocked(true);
-                        setCurrentMemberPhone(null);
-                        resetTransientInputs(false);
-                        setActiveTab('admin');
-                        showToast('success', 'Đăng nhập Quản trị viên thành công!');
+                      if (clean === BRAND.adminPhone.replace(/\D/g, '')) {
+                        // Admin sign-in is handled by the existing server-authenticated operator portal.
+                        window.location.assign('/admin');
                         return;
                       }
                       const found = customers.find((c) => c.phone.replace(/\D/g, '') === clean && c.password === pass);
@@ -2532,7 +2541,7 @@ export default function QTMocChauDemo() {
                 </div>
                 {guestLookupResult.list.length === 0 ? (
                   <p className="p-4 rounded-2xl bg-[#FAFAF7] border border-stone-200 text-center text-stone-500">
-                    Nhập Mã vé hoặc Số điện thoại để xem chi tiết vé của quý khách.
+                    {guestLookupLoading ? 'Đang tra cứu dữ liệu vé trên máy chủ…' : 'Nhập Mã vé hoặc Số điện thoại để xem chi tiết vé của quý khách.'}
                   </p>
                 ) : (
                   <div className="space-y-3">
