@@ -1417,12 +1417,15 @@ function ExistingApp() {
 const QTMocChauStandalone = lazy(() => import("./standalone/QTMocChauStandalone"));
 
 export default function App() {
-  if (window.location.pathname === "/qt-limousine-v2") {
-    return (
-      <Suspense fallback={<div className="min-h-screen grid place-items-center">Đang tải QT Limousine…</div>}>
-        <QTMocChauStandalone />
-      </Suspense>
-    );
+  const path = window.location.pathname.replace(/\\/+$/, "") || "/";
+  // Keep the established, server-authenticated operator portal and the previous site reachable.
+  if (path === "/admin" || path.startsWith("/admin/") || path === "/legacy") {
+    return <ExistingApp />;
   }
-  return <ExistingApp />;
+  // QT Limousine is the public-facing homepage; legacy booking/admin APIs remain shared.
+  return (
+    <Suspense fallback={<div className="min-h-screen grid place-items-center">Đang tải QT Limousine…</div>}>
+      <QTMocChauStandalone />
+    </Suspense>
+  );
 }
