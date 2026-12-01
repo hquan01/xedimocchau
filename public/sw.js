@@ -1,8 +1,6 @@
 // Service worker for PWA support, Web Push notifications & resilient mobile asset caching
-const CACHE_NAME = 'xedimocchau-static-v2';
+const CACHE_NAME = 'xedimocchau-static-v3';
 const PRECACHE_URLS = [
-  '/',
-  '/index.html',
   '/brand-xedimocchau-icon-192.png',
   '/brand-xedimocchau-header.png',
 ];
@@ -35,7 +33,21 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 
-  // Network-first fallback to cache for same-origin pages and static assets
+  // Always fetch HTML navigations from the network. Never restore an obsolete
+  // app shell after returning from /admin or /dat-ve.
+  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(
+      fetch(new Request(request, { cache: 'no-store' })).catch(() =>
+        new Response('Không thể tải website khi đang ngoại tuyến. Vui lòng kết nối Internet và tải lại trang.', {
+          status: 503,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        })
+      )
+    );
+    return;
+  }
+
+  // Network-first fallback to cache only for static assets.
   event.respondWith(
     fetch(request)
       .then((response) => {
@@ -45,7 +57,7 @@ self.addEventListener('fetch', (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(request).then((cached) => cached || caches.match('/index.html')))
+      .catch(() => caches.match(request))
   );
 });
 
