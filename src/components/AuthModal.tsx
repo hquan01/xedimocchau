@@ -297,8 +297,10 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
               {mode === 'register' ? 'Email tài khoản' : mode === 'forgot' ? 'Email khôi phục' : 'Email'} *
               <input 
                 required 
-                type="email" 
-                inputMode="email" 
+                type="email"
+                name="mc-member-email"
+                autoComplete="off"
+                inputMode="email"
                 value={email} 
                 onChange={e => setEmail(e.target.value)} 
                 className="mt-1 w-full p-3 border border-stone-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" 
@@ -313,7 +315,11 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
               <input 
                 required 
                 minLength={mode === 'register' ? 8 : 1} 
-                type="password" 
+                type="password"
+                name="mc-member-password"
+                autoComplete="new-password"
+                readOnly={!passwordFieldReady}
+                onFocus={() => setPasswordFieldReady(true)}
                 value={password} 
                 onChange={e => setPassword(e.target.value)} 
                 className="mt-1 w-full p-3 border border-stone-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" 
