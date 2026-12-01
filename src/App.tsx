@@ -376,6 +376,23 @@ function ExistingApp() {
       if (currentUser && currentUser.id) {
          booking.userId = currentUser.id;
       }
+
+      // Server-issued tickets are already durably committed by /api/bookings/create
+      // to the encrypted GitHub data store. Do not write a second copy to the
+      // legacy Firebase bookings collection: the Admin panel and payment-proof
+      // endpoints read the booking-engine store as their source of truth.
+      if (booking.ticketCode) {
+        recordConversion("booking_saved", String(booking.type || "transport"));
+        try { rememberDeviceBooking(booking); } catch (error) {
+          console.warn("Could not cache this server-saved booking on this device.", error);
+        }
+        setBookings((prev) => [booking, ...prev.filter((item) => item.id !== booking.id)]);
+        setAllBookings((prev) => [booking, ...prev.filter((item) => item.id !== booking.id)]);
+        return;
+      }
+
+      // Legacy / non-ticket requests continue using the existing Firebase path
+      // until their own server endpoints are migrated.
       await saveBookingToFirebase(booking);
       // Event contains no personal information; only a successfully saved
       // booking is counted. Custom events depend on the Vercel Analytics plan.
