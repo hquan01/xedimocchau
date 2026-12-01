@@ -169,6 +169,20 @@ export interface CreateBookingPayload {
   };
 }
 
+
+export function createCharterQuoteRequest(payload: {
+  passengerName: string; passengerPhone: string; travelDate: string; departureTime: string;
+  routeSelection: string; charterVehicle: string; pickupPoint: string; dropoffPoint: string; notes?: string;
+}): Promise<{ success: boolean; booking: Booking }> {
+  return apiJson("/api/bookings/charter-request", { method: "POST", body: JSON.stringify(payload) });
+}
+export function adminSetCharterQuoteApi(payload: { bookingId: string; quoteAmount: number; quoteMessage?: string }): Promise<{ success: boolean; booking: Booking }> {
+  return apiJson("/api/admin/bookings/charter-quote", { method: "POST", body: JSON.stringify(payload) }, true);
+}
+export function confirmCharterQuoteApi(payload: { requestCode: string; passengerPhone: string }): Promise<{ success: boolean; booking: Booking }> {
+  return apiJson("/api/bookings/charter-confirm", { method: "POST", body: JSON.stringify(payload) });
+}
+
 export interface CreateBookingResponse {
   success: boolean;
   bookings: Booking[];
