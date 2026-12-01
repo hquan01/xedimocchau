@@ -36,6 +36,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
   const phoneReady = true; // Device-local SĐT alias; Firebase verifies all passwords.
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [passwordFieldReady, setPasswordFieldReady] = useState(false);
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [pendingVerification, setPendingVerification] = useState(false);
@@ -44,7 +45,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
   const [notice, setNotice] = useState('');
 
   const clearInputs = () => {
-    setEmail(''); setPhone(''); setPassword(''); setName('');
+    setEmail(''); setPhone(''); setPassword(''); setName(''); setPasswordFieldReady(false);
   };
 
   useEffect(() => {
