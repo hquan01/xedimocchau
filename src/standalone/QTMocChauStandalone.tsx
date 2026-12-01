@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { submitPaymentProofApi } from '../lib/bookingApi';
+import { createServerBooking, submitPaymentProofApi } from '../lib/bookingApi';
 import {
   Phone,
   MessageCircle,
@@ -945,7 +945,19 @@ export default function QTMocChauDemo() {
     return `${addr.trim() || 'Địa chỉ nội thành'}, Q. ${dist}, Hà Nội (${kmTxt})`;
   };
 
-  const handleSubmitBooking = (e) => {
+  const makeHanoiEndpoint = (mode, district, address, province) => {
+    if (mode === 'FIXED') return { city: 'Hà Nội', mode: 'hanoi_fixed', address: 'Ngõ 90 Nguyễn Tuân, Thanh Xuân, Hà Nội' };
+    if (mode === 'AIRPORT') return { city: 'Hà Nội', mode: 'noibai', address: 'Sân bay Quốc tế Nội Bài' };
+    if (mode === 'PROVINCE') return { city: province.trim() || 'Tỉnh khác', mode: 'hanoi_door', address: province.trim() || 'Khách tỉnh khác - Admin xác minh điểm đón/trả' };
+    return { city: 'Hà Nội', mode: 'hanoi_door', address: [address.trim(), district, 'Hà Nội'].filter(Boolean).join(', ') };
+  };
+  const makeMocChauEndpoint = (mode, address) => ({
+    city: 'Mộc Châu',
+    mode: mode === 'MC_CENTER' ? 'moc_chau_center' : 'moc_chau_pin',
+    address: address.trim() || 'Trung tâm thị trấn Mộc Châu',
+  });
+
+  const handleSubmitBooking = async (e) => {
     e.preventDefault();
     if (Number(captchaInput) !== captcha.a + captcha.b) {
       setCaptcha((c) => randomCaptcha(c.a, c.b));
@@ -963,7 +975,14 @@ export default function QTMocChauDemo() {
       showToast('success', `Đã chuyển yêu cầu Bao xe riêng tới Zalo Admin ${BRAND.zaloPhone}!`);
       return;
     }
-
+    if (serviceType === 'shared') {
+      showToast('error', 'Dịch vụ xe ghép chưa có cấu hình sức chứa và giá riêng trên máy chủ. Vui lòng đặt qua Zalo QT Limousine.');
+      return;
+    }
+    if (selectedVoucher) {
+      showToast('error', 'Voucher hội viên chưa được đồng bộ với máy chủ đặt vé. Vui lòng bỏ chọn voucher trước khi đặt vé.');
+      return;
+    }
     const selOut = outTrips.find((t) => t.time === outTime) || outTrips.find((t) => !t.locked && !isPastSlot(outDate, t.time));
     if (!selOut || selOut.locked || selOut.remaining < outSeats || isPastSlot(outDate, selOut.time)) {
       showToast('error', 'Khung giờ chiều đi đã qua, bị khóa hoặc không đủ ghế trống.');
@@ -973,79 +992,79 @@ export default function QTMocChauDemo() {
       showToast('error', 'Vui lòng nhập địa chỉ đón/trả chi tiết tại Hà Nội.');
       return;
     }
-
-    const stamp = Date.now().toString().slice(-4);
-    const outHnTxt = buildHnLabel(outHnMode, outHnDistrict, outHnAddress, outHnKm, outHnUnknownKm, outProvince);
-    const outMcTxt = `${outMcAddress.trim() || 'Trung tâm thị trấn Mộc Châu'} (${outMcMode === 'MC_CENTER' ? 'Trung tâm - Miễn phí' : 'Ngoài trung tâm - Admin kiểm tra'})`;
-    const outFinal = Math.max(0, outCalc.base + outCalc.surcharge - (isRoundTrip ? Math.round(promoCut / 2) : promoCut) - voucherCut);
-
-    const created = [
-      {
-        ticketCode: `QT${outDate.replace(/-/g, '')}${stamp}`,
-        legType: isRoundTrip ? 'Chiều đi' : 'Một chiều',
-        serviceType,
-        tripId: selOut.id,
-        direction: outDirection,
-        routeLabel: outDirection === 'HN_MC' ? 'Hà Nội → Mộc Châu' : 'Mộc Châu → Hà Nội',
-        date: outDate,
-        time: selOut.time,
-        seats: outSeats,
-        passengerName: passengerName.trim(),
-        passengerPhone: passengerPhone.trim(),
-        pickupLabel: outDirection === 'HN_MC' ? outHnTxt : outMcTxt,
-        dropoffLabel: outDirection === 'HN_MC' ? outMcTxt : outHnTxt,
-        baseFareTotal: outCalc.base,
-        surchargeTotal: outCalc.surcharge,
-        promoDiscount: isRoundTrip ? Math.round(promoCut / 2) : promoCut + voucherCut,
-        finalTotal: outFinal,
-        depositRequired: Math.round(outFinal * 0.5),
-        depositPaid: 0,
-        status: TICKET_STATUSES.PENDING_PAYMENT,
-        note: passengerNote.trim(),
-        history: [{ at: 'Vừa xong', text: 'Khách đặt vé trên web — Giữ chỗ 10 phút' }],
-      },
-    ];
-
-    if (isRoundTrip) {
-      const selRet = retTrips.find((t) => t.time === retTime) || retTrips.find((t) => !t.locked && !isPastSlot(retDate, t.time));
-      if (!selRet || selRet.locked || selRet.remaining < retSeats) {
-        showToast('error', 'Khung giờ chiều về không khả dụng.');
-        return;
-      }
-      const retHnTxt = buildHnLabel(retHnMode, retHnDistrict, retHnAddress, '4', true, retProvince);
-      const retMcTxt = `${retMcAddress.trim() || 'Trung tâm thị trấn Mộc Châu'} (${retMcMode === 'MC_CENTER' ? 'Trung tâm - Miễn phí' : 'Ngoài trung tâm - Admin kiểm tra'})`;
-      const retFinal = Math.max(0, retCalc.base + retCalc.surcharge - (promoCut - Math.round(promoCut / 2)));
-      created.push({
-        ticketCode: `QT${retDate.replace(/-/g, '')}${Number(stamp) + 1}`,
-        legType: 'Chiều về',
-        serviceType,
-        tripId: selRet.id,
-        direction: retDirectionAuto,
-        routeLabel: retDirectionAuto === 'HN_MC' ? 'Hà Nội → Mộc Châu' : 'Mộc Châu → Hà Nội',
-        date: retDate,
-        time: selRet.time,
-        seats: retSeats,
-        passengerName: passengerName.trim(),
-        passengerPhone: passengerPhone.trim(),
-        pickupLabel: retDirectionAuto === 'HN_MC' ? retHnTxt : retMcTxt,
-        dropoffLabel: retDirectionAuto === 'HN_MC' ? retMcTxt : retHnTxt,
-        baseFareTotal: retCalc.base,
-        surchargeTotal: retCalc.surcharge,
-        promoDiscount: promoCut - Math.round(promoCut / 2),
-        finalTotal: retFinal,
-        depositRequired: Math.round(retFinal * 0.5),
-        depositPaid: 0,
-        status: TICKET_STATUSES.PENDING_PAYMENT,
-        note: passengerNote.trim(),
-        history: [{ at: 'Vừa xong', text: 'Khách đặt vé chiều về khứ hồi' }],
-      });
+    const selRet = isRoundTrip ? (retTrips.find((t) => t.time === retTime) || retTrips.find((t) => !t.locked && !isPastSlot(retDate, t.time))) : null;
+    if (isRoundTrip && (!selRet || selRet.locked || selRet.remaining < retSeats || isPastSlot(retDate, selRet.time))) {
+      showToast('error', 'Khung giờ chiều về không khả dụng.');
+      return;
     }
-
-    const codes = created.map((t) => t.ticketCode);
-    setTickets((prev) => [...created, ...prev]);
-    resetTransientInputs(false);
-    setRecentTicketCodes(codes);
-    setPaymentModalCodes(codes);
+    const outHn = makeHanoiEndpoint(outHnMode, outHnDistrict, outHnAddress, outProvince);
+    const outMc = makeMocChauEndpoint(outMcMode, outMcAddress);
+    const outboundPickup = outDirection === 'HN_MC' ? outHn : outMc;
+    const outboundDropoff = outDirection === 'HN_MC' ? outMc : outHn;
+    const payload = {
+      tripType: isRoundTrip ? 'round_trip' : 'one_way',
+      passengerName: passengerName.trim(),
+      passengerPhone: passengerPhone.trim(),
+      notes: passengerNote.trim(),
+      couponCode: appliedPromo.trim() || undefined,
+      outbound: {
+        travelDate: outDate,
+        departureTime: selOut.time,
+        routeSelection: outDirection,
+        seatCount: outSeats,
+        pickup: outboundPickup,
+        dropoff: outboundDropoff,
+      },
+      ...(isRoundTrip && selRet ? {
+        returnLeg: {
+          travelDate: retDate,
+          departureTime: selRet.time,
+          routeSelection: retDirectionAuto,
+          seatCount: retSeats,
+          pickup: retDirectionAuto === 'HN_MC' ? makeHanoiEndpoint(retHnMode, retHnDistrict, retHnAddress, retProvince) : makeMocChauEndpoint(retMcMode, retMcAddress),
+          dropoff: retDirectionAuto === 'HN_MC' ? makeMocChauEndpoint(retMcMode, retMcAddress) : makeHanoiEndpoint(retHnMode, retHnDistrict, retHnAddress, retProvince),
+        },
+      } : {}),
+    };
+    try {
+      const response = await createServerBooking(payload);
+      const created = (response.bookings || []).map((booking) => ({
+        id: booking.id,
+        serverBookingId: booking.id,
+        ticketCode: booking.ticketCode,
+        legType: booking.legType === 'outbound' ? 'Chiều đi' : booking.legType === 'return' ? 'Chiều về' : 'Một chiều',
+        serviceType: 'limousine',
+        tripId: `limousine-${booking.routeSelection}-${booking.travelDate}-${booking.departureTime}`,
+        direction: booking.routeSelection,
+        routeLabel: booking.routeSelection === 'HN_MC' ? 'Hà Nội → Mộc Châu' : 'Mộc Châu → Hà Nội',
+        date: booking.travelDate,
+        time: booking.departureTime,
+        seats: booking.seatCount,
+        passengerName: booking.passengerName,
+        passengerPhone: booking.passengerPhone,
+        pickupLabel: booking.pickupPoint,
+        dropoffLabel: booking.dropoffPoint,
+        baseFareTotal: booking.baseFareAmount || booking.totalPrice,
+        surchargeTotal: Number(booking.pickupSurcharge || 0) + Number(booking.dropoffSurcharge || 0),
+        promoDiscount: booking.discountAmount || 0,
+        finalTotal: booking.totalPrice,
+        depositRequired: booking.requiredDepositAmount,
+        depositPaid: booking.depositAmount || 0,
+        status: TICKET_STATUSES.PENDING_PAYMENT,
+        holdExpiresAt: booking.holdExpiresAt,
+        note: booking.notes || passengerNote.trim(),
+        history: [{ at: 'Vừa xong', text: 'Đã tạo vé trên hệ thống máy chủ — giữ chỗ 10 phút' }],
+      }));
+      if (!created.length) throw new Error('Máy chủ chưa trả về mã vé.');
+      setTickets((prev) => [...created, ...prev]);
+      resetTransientInputs(false);
+      const codes = created.map((ticket) => ticket.ticketCode);
+      setRecentTicketCodes(codes);
+      setPaymentModalCodes(codes);
+      showToast('success', 'Đã tạo vé trên hệ thống. Vui lòng chuyển khoản cọc 50% trong thời gian giữ chỗ.');
+    } catch (error) {
+      showToast('error', error?.message || 'Không thể tạo vé trên máy chủ. Vui lòng thử lại.');
+    }
   };
 
   const confirmBillSent = async (codes) => {
