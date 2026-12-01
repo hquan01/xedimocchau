@@ -1201,6 +1201,7 @@ export default function QTMocChauDemo() {
           <p className="sm:col-span-2"><strong>Điểm trả:</strong> {hideAddress ? maskAddress(t.dropoffLabel) : t.dropoffLabel}</p>
           {t.note && <p className="sm:col-span-2 text-stone-500"><strong>Ghi chú:</strong> {t.note}</p>}
           {isCharterRequest && <p className="sm:col-span-2 text-amber-800 font-bold">{t.charterQuoteStatus === 'quoted' ? 'Nhà xe đã gửi báo giá. Vui lòng xem giá và xác nhận bên dưới.' : 'Yêu cầu đã gửi. Nhà xe sẽ kiểm tra lịch trình và gửi báo giá.'}</p>}
+          {isCharterRequest && t.charterQuoteMessage && <p className="sm:col-span-2 text-stone-600"><strong>Ghi chú báo giá:</strong> {t.charterQuoteMessage}</p>}
           {isCharterRequest && t.charterQuoteMessage && <p className="sm:col-span-2 text-stone-600"><strong>Thông tin báo giá:</strong> {t.charterQuoteMessage}</p>}
         </div>
 
