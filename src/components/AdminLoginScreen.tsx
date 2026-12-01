@@ -116,7 +116,8 @@ export default function AdminLoginScreen({
             <input
               type={showPassword ? "text" : "password"}
               required
-              autoComplete={isFirstSetup ? "new-password" : "current-password"}
+              autoComplete="new-password"
+              name="qt-admin-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={isFirstSetup ? "Nhập tối thiểu 8 ký tự..." : "Nhập mật khẩu Admin..."}
