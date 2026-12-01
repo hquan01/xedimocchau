@@ -44,6 +44,15 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ["dat cho", "ve xe", "limousine", "khach dat", "coc tien", "dcar"]
       },
       {
+        id: "charter_quotes",
+        name: "Báo giá Bao xe riêng",
+        shortName: "Báo giá bao xe",
+        group: "ops_transport",
+        description: "Nhận yêu cầu, báo giá và theo dõi khách xác nhận thuê xe riêng",
+        icon: "Car",
+        keywords: ["bao xe", "xe rieng", "bao gia", "thue xe rieng", "charter"]
+      },
+      {
         id: "limousine_seatlock",
         name: "Sơ đồ & Khóa ghế offline",
         shortName: "Khóa ghế",
