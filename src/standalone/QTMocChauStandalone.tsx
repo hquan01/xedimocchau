@@ -54,6 +54,7 @@ const STORAGE_KEY = 'qt_moc_chau_demo_v3';
 const TICKET_STATUSES = {
   PENDING_PAYMENT: 'Chưa thanh toán • Chưa xác nhận',
   PENDING_ADMIN: 'Đã gửi bill • Chờ Admin xác nhận',
+  PAYMENT_INVALID: 'Chuyển khoản cần Admin kiểm tra',
   CONFIRMED: 'Đã xác nhận • Sẵn sàng khởi hành',
   COMPLETED: 'Hoàn thành chuyến',
   CANCELLED: 'Đã hủy vé',
@@ -1079,10 +1080,23 @@ export default function QTMocChauDemo() {
         bookingIds,
         paymentProofNote: 'Khách xác nhận đã chuyển khoản và sẽ gửi ảnh bill qua Zalo QT Limousine.',
       });
-      setTickets((prev) => prev.map((ticket) => bookingIds.includes(ticket.serverBookingId || ticket.id)
-        ? { ...ticket, status: TICKET_STATUSES.PENDING_ADMIN, history: [...(ticket.history || []), { at: 'Vừa xong', text: 'Đã ghi nhận báo chuyển khoản trên máy chủ; khách gửi bill qua Zalo, Admin cần đối chiếu ngân hàng.' }] }
-        : ticket
-      ));
+      setTickets((prev) => prev.map((ticket) => {
+        const serverBooking = (result.bookings || []).find((booking) => booking.id === (ticket.serverBookingId || ticket.id));
+        if (!serverBooking) return ticket;
+        const nextStatus = serverBooking.status === 'payment_invalid'
+          ? TICKET_STATUSES.PAYMENT_INVALID
+          : TICKET_STATUSES.PENDING_ADMIN;
+        return {
+          ...ticket,
+          status: nextStatus,
+          history: [...(ticket.history || []), {
+            at: 'Vừa xong',
+            text: serverBooking.status === 'payment_invalid'
+              ? 'Đã báo chuyển khoản sau thời hạn giữ chỗ; cần Admin kiểm tra và xử lý.'
+              : 'Đã ghi nhận báo chuyển khoản trên máy chủ; khách gửi bill qua Zalo, Admin cần đối chiếu ngân hàng.',
+          }],
+        };
+      }));
       setPaymentModalCodes([]);
       setRecentTicketCodes(codes);
       window.open(BRAND.zaloLink, '_blank');
