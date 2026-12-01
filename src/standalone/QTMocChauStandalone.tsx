@@ -956,10 +956,10 @@ export default function QTMocChauDemo() {
           dropoffPoint: charterDropoff.trim(), notes: passengerNote.trim(),
         });
         const requestCode = result.booking.charterRequestCode || result.booking.id;
+        resetTransientInputs(false);
         setRecentCharterRequestCode(requestCode);
         setGuestCodeLookup(requestCode);
         setGuestPhoneLookup(passengerPhone.trim());
-        resetTransientInputs(false);
         showToast('success', 'Đã gửi yêu cầu báo giá bao xe. Chưa tạo vé và chưa thu tiền.');
       } catch (error) { showToast('error', error?.message || 'Chưa gửi được yêu cầu báo giá. Vui lòng thử lại.'); }
       return;
@@ -1539,6 +1539,7 @@ export default function QTMocChauDemo() {
               <p className="font-black text-amber-950">Đã nhận yêu cầu báo giá bao xe riêng</p>
               <p className="text-sm text-amber-900">Mã yêu cầu: <strong className="text-lg">{recentCharterRequestCode}</strong></p>
               <p className="text-xs text-amber-800">Lưu mã này. Khi nhà xe báo giá, nhập mã yêu cầu và số điện thoại ở mục Tra cứu vé để xem giá và xác nhận. Chưa có vé và chưa phát sinh thanh toán.</p>
+              <button type="button" onClick={() => switchTab('lookup')} className="px-3 py-2 rounded-xl bg-amber-900 text-white text-xs font-bold">Tra cứu yêu cầu / báo giá</button>
             </div>
           )}
           {recentTicketCodes.length > 0 ? (
