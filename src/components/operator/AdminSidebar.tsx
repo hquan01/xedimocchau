@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { 
-  Bus, Lock, Clock, Banknote, UserCheck, MapPin, User, Tag, FileText, 
+  Bus, Car, Lock, Clock, Banknote, UserCheck, MapPin, User, Tag, FileText, 
   Compass, Star, DollarSign, CalendarDays, Newspaper, MessageSquare, 
   Award, Layers, TrendingUp, Shield, ChevronDown, ChevronRight, Search, ShieldCheck 
 } from "lucide-react";
@@ -36,6 +36,7 @@ export default function AdminSidebar({
     switch (iconName) {
       case "Bus": return <Bus className={className} />;
       case "Lock": return <Lock className={className} />;
+      case "Car": return <Car className={className} />;
       case "Clock": return <Clock className={className} />;
       case "Banknote": return <Banknote className={className} />;
       case "UserCheck": return <UserCheck className={className} />;
