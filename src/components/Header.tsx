@@ -47,9 +47,17 @@ export default function Header({
     ...(currentUser?.role === "customer" ? [{ id: "member", label: "VIP", icon: Award }] : [])
   ];
 
+  const navigateToTab = (tab: string) => {
+    if (tab === "explore" && (window.location.pathname === "/admin" || window.location.pathname.startsWith("/admin/"))) {
+      window.location.assign("/");
+      return;
+    }
+    setActiveTab(tab);
+  };
+
   const handleMobileSearchClick = () => {
     // Search belongs to the new Explore landing, not the legacy Limousine hero.
-    setActiveTab("explore");
+    navigateToTab("explore");
     window.scrollTo({ top: 0, behavior: "smooth" });
     window.dispatchEvent(new Event("mocchau:open-ai"));
   };
@@ -88,7 +96,7 @@ export default function Header({
           <div className="flex items-center min-w-0 pr-1 sm:pr-2 max-w-[145px] sm:max-w-[210px] xl:max-w-[205px]">
             <button 
               onClick={() => {
-                setActiveTab("explore");
+                navigateToTab("explore");
                 window.scrollTo({ top: 0, behavior: "smooth" });
               }} 
               className="flex items-center space-x-2 sm:space-x-2.5 cursor-pointer text-left min-w-0"
@@ -129,7 +137,7 @@ export default function Header({
                   key={item.id}
                   id={`nav_tab_${item.id}`}
                   onClick={() => {
-                    setActiveTab(item.id);
+                    navigateToTab(item.id);
                     setIsOpen(false);
                   }}
                   className={`relative flex items-center gap-1.5 px-2.5 py-2.5 min-h-[44px] rounded-xl font-bold text-[12px] transition-[background-color,color,box-shadow] cursor-pointer ${
@@ -405,7 +413,7 @@ export default function Header({
                 <button
                   key={item.id}
                   onClick={() => {
-                    setActiveTab(item.id);
+                    navigateToTab(item.id);
                     setIsOpen(false);
                   }}
                   className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left font-bold text-xs transition-all ${
