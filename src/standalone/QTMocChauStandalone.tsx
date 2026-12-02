@@ -578,6 +578,9 @@ export default function QTMocChauDemo() {
   const [offlineLocks, setOfflineLocks] = useState(saved?.offlineLocks || {});
   // Never seed a live booking system with a fictional demo ticket.
   const [liveTrips, setLiveTrips] = useState({});
+  const [tripLoadError, setTripLoadError] = useState('');
+  const [bookingBusy, setBookingBusy] = useState(false);
+  const [bookingError, setBookingError] = useState('');
   const [tripRefresh, setTripRefresh] = useState(0);
   const [tickets, setTickets] = useState(() => Array.isArray(saved?.tickets) ? saved.tickets.filter(t => t.serverBookingId && t.ticketCode && t.passengerPhone).map(t => ({...t, status: t.status, history: t.history || []})) : []);
   const [customers, setCustomers] = useState([]);
@@ -892,6 +895,8 @@ export default function QTMocChauDemo() {
       const legs = [[outDate, outDirection], ...(isRoundTrip ? [[retDate, retDirectionAuto]] : [])];
       const results = await Promise.allSettled(legs.map(async ([date, dir]) => [serviceType + ':' + date + ':' + dir, await fetchTripAvailability(date, dir, serviceType)]));
       if (!alive) return;
+      const failed = results.find(item => item.status === 'rejected');
+      setTripLoadError(failed ? String(failed.reason?.message || 'Không tải được lịch xe. Vui lòng thử lại.') : '');
       setLiveTrips(prev => { const next = {...prev}; for (const item of results) if (item.status === 'fulfilled') next[item.value[0]] = item.value[1]; return next; });
     };
     void refresh(); const timer = window.setInterval(refresh, 20000);
@@ -899,8 +904,7 @@ export default function QTMocChauDemo() {
   }, [activeTab, serviceType, outDate, outDirection, isRoundTrip, retDate, retDirectionAuto, tripRefresh]);
 
   const nowObj = new Date();
-  const nowHHMM = `${String(nowObj.getHours()).padStart(2, '0')}:${String(nowObj.getMinutes()).padStart(2, '0')}`;
-  const isPastSlot = (d, t) => d < TODAY || (d === TODAY && t <= nowHHMM);
+  const isPastSlot = (d, t) => Date.parse(d + 'T' + t + ':00+07:00') <= Date.now();
 
   const filterBand = (t, band) => {
     if (band === 'ALL') return true;
@@ -971,19 +975,20 @@ export default function QTMocChauDemo() {
   const handleSubmitBooking = async (e) => {
     e.preventDefault();
     if (submitLock.current) return;
+    setBookingError('');
     if (Number(captchaInput) !== captcha.a + captcha.b) {
       setCaptcha((c) => randomCaptcha(c.a, c.b));
       setCaptchaInput('');
       showToast('error', 'Kết quả phép tính xác thực nhanh chưa đúng!');
       return;
     }
-    if (!passengerName.trim() || passengerPhone.replace(/\D/g, '').length < 9) {
-      showToast('error', 'Vui lòng nhập đầy đủ Họ tên và Số điện thoại (≥ 9 số).');
+    if (!passengerName.trim() || !/^(?:0|84|\+84)[35789]\d{8}$/.test(passengerPhone.replace(/[\s.()-]/g,''))) {
+      showToast('error', 'Vui lòng nhập họ tên và số điện thoại di động Việt Nam hợp lệ.');
       return;
     }
     if (serviceType === 'charter') {
       if (!charterPickup.trim() || !charterDropoff.trim()) { showToast('error', 'Vui lòng nhập đầy đủ địa chỉ điểm đón và điểm trả.'); return; }
-      submitLock.current = true;
+      submitLock.current = true; setBookingBusy(true);
       try {
         const result = await createCharterQuoteRequest({
           passengerName: passengerName.trim(), passengerPhone: passengerPhone.trim(), travelDate: outDate,
@@ -998,13 +1003,15 @@ export default function QTMocChauDemo() {
         setGuestPhoneLookup(passengerPhone.trim());
         setActiveTab('account');
         showToast('success', 'Đã gửi yêu cầu báo giá bao xe. Chưa tạo vé và chưa thu tiền.');
-      } catch (error) { showToast('error', error?.message || 'Chưa gửi được yêu cầu báo giá. Vui lòng thử lại.'); } finally { submitLock.current = false; }
+      } catch (error) { setBookingError(error?.message || 'Chưa gửi được yêu cầu báo giá. Vui lòng thử lại.'); showToast('error', error?.message || 'Chưa gửi được yêu cầu báo giá. Vui lòng thử lại.'); } finally { submitLock.current = false; setBookingBusy(false); }
       return;
     }
     if (serviceType === 'shared') {
+      const trip = outTrips.find(t => t.time === outTime);
+      if (!trip || trip.locked || trip.remaining < outSeats || isPastSlot(outDate,outTime)) { setBookingError('Chọn lại khung giờ xe ghép còn chỗ và chưa khởi hành.'); return; }
       if (isRoundTrip) { showToast('error', 'Vui lòng đặt từng chiều xe ghép riêng.'); return; }
       if (!outHnAddress.trim() || !outMcAddress.trim()) { showToast('error', 'Vui lòng nhập địa chỉ đón/trả tại Hà Nội và Mộc Châu.'); return; }
-      submitLock.current = true;
+      submitLock.current = true; setBookingBusy(true);
       try {
         const response = await createSharedBookingApi({
           passengerName: passengerName.trim(), passengerPhone: passengerPhone.trim(),
@@ -1020,7 +1027,7 @@ export default function QTMocChauDemo() {
         const codes = created.map(t => t.ticketCode);
         setRecentTicketCodes(codes); setPaymentModalTickets(created); setPaymentModalCodes(codes);
         showToast('success', 'Đã tạo vé xe ghép. Vui lòng chuyển khoản cọc 50%.');
-      } catch (error) { showToast('error', error?.message || 'Chưa tạo được vé xe ghép.'); } finally { submitLock.current = false; }
+      } catch (error) { setBookingError(error?.message || 'Chưa tạo được vé xe ghép.'); showToast('error', error?.message || 'Chưa tạo được vé xe ghép.'); } finally { submitLock.current = false; setBookingBusy(false); }
       return;
     }
     if (selectedVoucher) {
@@ -1070,7 +1077,7 @@ export default function QTMocChauDemo() {
         },
       } : {}),
     };
-    submitLock.current = true;
+    submitLock.current = true; setBookingBusy(true);
       try {
       const response = await createServerBooking(payload);
       setTripRefresh(n => n + 1);
@@ -1084,8 +1091,8 @@ export default function QTMocChauDemo() {
       setPaymentModalCodes(codes);
       showToast('success', 'Đã tạo vé trên hệ thống. Vui lòng chuyển khoản cọc 50% trong thời gian giữ chỗ.');
     } catch (error) {
-      showToast('error', error?.message || 'Không thể tạo vé trên máy chủ. Vui lòng thử lại.');
-    } finally { submitLock.current = false; }
+      setBookingError(error?.message || 'Không thể tạo vé trên máy chủ. Vui lòng thử lại.'); showToast('error', error?.message || 'Không thể tạo vé trên máy chủ. Vui lòng thử lại.');
+    } finally { submitLock.current = false; setBookingBusy(false); }
   };
 
   const confirmBillSent = async (codes) => {
@@ -1662,6 +1669,9 @@ export default function QTMocChauDemo() {
               </div>
 
               <form id="booking-form" onSubmit={handleSubmitBooking} className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                {tripLoadError && serviceType !== "charter" && <div role="alert" className="lg:col-span-12 bg-amber-50 border border-amber-300 p-3 rounded-xl text-sm text-amber-900">{tripLoadError} <button type="button" onClick={() => setTripRefresh(n=>n+1)} className="underline font-bold">Tải lại lịch xe</button></div>}
+                {bookingError && <div role="alert" className="lg:col-span-12 bg-red-50 border border-red-200 p-3 rounded-xl text-sm text-red-900">{bookingError}</div>}
+                {serviceType !== "charter" && !outTrips.length && !tripLoadError && <div className="lg:col-span-12 p-3 rounded-xl bg-emerald-50 text-emerald-900">Đang tải lịch xe từ máy chủ…</div>}
                 <div className="lg:col-span-8 space-y-4">
                   {/* BƯỚC 1 */}
                   <div className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3">
@@ -1939,7 +1949,7 @@ export default function QTMocChauDemo() {
                 <div className="lg:col-span-4 bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3 lg:sticky lg:top-16">
                   <h3 className="text-sm font-black text-[#064E3B] border-b border-stone-100 pb-2">Tóm tắt chi phí</h3>
                   {serviceType === 'charter' ? (
-                    <button type="submit" className="w-full min-h-[44px] rounded-2xl bg-[#064E3B] text-white font-black">
+                    <button type="submit" disabled={bookingBusy} className="w-full min-h-[44px] rounded-2xl bg-[#064E3B] text-white font-black disabled:opacity-50">
                       Gửi yêu cầu báo giá Bao xe
                     </button>
                   ) : (
@@ -1954,8 +1964,8 @@ export default function QTMocChauDemo() {
                         <div className="flex justify-between text-[#064E3B] font-extrabold"><span>Tiền cọc (50%):</span><strong className="text-sm">{formatVND(deposit50)}</strong></div>
                         <div className="flex justify-between text-amber-900 font-bold pt-1 border-t border-stone-200"><span>Còn lại thanh toán:</span><strong>{formatVND(remaining50)}</strong></div>
                       </div>
-                      <button type="submit" className="w-full min-h-[46px] rounded-2xl bg-[#064E3B] hover:bg-emerald-900 text-white font-black text-sm">
-                        Đặt vé & Thanh toán cọc 50%
+                      <button type="submit" disabled={bookingBusy || (serviceType !== "charter" && (!outTrips.length || !!tripLoadError))} className="w-full min-h-[46px] rounded-2xl bg-[#064E3B] hover:bg-emerald-900 text-white font-black text-sm disabled:opacity-50">
+                        {bookingBusy ? 'Đang lưu vé trên máy chủ…' : 'Đặt vé & Thanh toán cọc 50%'}
                       </button>
                     </>
                   )}
