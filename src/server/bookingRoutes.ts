@@ -73,13 +73,8 @@ import {
   verifyAdminCookieSession,
   verifyAdminPassword,
 } from "./adminSecurity";
-import {
-  getVapidConfig,
-  loadPushSubscriptions,
-  removePushSubscription,
-  sendAdminWebPush,
-  upsertPushSubscription,
-} from "./pushService";
+import type {AdminPushPayload} from "./pushService";
+import {makePushKeys,makeSubscription,deliverPush,type DurablePushState,type PushKeys} from "./durablePush";
 import {
   createVersionedBackup,
   getGitHubBackupConfig,
@@ -112,6 +107,7 @@ function getStoreFile(): string {
 export interface DailyWorkItem {id:string; title:string; detail:string; time:string; done:boolean; hidden?:boolean; manual?:boolean; updatedAt?:string}
 interface BookingEngineStore {
   adminAuth?: AdminAuthRecord;
+  durablePush: DurablePushState;
   dailyWork: Record<string,Record<string,DailyWorkItem>>;
   ticketSequences: Record<string, number>; // keyed by YYYYMMDD in VN time
   bookings: Record<string, Booking>;
@@ -140,6 +136,7 @@ function createInitialStore(): BookingEngineStore {
     drivers[d.id] = { ...d, isHidden: Boolean(d.isHidden) };
   }
   return {
+    durablePush:{subscriptions:[]},
     dailyWork: {},
     ticketSequences: {},
     bookings: {},
@@ -389,7 +386,7 @@ function adminBearerAllowed(req:Request,authTime:unknown):boolean {
     authTime*1000>=Date.parse(record.updatedAt);
 }
 function backupWithoutCredentials(store:BookingEngineStore) {
-  const {adminAuth: _adminAuth,...data}=store;
+  const {adminAuth: _adminAuth,durablePush: _push,...data}=store;
   return data;
 }
 bookingRouter.use(async (_req: Request, res: Response, next: NextFunction) => {
@@ -1231,7 +1228,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
 
     const firstBk = createdBookings[0];
     if (firstBk) {
-      void sendAdminWebPush({
+      await sendAdminWebPush({
         title: `Đơn mới ${firstBk.ticketCode || ""}${createdBookings.length > 1 ? " (Khứ hồi)" : ""}`,
         message: `${firstBk.passengerName} (${firstBk.passengerPhone}) · ${createdBookings.reduce((s, b) => s + (b.seatCount || 1), 0)} ghế · Cọc ${createdBookings.reduce((s, b) => s + getRequiredDeposit(b), 0).toLocaleString("vi-VN")}đ`,
         tag: `booking-new-${firstBk.id}`,
@@ -1240,6 +1237,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
       });
     }
 
+    await sendMemberBookingPush(createdBookings,"Đặt vé thành công","Vé mới đã được tạo. Mở tài khoản để xem chi tiết và thanh toán cọc.");
     return res.status(201).json({
       success: true,
       bookings: createdBookings.map(maskUnpublishedDriverInfo),
@@ -1298,7 +1296,8 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
       store.bookings[id] = booking;
       return booking;
     });
-    void sendAdminWebPush({ title: `Đơn xe ghép mới ${booking.ticketCode}`, message: `${booking.travelDate} ${booking.departureTime} · ${booking.seatCount} ghế`, tag: `booking-new-${booking.id}`, url: "/admin", metadata: { bookingId: booking.id, ticketCode: booking.ticketCode } });
+    await sendAdminWebPush({ title: `Đơn xe ghép mới ${booking.ticketCode}`, message: `${booking.travelDate} ${booking.departureTime} · ${booking.seatCount} ghế`, tag: `booking-new-${booking.id}`, url: "/admin", metadata: { bookingId: booking.id, ticketCode: booking.ticketCode } });
+    await sendMemberBookingPush([booking],"Đặt vé xe ghép thành công","Mở tài khoản để xem vé và thanh toán cọc.");
     return res.status(201).json({ success: true, bookings: [maskUnpublishedDriverInfo(booking)], combinedDepositRequired: booking.requiredDepositAmount, holdExpiresAt: booking.holdExpiresAt });
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không thể tạo vé xe ghép." });
@@ -1392,9 +1391,9 @@ bookingRouter.post("/bookings/submit-proof", async (req: Request, res: Response)
       void mirrorBookingToFirestore(bk);
     }
 
-    const leadProofBk = result.updated[0];
+    await sendMemberBookingPush(result.updated,"Đã tiếp nhận báo chuyển cọc","Nhà xe sẽ đối chiếu giao dịch. Mở tài khoản để theo dõi.");\n    const leadProofBk = result.updated[0];
     if (leadProofBk) {
-      void sendAdminWebPush({
+      await sendAdminWebPush({
         title:
           result.expiredCount > 0
             ? `⚠️ Chuyển muộn: ${leadProofBk.ticketCode}`
@@ -1532,7 +1531,7 @@ bookingRouter.post("/bookings/charter-request", async (req: Request, res: Respon
       return bk;
     });
     void mirrorBookingToFirestore(booking);
-    void sendAdminWebPush({ title: "Yêu cầu báo giá bao xe riêng mới", message: `${booking.passengerName} · ${booking.charterVehicle} · ${booking.travelDate} ${booking.departureTime}`, url: "/admin" });
+    await sendAdminWebPush({ title: "Yêu cầu báo giá bao xe riêng mới", message: `${booking.passengerName} · ${booking.charterVehicle} · ${booking.travelDate} ${booking.departureTime}`, url: "/admin" });
     return res.status(201).json({ success: true, booking });
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không gửi được yêu cầu báo giá." });
@@ -1557,7 +1556,7 @@ bookingRouter.post("/admin/bookings/charter-quote", async (req: Request, res: Re
       bk.statusHistory = appendStatusHistory(bk.statusHistory, { status: bk.status, at: nowIso, by: admin.email || admin.uid, note: `Admin gửi báo giá bao xe: ${amount.toLocaleString("vi-VN")}đ` });
       return bk;
     });
-    void mirrorBookingToFirestore(updated);
+    await sendMemberBookingPush([updated],"Đã có báo giá bao xe","Mở tài khoản để xem mức giá và xác nhận yêu cầu.");\n    void mirrorBookingToFirestore(updated);
     return res.json({ success: true, booking: updated });
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không lưu được báo giá." });
@@ -1715,7 +1714,7 @@ bookingRouter.post("/bookings/request-passenger-change", async (req: Request, re
     });
 
     void mirrorBookingToFirestore(updated);
-    void sendAdminWebPush({
+    await sendAdminWebPush({
       title: `Yêu cầu đổi thông tin: ${updated.ticketCode}`,
       message: `Khách yêu cầu đổi sang ${updated.passengerChangeRequest?.requestedName} (${updated.passengerChangeRequest?.requestedPhone}) — Chờ Admin duyệt.`,
       tag: `change-req-${updated.id}`,
@@ -1953,7 +1952,7 @@ bookingRouter.post("/admin/bookings/confirm-payment", async (req: Request, res: 
       void mirrorBookingToFirestore(bk);
     }
 
-    return res.json({
+    await sendMemberBookingPush(result.bookings.filter(b=>result.allocation.confirmedIds.includes(b.id)),"Vé đã được xác nhận","Nhà xe đã xác nhận tiền cọc. Mở tài khoản để kiểm tra vé.");\n    return res.json({
       success: true,
       ...result,
     });
@@ -2190,7 +2189,7 @@ bookingRouter.post("/admin/bookings/process-cancel", async (req: Request, res: R
       return bk;
     });
 
-    void mirrorBookingToFirestore(updated);
+    await sendMemberBookingPush([updated],"Cập nhật hủy hoặc đổi vé","Mở tài khoản để xem tình trạng vé mới nhất.");\n    void mirrorBookingToFirestore(updated);
     return res.json({ success: true, booking: updated });
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi xử lý hủy/đổi vé." });
@@ -3224,67 +3223,66 @@ bookingRouter.post("/admin/auth/logout", async (req: Request, res: Response) => 
   return res.json({ success: true });
 });
 
-bookingRouter.get("/push/vapid-public-key", (_req: Request, res: Response) => {
-  const vapid = getVapidConfig();
-  return res.json({ publicKey: vapid.publicKey, configured: true });
+// Durable VAPID keys and subscriptions. Credentials are never included in
+// ordinary backups or returned to the browser.
+function readPushKeys(store:BookingEngineStore):PushKeys|undefined {
+  const publicKey=process.env.VAPID_PUBLIC_KEY?.trim(),privateKey=process.env.VAPID_PRIVATE_KEY?.trim();
+  if(publicKey&&privateKey)return {publicKey,privateKey,subject:process.env.VAPID_SUBJECT?.trim()||"mailto:hquansl001@gmail.com"};
+  return store.durablePush?.keys;
+}
+async function latestStore(){return process.env.VERCEL?loadEncryptedGitHubStore():loadStoreFromDisk();}
+async function ensurePushKeys(){
+  const existing=readPushKeys(await latestStore());if(existing)return existing;
+  return withStoreLock(store=>{store.durablePush ||= {subscriptions:[]};return store.durablePush.keys ||= makePushKeys();});
+}
+async function sendOwnerPush(owner:string,payload:AdminPushPayload){
+  const empty={attempted:0,sent:0,failed:0,removedExpired:0,pruned:0};
+  try{
+    const store=await latestStore(),keys=readPushKeys(store);
+    const subs=(store.durablePush?.subscriptions||[]).filter(s=>s.owner===owner);
+    if(!keys||!subs.length)return empty;
+    const result=await deliverPush(keys,subs,payload);
+    if(result.expiredIds.length)await withStoreLock(s=>{s.durablePush.subscriptions=s.durablePush.subscriptions.filter(v=>!result.expiredIds.includes(v.id));});
+    return {...result,pruned:result.removedExpired};
+  }catch(e){console.warn("[Push] Delivery not completed");return {...empty,failed:1};}
+}
+async function sendAdminWebPush(payload:AdminPushPayload){return sendOwnerPush("admin",payload);}
+async function sendMemberBookingPush(bookings:Booking[],title:string,message:string){
+  const owners=[...new Set(bookings.map(b=>b.userId).filter(Boolean))];
+  await Promise.all(owners.map(uid=>sendOwnerPush("member:"+uid,{title,message,url:"/member",tag:"booking-"+(bookings.find(b=>b.userId===uid)?.id||"update")})));
+}
+function publicPushSubscriptions(store:BookingEngineStore,owner:string){
+  return (store.durablePush?.subscriptions||[]).filter(s=>s.owner===owner).map(({keys,owner:_owner,...s})=>s);
+}
+bookingRouter.get("/push/vapid-public-key",async(_req:Request,res:Response)=>{
+  try{const keys=await ensurePushKeys();res.set("Cache-Control","no-store");return res.json({publicKey:keys.publicKey,configured:true});}
+  catch{return res.status(503).json({error:"Không tải được khóa thông báo."});}
 });
-
-bookingRouter.get("/admin/push/subscriptions", async (req: Request, res: Response) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  return res.json({ subscriptions: loadPushSubscriptions() });
-});
-
-bookingRouter.post("/admin/push/subscribe", async (req: Request, res: Response) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  const { subscription, deviceLabel } = req.body as {
-    subscription?: { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
-    deviceLabel?: string;
-  };
-  if (!subscription?.endpoint || !subscription.keys?.p256dh || !subscription.keys?.auth) {
-    return res.status(400).json({ error: "Dữ liệu PushSubscription không hợp lệ." });
-  }
-  const saved = upsertPushSubscription({
-    endpoint: subscription.endpoint,
-    keys: {
-      p256dh: subscription.keys.p256dh,
-      auth: subscription.keys.auth,
-    },
-    deviceLabel: deviceLabel || "Thiết bị Chủ xe",
-    userAgent: req.header("user-agent") || "",
-  });
-  await withStoreLock((store) => {
-    appendAuditLog(store, {
-      actor: admin.email || admin.uid,
-      action: "Đăng ký thiết bị nhận Web Push",
-      target: saved.deviceLabel,
-      status: "success",
-    });
-  });
-  return res.status(201).json({ success: true, subscription: saved, subscriptions: loadPushSubscriptions() });
-});
-
-bookingRouter.delete("/admin/push/unsubscribe", async (req: Request, res: Response) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  const endpointOrId = String(req.body?.endpoint || req.body?.id || req.query.id || "");
-  if (!endpointOrId) return res.status(400).json({ error: "Thiếu mã thiết bị push." });
-  const removed = removePushSubscription(endpointOrId);
-  return res.json({ success: removed, subscriptions: loadPushSubscriptions() });
-});
-
-bookingRouter.post("/admin/push/test", async (req: Request, res: Response) => {
-  const admin = await requireAdmin(req, res);
-  if (!admin) return;
-  const result = await sendAdminWebPush({
-    title: "Kiểm tra thông báo đẩy QT Limousine ✅",
-    message: "Thông báo đẩy trên thiết bị này đang hoạt động ổn định.",
-    tag: `test-${Date.now()}`,
-    url: "/admin",
-  });
-  return res.json({ success: true, ...result });
-});
+async function registerPush(req:Request,res:Response,owner:string){
+  try{
+    await ensurePushKeys();
+    const result=await withStoreLock(store=>{
+      store.durablePush ||= {subscriptions:[]};
+      const subscription=makeSubscription(owner,req.body?.subscription,req.body?.deviceLabel,store.durablePush.subscriptions);
+      store.durablePush.subscriptions=[...store.durablePush.subscriptions.filter(s=>s.id!==subscription.id),subscription];
+      return {subscription:publicPushSubscriptions(store,owner).find(s=>s.id===subscription.id),subscriptions:publicPushSubscriptions(store,owner)};
+    });return res.status(201).json({success:true,...result});
+  }catch(e:any){return res.status(Number(e?.statusCode)||503).json({error:e?.message||"Không đăng ký được thông báo."});}
+}
+async function unregisterPush(req:Request,res:Response,owner:string){
+  const target=String(req.body?.endpoint||req.body?.id||req.query.id||"");
+  if(!target)return res.status(400).json({error:"Thiếu mã thiết bị."});
+  const subscriptions=await withStoreLock(store=>{store.durablePush.subscriptions=store.durablePush.subscriptions.filter(s=>s.owner!==owner||(s.endpoint!==target&&s.id!==target));return publicPushSubscriptions(store,owner);});
+  return res.json({success:true,subscriptions});
+}
+bookingRouter.get("/admin/push/subscriptions",async(req,res)=>{if(!await requireAdmin(req,res))return;return res.json({subscriptions:publicPushSubscriptions(await latestStore(),"admin")});});
+bookingRouter.post("/admin/push/subscribe",async(req,res)=>{if(!await requireAdmin(req,res))return;return registerPush(req,res,"admin");});
+bookingRouter.delete("/admin/push/unsubscribe",async(req,res)=>{if(!await requireAdmin(req,res))return;return unregisterPush(req,res,"admin");});
+bookingRouter.post("/admin/push/test",async(req,res)=>{if(!await requireAdmin(req,res))return;return res.json({success:true,...await sendAdminWebPush({title:"QT Limousine – Kiểm tra thông báo",message:"Thông báo thử từ nhà xe.",url:"/admin",tag:"test-"+Date.now()})});});
+bookingRouter.get("/members/push/subscriptions",async(req,res)=>{const u=await verifyBearerUser(req);if(!u)return res.status(401).json({error:"Vui lòng đăng nhập."});return res.json({subscriptions:publicPushSubscriptions(await latestStore(),"member:"+u.uid)});});
+bookingRouter.post("/members/push/subscribe",async(req,res)=>{const u=await verifyBearerUser(req);if(!u)return res.status(401).json({error:"Vui lòng đăng nhập."});return registerPush(req,res,"member:"+u.uid);});
+bookingRouter.delete("/members/push/unsubscribe",async(req,res)=>{const u=await verifyBearerUser(req);if(!u)return res.status(401).json({error:"Vui lòng đăng nhập."});return unregisterPush(req,res,"member:"+u.uid);});
+bookingRouter.post("/members/push/test",async(req,res)=>{const u=await verifyBearerUser(req);if(!u)return res.status(401).json({error:"Vui lòng đăng nhập."});return res.json({success:true,...await sendOwnerPush("member:"+u.uid,{title:"QT Limousine – Kiểm tra thông báo",message:"Thông báo thử dành cho hội viên.",url:"/member",tag:"test-"+Date.now()})});});
 
 // Editable daily checklist: separate from bookings, payments and dispatch records.
 function validWorkDate(value:unknown): value is string {
