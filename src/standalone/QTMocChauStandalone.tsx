@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
+import { fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
 import {
   Phone,
   MessageCircle,
@@ -577,6 +577,8 @@ export default function QTMocChauDemo() {
   const [tripOverrides, setTripOverrides] = useState(saved?.tripOverrides || {});
   const [offlineLocks, setOfflineLocks] = useState(saved?.offlineLocks || {});
   // Never seed a live booking system with a fictional demo ticket.
+  const [liveTrips, setLiveTrips] = useState({});
+  const [tripRefresh, setTripRefresh] = useState(0);
   const [tickets, setTickets] = useState(() => Array.isArray(saved?.tickets) ? saved.tickets.filter(t => t.serverBookingId && t.ticketCode && t.passengerPhone).map(t => ({...t, status: t.status, history: t.history || []})) : []);
   const [customers, setCustomers] = useState([]);
   const [promos, setPromos] = useState([]);
@@ -824,20 +826,13 @@ export default function QTMocChauDemo() {
     [customers, currentMemberPhone]
   );
 
-  // Dynamic trip generator for ANY date
   const getTripsFor = (dateStr, svc, dir) => {
-    const times = svc === 'shared' ? SHARED_24H_TIMES : dir === 'HN_MC' ? LIMO_HN_MC_TIMES : LIMO_MC_HN_TIMES;
-    return times.map((time) => {
-      const id = `${svc}-${dir}-${dateStr}-${time}`;
-      const ov = tripOverrides[id] || {};
-      const cap = ov.capacity ?? (svc === 'shared' ? 6 : 11);
-      const locked = ov.locked ?? false;
-      const offline = Number(offlineLocks[id]) || 0;
-      const booked = tickets
-        .filter((t) => t.tripId === id && t.status !== TICKET_STATUSES.CANCELLED)
-        .reduce((s, t) => s + (t.seats || 0), 0);
-      return { id, time, capacity: cap, locked, remaining: Math.max(0, cap - offline - booked) };
-    });
+    const snapshot = liveTrips[svc + ':' + dateStr + ':' + dir];
+    return (snapshot?.trips || []).map(t => ({
+      id: `${svc}-${dir}-${dateStr}-${t.departureTime}`, time: t.departureTime,
+      capacity: t.capacity, remaining: t.remainingSeats,
+      locked: ['cancelled','departed','full'].includes(t.tripStatus),
+    }));
   };
 
   const checkPeakDate = (dateStr) => {
@@ -855,7 +850,8 @@ export default function QTMocChauDemo() {
     if (hnMode === 'AIRPORT') {
       return { base: (p.airport || 450000) * seats, surcharge: 0, peakLabel: 'Trọn gói Nội Bài' };
     }
-    const unit = peakInfo.peak ? p.weekend : p.weekday;
+    const snapshot = Object.entries(liveTrips).find(([key]) => key.startsWith(svc + ':' + dateStr + ':'))?.[1];
+    const unit = snapshot?.unitFare ?? (peakInfo.peak ? p.weekend : p.weekday);
     const base = unit * seats;
     let surcharge = 0;
     if (svc === 'limousine' && hnMode === 'HN_DOOR' && !unknownKm) {
@@ -887,8 +883,20 @@ export default function QTMocChauDemo() {
   const deposit50 = Math.round(finalTotal * 0.5);
   const remaining50 = Math.max(0, finalTotal - deposit50);
 
-  const outTrips = useMemo(() => getTripsFor(outDate, serviceType === 'charter' ? 'limousine' : serviceType, outDirection), [outDate, serviceType, outDirection, tripOverrides, offlineLocks, tickets]);
-  const retTrips = useMemo(() => getTripsFor(retDate, serviceType === 'charter' ? 'limousine' : serviceType, retDirectionAuto), [retDate, serviceType, retDirectionAuto, tripOverrides, offlineLocks, tickets]);
+  const outTrips = useMemo(() => getTripsFor(outDate, serviceType === 'charter' ? 'limousine' : serviceType, outDirection), [outDate, serviceType, outDirection, liveTrips]);
+  const retTrips = useMemo(() => getTripsFor(retDate, serviceType === 'charter' ? 'limousine' : serviceType, retDirectionAuto), [retDate, serviceType, retDirectionAuto, liveTrips]);
+  useEffect(() => {
+    if (activeTab !== 'booking' || serviceType === 'charter') return;
+    let alive = true;
+    const refresh = async () => {
+      const legs = [[outDate, outDirection], ...(isRoundTrip ? [[retDate, retDirectionAuto]] : [])];
+      const results = await Promise.allSettled(legs.map(async ([date, dir]) => [serviceType + ':' + date + ':' + dir, await fetchTripAvailability(date, dir, serviceType)]));
+      if (!alive) return;
+      setLiveTrips(prev => { const next = {...prev}; for (const item of results) if (item.status === 'fulfilled') next[item.value[0]] = item.value[1]; return next; });
+    };
+    void refresh(); const timer = window.setInterval(refresh, 20000);
+    return () => {alive = false; window.clearInterval(timer);};
+  }, [activeTab, serviceType, outDate, outDirection, isRoundTrip, retDate, retDirectionAuto, tripRefresh]);
 
   const nowObj = new Date();
   const nowHHMM = `${String(nowObj.getHours()).padStart(2, '0')}:${String(nowObj.getMinutes()).padStart(2, '0')}`;
@@ -1004,6 +1012,7 @@ export default function QTMocChauDemo() {
           pickupPoint: outDirection === 'HN_MC' ? outHnAddress.trim() : outMcAddress.trim(),
           dropoffPoint: outDirection === 'HN_MC' ? outMcAddress.trim() : outHnAddress.trim(), notes: passengerNote.trim()
         });
+        setTripRefresh(n => n + 1);
         const created = (response.bookings || []).map(toServerTicket);
         if (!created.length) throw new Error('Máy chủ chưa trả về mã vé.');
         setTickets(prev => [...created, ...prev.filter(t => !created.some(b => b.id === t.id))]);
@@ -1018,7 +1027,7 @@ export default function QTMocChauDemo() {
       showToast('error', 'Voucher hội viên chưa được đồng bộ với máy chủ đặt vé. Vui lòng bỏ chọn voucher trước khi đặt vé.');
       return;
     }
-    const selOut = outTrips.find((t) => t.time === outTime) || outTrips.find((t) => !t.locked && !isPastSlot(outDate, t.time));
+    const selOut = outTrips.find((t) => t.time === outTime);
     if (!selOut || selOut.locked || selOut.remaining < outSeats || isPastSlot(outDate, selOut.time)) {
       showToast('error', 'Khung giờ chiều đi đã qua, bị khóa hoặc không đủ ghế trống.');
       return;
@@ -1027,7 +1036,7 @@ export default function QTMocChauDemo() {
       showToast('error', 'Vui lòng nhập địa chỉ đón/trả chi tiết tại Hà Nội.');
       return;
     }
-    const selRet = isRoundTrip ? (retTrips.find((t) => t.time === retTime) || retTrips.find((t) => !t.locked && !isPastSlot(retDate, t.time))) : null;
+    const selRet = isRoundTrip ? (retTrips.find((t) => t.time === retTime)) : null;
     if (isRoundTrip && (!selRet || selRet.locked || selRet.remaining < retSeats || isPastSlot(retDate, selRet.time))) {
       showToast('error', 'Khung giờ chiều về không khả dụng.');
       return;
@@ -1064,6 +1073,7 @@ export default function QTMocChauDemo() {
     submitLock.current = true;
       try {
       const response = await createServerBooking(payload);
+      setTripRefresh(n => n + 1);
       const created = (response.bookings || []).map(toServerTicket);
       if (!created.length) throw new Error('Máy chủ chưa trả về mã vé.');
       setTickets((prev) => [...created, ...prev]);
