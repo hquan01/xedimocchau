@@ -10,7 +10,7 @@ import { auth, db } from '../firebase';
 import {getEmailForPhone,hasOperatorAccess,normalizeVietnamPhone,rememberPhoneEmail} from '../lib/simpleAuth';
 import { User } from '../types';
 import { ensureMemberWelcomeBonus } from '../lib/memberWelcomeBonus';
-import { fetchMemberProfileApi, saveMemberProfileApi } from '../lib/bookingApi';
+import { fetchMemberProfileApi, saveMemberProfileApi, fetchAdminAuthStatusApi } from '../lib/bookingApi';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -87,7 +87,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
     let isAdmin = false;
     try {
       const token = await getIdTokenResult(account, true);
-      isAdmin = hasOperatorAccess(token, account.email);
+      isAdmin = (await fetchAdminAuthStatusApi()).authenticated;
     } catch {
       isAdmin = false;
     }
