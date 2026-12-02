@@ -309,6 +309,9 @@ export default function OperatorPanel({
   const [statusFilter, setStatusFilter] = useState<"all" | "awaiting_payment" | "pending_admin_confirmation" | "payment_invalid" | "confirmed" | "completed" | "no_show" | "cancelled">("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "limousine" | "shared_car" | "private_charter" | "combo">("all");
   const [dateFilter, setDateFilter] = useState("");
+  const [ticketScope, setTicketScope] = useState<"upcoming" | "history">("upcoming");
+  const [clockNow, setClockNow] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setClockNow(Date.now()), 30000); return () => window.clearInterval(timer); }, []);
   const [viewMode, setViewMode] = useState<"grouped" | "table">("grouped");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
 
@@ -535,8 +538,18 @@ export default function OperatorPanel({
     [bookings, users, customerNotes]
   );
 
+  // Keep history intact; the daily operating list contains only actionable upcoming tickets.
+  const isUpcomingTicket = (bk: Booking) => {
+    const status = normalizeBookingStatus(bk.status, bk.paymentReported);
+    if (["completed", "no_show", "cancelled"].includes(status)) return false;
+    const date = normalizeToISODate(bk.travelDate);
+    const time = /^\d{1,2}:\d{2}$/.test(bk.departureTime || "") ? (bk.departureTime || "").padStart(5, "0") : "23:59";
+    const departure = Date.parse(date + "T" + time + ":00+07:00");
+    return !Number.isFinite(departure) || departure >= clockNow;
+  };
+  const scopedBookings = bookings.filter(bk => ticketScope === "upcoming" ? isUpcomingTicket(bk) : !isUpcomingTicket(bk));
   // Filtered booking lists
-  const filteredBookings = bookings.filter((bk) => {
+  const filteredBookings = scopedBookings.filter((bk) => {
     const sTerm = searchTerm.toLowerCase();
     const matchesSearch =
       (bk.passengerName || "").toLowerCase().includes(sTerm) ||
@@ -1425,9 +1438,10 @@ export default function OperatorPanel({
             </span>
           </div>
 
+          <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3"><button type="button" onClick={() => {setTicketScope("upcoming"); setStatusFilter("all"); setDateFilter(""); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "upcoming" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Đơn mới &amp; chưa đi ({bookings.filter(isUpcomingTicket).length})</button><button type="button" onClick={() => {setTicketScope("history"); setStatusFilter("all"); setDateFilter(""); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "history" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Lịch sử ({bookings.filter(b => !isUpcomingTicket(b)).length})</button><span className="text-xs text-stone-500">Vé đã qua giờ khởi hành hoặc kết thúc được lưu ở lịch sử, không bị xóa.</span></div>
           {bookingsSubView === "operations" ? (
             <TripOperationsPanel
-              bookings={bookings}
+              bookings={scopedBookings}
               vehicles={vehicles}
               drivers={drivers}
               tripOps={tripOps}
@@ -1460,14 +1474,14 @@ export default function OperatorPanel({
                   onChange={(e) => setStatusFilter(e.target.value as any)}
                   className="text-xs font-bold text-stone-700 bg-transparent focus:outline-none cursor-pointer"
                 >
-                  <option value="all">Tất cả ({bookings.length})</option>
-                  <option value="awaiting_payment">Chờ thanh toán ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "awaiting_payment").length})</option>
-                  <option value="pending_admin_confirmation">Chờ Admin duyệt ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "pending_admin_confirmation").length})</option>
-                  <option value="payment_invalid">TT không hợp lệ ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "payment_invalid").length})</option>
-                  <option value="confirmed">Đã xác nhận ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "confirmed").length})</option>
-                  <option value="completed">Đã hoàn thành ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "completed").length})</option>
-                  <option value="no_show">Không đến ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "no_show").length})</option>
-                  <option value="cancelled">Đã hủy ({bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "cancelled").length})</option>
+                  <option value="all">Tất cả ({scopedBookings.length})</option>
+                  <option value="awaiting_payment">Chờ thanh toán ({scopedBookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "awaiting_payment").length})</option>
+                  <option value="pending_admin_confirmation">Chờ Admin duyệt ({scopedBookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "pending_admin_confirmation").length})</option>
+                  <option value="payment_invalid">TT không hợp lệ ({scopedBookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "payment_invalid").length})</option>
+                  <option value="confirmed">Đã xác nhận ({scopedBookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "confirmed").length})</option>
+                  <option value="completed">Đã hoàn thành ({scopedBookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "completed").length})</option>
+                  <option value="no_show">Không đến ({scopedBookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "no_show").length})</option>
+                  <option value="cancelled">Đã hủy ({scopedBookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "cancelled").length})</option>
                 </select>
               </div>
 
