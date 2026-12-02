@@ -295,7 +295,7 @@ export default function OperatorPanel({
   const [userToDelete, setUserToDelete] = useState<any>(null);
 
   const handleSelectModule = (modId: string) => {
-    setActiveModuleId(modId);setFocusedService("");
+    setActiveModuleId(modId);setFocusedService("");setFocusedCharter("");
     if (modId === "destinations") setActiveContentTab("destinations");
     if (modId === "articles_guide") setActiveContentTab("articles");
     // Each selection begins at the heading of its own workspace.
@@ -314,6 +314,7 @@ export default function OperatorPanel({
   const [pendingOnly,setPendingOnly]=useState(false);
   const [focusNotice,setFocusNotice]=useState("");
   const [focusedService,setFocusedService]=useState("");
+  const [focusedCharter,setFocusedCharter]=useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "awaiting_payment" | "pending_admin_confirmation" | "payment_invalid" | "confirmed" | "completed" | "no_show" | "cancelled">("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "limousine" | "shared_car" | "private_charter" | "combo">("all");
   const [dateFilter, setDateFilter] = useState("");
@@ -564,7 +565,7 @@ export default function OperatorPanel({
   const routeKey=(v:string)=>v==="MC_HN"||String(v).startsWith("Mộc Châu")?"MC_HN":"HN_MC";
   const openTrip=(date:string,time:string,route:string,type?:string)=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setStatusFilter("all");setTypeFilter("all");setDateFilter(date);setPendingOnly(false);setFocusedTrip({date,time,route,type});setFocusNotice("Chi tiết chuyến "+route+" · "+time+" · "+date);};
   const openPending=(status?:"pending_admin_confirmation"|"payment_invalid")=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setTypeFilter("all");setDateFilter("");setStatusFilter(status||"all");setFocusedTrip(null);setPendingOnly(true);setFocusNotice("Đơn cần xử lý (bao gồm cả vé đã quá giờ chưa đối chiếu)");};
-  const openWork=(id:string)=>{if(id.startsWith("service_")){setFocusedService(id.slice(8));setActiveModuleId("service_orders");return;}if(id.startsWith("quote_")){setActiveModuleId("charter_quotes");setFocusNotice("");return;}if(/^(proof_|change_)/.test(id)){openBooking(id.replace(/^(proof_|change_)/,""));return;}if(/^(manifest_|dispatch_|publish_)/.test(id)){const [type,date,route,time]=id.replace(/^(manifest_|dispatch_|publish_)/,"").split("__");if(date&&route&&time)openTrip(date,time,route,type);}};
+  const openWork=(id:string)=>{if(id.startsWith("service_")){setFocusedService(id.slice(8));setActiveModuleId("service_orders");return;}if(id.startsWith("quote_")){setFocusedCharter(id.slice(6));setActiveModuleId("charter_quotes");setFocusNotice("");return;}if(/^(proof_|change_)/.test(id)){openBooking(id.replace(/^(proof_|change_)/,""));return;}if(/^(manifest_|dispatch_|publish_)/.test(id)){const [type,date,route,time]=id.replace(/^(manifest_|dispatch_|publish_)/,"").split("__");if(date&&route&&time){openTrip(date,time,route,type);if(type==="limousine"&&/^(dispatch_|publish_)/.test(id))setBookingsSubView("operations");}}};
   useEffect(()=>{if(!requestedTarget)return;const {moduleId,relatedId,kind}=requestedTarget;if(moduleId==="limousine_bookings"&&relatedId){if(kind==="trip_upcoming_24h"){const [date,route,time]=relatedId.split("__");if(date&&route&&time)openTrip(date,time,route);}else openBooking(relatedId);}else{if(moduleId==="service_orders")setFocusedService(relatedId||"");setActiveModuleId(moduleId);}},[requestedTarget]);
   const resetFocus=()=>{setFocusedTrip(null);setPendingOnly(false);setFocusNotice("");setSearchTerm("");setDateFilter("");setTypeFilter("all");setStatusFilter("all");};
   // Filtered booking lists
@@ -1472,6 +1473,8 @@ export default function OperatorPanel({
               limousineConfig={limousineConfig}
               onRefreshServerState={onRefreshServerState}
               defaultDate={lockDate}
+              initialTrip={focusedTrip}
+              key={focusedTrip?`${focusedTrip.date}-${focusedTrip.time}-${focusedTrip.route}`:"default"}
             />
           ) : (
         /* TAB 1: BOOKING & TICKETS LIST MANAGER */
@@ -3712,7 +3715,7 @@ export default function OperatorPanel({
       )}
 
       {/* Module: Đơn dịch vụ du lịch (Tour, Combo & Thuê xe) */}
-      {activeModuleId === "charter_quotes" && <PrivateCharterQuotesManagement bookings={bookings} onRefresh={onRefreshServerState} />}
+      {activeModuleId === "charter_quotes" && <PrivateCharterQuotesManagement bookings={bookings} onRefresh={onRefreshServerState} targetId={focusedCharter} />}
       {activeModuleId === "service_orders" && <ServiceInquiryManagement data={serviceInquiries} error={serviceInquiriesError} targetId={focusedService} />}
       {activeModuleId === "service_orders" && (
         <div className="bg-white rounded-2xl shadow-xs border border-stone-200 p-6 sm:p-8 space-y-4">
