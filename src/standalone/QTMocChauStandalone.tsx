@@ -536,7 +536,7 @@ function downloadStory916PNG(plan, daysLeftLabel) {
   a.click();
 }
 
-export default function QTMocChauDemo({role = 'guest', onLogout = async () => {}, renderPortal = (_tab: string, _navigate: (tab: string) => void) => null as React.ReactNode} = {}) {
+export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, onLogout = async () => {}, renderPortal = (_tab: string, _navigate: (tab: string) => void) => null as React.ReactNode} = {}) {
   const TODAY = useMemo(() => getTodayStr(), []);
   const saved = useMemo(() => {
     try {
@@ -550,6 +550,7 @@ export default function QTMocChauDemo({role = 'guest', onLogout = async () => {}
   // Navigation & Auth
   const tabFromPath = () => /^\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : /^\/member(?:\/|$)/.test(window.location.pathname) ? 'member' : window.location.hash === '#account' ? 'account' : window.location.hash === '#booking' ? 'booking' : window.location.hash === '#explore' ? 'explore' : 'home';
   const [activeTab, setActiveTab] = useState(tabFromPath);
+  useEffect(() => { if(role === 'admin' && activeTab === 'member') {setActiveTab('admin');window.history.replaceState({},'', '/admin');} }, [role,activeTab]);
   useEffect(() => { const sync = () => setActiveTab(tabFromPath()); window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
   const [exploreSubTab, setExploreSubTab] = useState('services'); // services | plan | trust
   const [serviceCat, setServiceCat] = useState('Nổi bật');
@@ -712,6 +713,7 @@ export default function QTMocChauDemo({role = 'guest', onLogout = async () => {}
   const [guestCodeLookup, setGuestCodeLookup] = useState('');
   const [guestPhoneLookup, setGuestPhoneLookup] = useState('');
   const [guestLookupTickets, setGuestLookupTickets] = useState([]);
+  const [guestLookupPreviews, setGuestLookupPreviews] = useState([]);
   const [guestLookupLoading, setGuestLookupLoading] = useState(false);
   const [guestLookupError, setGuestLookupError] = useState('');
   const [guestLookupAttempt, setGuestLookupAttempt] = useState(0);
@@ -1152,9 +1154,11 @@ export default function QTMocChauDemo({role = 'guest', onLogout = async () => {}
     const codeQ = guestCodeLookup.trim().replace(/\s+/g,'').toUpperCase();
     const phoneQ = guestPhoneLookup.trim();
     setGuestLookupTickets([]);
+    setGuestLookupPreviews([]);
     setGuestLookupError('');
     setGuestLookupLoading(false);
-    if (!codeQ || !/^(?:0|84|\+84)[35789]\d{8}$/.test(phoneQ.replace(/[\s.()-]/g,''))) return undefined;
+    if (!codeQ && !phoneQ) return undefined;
+    if (phoneQ && !/^(?:0|84|\+84)[35789]\d{8}$/.test(phoneQ.replace(/[\s.()-]/g,''))) return undefined;
     let active = true;
     const handle = window.setTimeout(async () => {
       setGuestLookupLoading(true);
@@ -1162,6 +1166,7 @@ export default function QTMocChauDemo({role = 'guest', onLogout = async () => {}
         const result = await lookupBookingsApi({ ticketCode: codeQ, phone: phoneQ });
         if (!active) return;
         const rows = (result.bookings || []).map(toServerTicket);
+        setGuestLookupPreviews(result.previews || []);
         setGuestLookupTickets(rows);
         setTickets(prev => [...rows, ...prev.filter(t => !rows.some(b => b.id === t.id))]);
       } catch (error) {
@@ -1372,8 +1377,8 @@ export default function QTMocChauDemo({role = 'guest', onLogout = async () => {}
               { id: 'booking', label: 'Đặt vé xe' },
               { id: 'explore', label: 'Khám phá & Travel Plan' },
               { id: 'account', label: activeCustomer ? `Hội viên (${activeCustomer.name.split(' ').slice(-1)[0]})` : 'Vé & Tài khoản' },
-              ...(role === 'admin' || activeTab === 'admin' ? [{ id: 'admin', label: 'Quản lý' }] : []),
-              ...(role === 'member' || activeTab === 'member' ? [{ id: 'member', label: 'Hội viên' }] : []),
+              ...(role === 'admin' || ownerLoginHint || activeTab === 'admin' ? [{ id: 'admin', label: 'Quản lý' }] : []),
+              ...((role === 'member' && !ownerLoginHint) || (activeTab === 'member' && role !== 'admin') ? [{ id: 'member', label: 'Hội viên' }] : []),
             ].map((item) => (
               <button
                 key={item.id}
@@ -2549,24 +2554,24 @@ export default function QTMocChauDemo({role = 'guest', onLogout = async () => {}
                 <h2 className="text-lg font-black text-[#064E3B]">Hội viên QT Limousine</h2>
                 <p className="text-stone-600 leading-relaxed">Đăng nhập hoặc đăng ký tài khoản chính thức để quản lý hồ sơ, chỉnh sửa thông tin liên hệ và xem lịch sử vé.</p>
                 <button type="button" onClick={() => switchTab('member')} className="w-full block text-center min-h-[44px] py-3 rounded-xl bg-[#064E3B] text-white font-black">{role === 'member' ? 'Mở hồ sơ hội viên' : 'Đăng nhập / Đăng ký hội viên'}</button>
-                {role === "admin" && <button type="button" onClick={() => switchTab("admin")} className="w-full block text-center py-3 rounded-xl border border-emerald-200 text-[#064E3B] font-bold">Trang quản lý nhà xe</button>}
+                <button type="button" onClick={() => switchTab("admin")} className="w-full block text-center py-3 rounded-xl border border-emerald-200 text-[#064E3B] font-bold">{role === 'admin' ? 'Mở trang quản lý nhà xe' : 'Đăng nhập quản lý nhà xe'}</button>
               </div>
 
               {/* TRA CỨU VÉ 1 TRONG 2 (MÃ VÉ HOẶC SĐT) */}
               <div className="lg:col-span-7 bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
                 <div>
                   <h2 className="text-sm font-black text-[#064E3B]">Tra cứu vé điện tử (Không cần đăng nhập)</h2>
-                  <p className="text-[11px] text-stone-500">Nhập <strong>mã vé hoặc mã yêu cầu</strong> và <strong>số điện thoại đặt vé</strong> để bảo mật thông tin.</p>
+                  <p className="text-[11px] text-stone-500">Chỉ cần nhập <strong>mã vé / mã yêu cầu hoặc số điện thoại đặt vé</strong>. Nhập cả hai nếu cần xem chi tiết hoặc thực hiện thao tác với vé.</p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input type="text" placeholder="Mã vé / mã yêu cầu (VD: QT... hoặc YC...)..." value={guestCodeLookup} onChange={(e) => setGuestCodeLookup(e.target.value.toUpperCase())} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] uppercase font-bold" />
                   <input type="tel" placeholder="Nhập số điện thoại đã gửi yêu cầu / đặt vé..." value={guestPhoneLookup} onChange={(e) => setGuestPhoneLookup(e.target.value)} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] font-bold" />
                 </div>
-                <button type="button" disabled={guestLookupLoading} onClick={() => {if(!guestCodeLookup.trim() || !guestPhoneLookup.trim()){setGuestLookupError('Vui lòng nhập cả mã vé và số điện thoại.');return;} if(!/^(?:0|84|\+84)[35789]\d{8}$/.test(guestPhoneLookup.replace(/[\s.()-]/g,''))){setGuestLookupError('Số điện thoại chưa đúng định dạng.');return;}setGuestLookupAttempt(n=>n+1);}} className="w-full py-3 rounded-xl bg-[#064E3B] text-white font-black disabled:opacity-50">{guestLookupLoading ? 'Đang tra cứu…' : 'Tra cứu vé'}</button>
+                <button type="button" disabled={guestLookupLoading} onClick={() => {if(!guestCodeLookup.trim() && !guestPhoneLookup.trim()){setGuestLookupError('Vui lòng nhập mã vé hoặc số điện thoại.');return;} if(guestPhoneLookup.trim() && !/^(?:0|84|\+84)[35789]\d{8}$/.test(guestPhoneLookup.replace(/[\s.()-]/g,''))){setGuestLookupError('Số điện thoại chưa đúng định dạng.');return;}setGuestLookupAttempt(n=>n+1);}} className="w-full py-3 rounded-xl bg-[#064E3B] text-white font-black disabled:opacity-50">{guestLookupLoading ? 'Đang tra cứu…' : 'Tra cứu vé'}</button>
                 {guestLookupError && <p role="alert" className="p-3 rounded-xl bg-red-50 text-red-800 border border-red-200">{guestLookupError}</p>}
-                {guestLookupResult.list.length === 0 ? (
+                {guestLookupPreviews.length > 0 ? (<div className="space-y-2"><p className="text-xs text-stone-500">Tìm thấy vé. Thông tin riêng tư được ẩn khi chỉ nhập một thông tin.</p>{guestLookupPreviews.map(p => <div key={p.key} className="p-3 rounded-xl border border-emerald-100 bg-emerald-50 flex flex-wrap justify-between gap-2"><div><strong className="text-emerald-900">{p.displayCode}</strong><p className="text-xs text-stone-600">{p.type === 'shared_car' ? 'Xe ghép' : p.type === 'private_charter' ? 'Bao xe riêng' : 'Limousine'}</p></div><span className="font-bold text-sm text-emerald-900">{p.type === 'private_charter' && p.charterQuoteStatus === 'quoted' ? 'Đã có báo giá' : ({awaiting_payment:'Chờ thanh toán',pending_admin_confirmation:'Chờ Admin xác nhận',payment_invalid:'Cần đối chiếu cọc',confirmed:'Đã xác nhận',completed:'Đã hoàn thành',cancelled:'Đã hủy',no_show:'Không đến'}[p.status] || 'Đang xử lý')}</span></div>)}</div>) : guestLookupResult.list.length === 0 ? (
                   <p className="p-4 rounded-2xl bg-[#FAFAF7] border border-stone-200 text-center text-stone-500">
-                    {guestLookupLoading ? 'Đang tra cứu dữ liệu vé trên máy chủ…' : 'Nhập mã vé / mã yêu cầu và số điện thoại đã đặt để tra cứu.'}
+                    {guestLookupLoading ? 'Đang tra cứu dữ liệu vé trên máy chủ…' : 'Nhập mã vé hoặc số điện thoại đã đặt để tra cứu.'}
                   </p>
                 ) : (
                   <div className="space-y-3">
@@ -3115,8 +3120,8 @@ export default function QTMocChauDemo({role = 'guest', onLogout = async () => {}
           { id: 'booking', label: 'Đặt vé', icon: Bus },
           { id: 'explore', label: 'Khám phá', icon: Compass },
           { id: 'account', label: 'Vé & TK', icon: User },
-          ...(role === 'admin' || activeTab === 'admin' ? [{id:'admin',label:'Quản lý',icon:Settings}] : []),
-          ...(role === 'member' || activeTab === 'member' ? [{id:'member',label:'Hội viên',icon:User}] : []),
+          ...(role === 'admin' || ownerLoginHint || activeTab === 'admin' ? [{id:'admin',label:'Quản lý',icon:Settings}] : []),
+          ...((role === 'member' && !ownerLoginHint) || (activeTab === 'member' && role !== 'admin') ? [{id:'member',label:'Hội viên',icon:User}] : []),
         ].map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
