@@ -57,7 +57,11 @@ import {
   type ReportPeriodFilter,
 } from "../lib/financialReconciliation";
 import {
-  changeAdminPassword,
+  hashAdminPassword,
+  verifyScryptPassword,
+  loadAdminAuthRecord,
+  getCurrentSessionEpoch,
+  type AdminAuthRecord,
   checkLoginRateLimit,
   clearAdminSessionCookie,
   clearLoginFailures,
@@ -107,6 +111,7 @@ function getStoreFile(): string {
 
 export interface DailyWorkItem {id:string; title:string; detail:string; time:string; done:boolean; hidden?:boolean; manual?:boolean; updatedAt?:string}
 interface BookingEngineStore {
+  adminAuth?: AdminAuthRecord;
   dailyWork: Record<string,Record<string,DailyWorkItem>>;
   ticketSequences: Record<string, number>; // keyed by YYYYMMDD in VN time
   bookings: Record<string, Booking>;
@@ -366,11 +371,34 @@ async function saveEncryptedGitHubStore(store: BookingEngineStore, sha?: string)
 }
 
 
+const requestAuthRecords = new WeakMap<Request, AdminAuthRecord | undefined>();
+function requestAdminRecord(req: Request): AdminAuthRecord | undefined {
+  return requestAuthRecords.get(req);
+}
+function requestAdminEpoch(req:Request):number {
+  return requestAdminRecord(req)?.sessionEpoch ?? getCurrentSessionEpoch();
+}
+function checkStoredAdminPassword(password:unknown,record?:AdminAuthRecord):boolean {
+  return typeof password==="string" && password.length>0 && password.length<=256 &&
+    (record?verifyScryptPassword(password,record.passwordHash):verifyAdminPassword(password));
+}
+function adminBearerAllowed(req:Request,authTime:unknown):boolean {
+  const record=requestAdminRecord(req);
+  if(!record)return true;
+  return typeof authTime==="number" && Number.isFinite(authTime) &&
+    authTime*1000>=Date.parse(record.updatedAt);
+}
+function backupWithoutCredentials(store:BookingEngineStore) {
+  const {adminAuth: _adminAuth,...data}=store;
+  return data;
+}
 bookingRouter.use(async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    if (process.env.VERCEL && (/^\/(bookings|trips|locations|cron|members)(\/|$)/.test(_req.path) || /^\/admin\/(?!auth(?:\/|$)|push(?:\/|$))/.test(_req.path))) {
-      storeCache = await loadEncryptedGitHubStore();
-    }
+    if (process.env.VERCEL && /^\/(bookings|trips|locations|cron|members|admin|push)(\/|$)/.test(_req.path)) {
+      const snapshot = await loadEncryptedGitHubStore();
+      requestAuthRecords.set(_req,snapshot.adminAuth);
+      storeCache = snapshot;
+    } else if (!process.env.VERCEL) requestAuthRecords.set(_req,loadStoreFromDisk().adminAuth);
     next();
   } catch (err: any) {
     console.error("[BookingEngine] Persistent store initialization failed:", err?.message || err);
@@ -441,7 +469,7 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
         decoded.operator === true ||
         (decoded.email_verified === true && OWNER_EMAILS.includes(email));
       const verifiedPhone = decoded.phone_number ? normalizePhoneKey(decoded.phone_number) : undefined;
-      return { uid: decoded.uid, email, isAdmin, verifiedPhone };
+      return { uid: decoded.uid, email, isAdmin: isAdmin && adminBearerAllowed(req,decoded.auth_time), verifiedPhone };
     }
   } catch {
     // Fall back to independent server-side Identity Toolkit verification if Admin SDK is unavailable.
@@ -476,7 +504,10 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
     }
     const isAdmin = customAdmin || (u.emailVerified === true && OWNER_EMAILS.includes(email));
     const verifiedPhone = u.phoneNumber ? normalizePhoneKey(u.phoneNumber) : undefined;
-    return { uid: u.localId, email, isAdmin, verifiedPhone };
+    // accounts:lookup has validated the exact token; read only its authenticated sign-in timestamp.
+    let authTime:unknown;
+    try{authTime=JSON.parse(Buffer.from(idToken.split(".")[1],"base64url").toString("utf8")).auth_time;}catch{}
+    return { uid: u.localId, email, isAdmin: isAdmin && adminBearerAllowed(req,authTime), verifiedPhone };
   } catch {
     return null;
   }
@@ -484,7 +515,7 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
 
 async function requireAdmin(req: Request, res: Response): Promise<VerifiedAuthUser | null> {
   // 1. Check persistent HttpOnly Admin Session Cookie first
-  const cookieSession = verifyAdminCookieSession(req, res);
+  const cookieSession = verifyAdminCookieSession(req, res, requestAdminEpoch(req));
   if (cookieSession) {
     return {
       uid: "admin_session",
@@ -2478,7 +2509,7 @@ bookingRouter.post("/admin/members/reset-password", async (req:Request,res:Respo
   const admin=await requireAdmin(req,res);if(!admin)return;
   const {uid,newPassword,currentAdminPassword}=req.body||{};
   if(typeof uid!=="string"||!uid||uid.length>128||typeof newPassword!=="string"||newPassword.length<8||newPassword.length>128)return res.status(400).json({error:"Chọn tài khoản và nhập mật khẩu mới từ 8 đến 128 ký tự."});
-  if(typeof currentAdminPassword!=="string"||!verifyAdminPassword(currentAdminPassword))return res.status(403).json({error:"Mật khẩu quản trị không đúng."});
+  if(typeof currentAdminPassword!=="string"||!checkStoredAdminPassword(currentAdminPassword,requestAdminRecord(req)))return res.status(403).json({error:"Mật khẩu quản trị không đúng."});
   try {
     const svc=getFirebaseAdminServices();
     if(!svc)return res.status(503).json({error:"Chưa cấu hình Firebase Admin SDK trên máy chủ. Có thể dùng chức năng gửi email đặt lại mật khẩu."});
@@ -3047,10 +3078,10 @@ bookingRouter.delete("/admin/debts/:id", async (req: Request, res: Response) => 
 
 bookingRouter.get("/admin/auth/status", async (req: Request, res: Response) => {
   res.set("Cache-Control", "no-store");
-  const cookieSession = verifyAdminCookieSession(req, res);
+  const cookieSession = verifyAdminCookieSession(req, res, requestAdminEpoch(req));
   const user = cookieSession ? null : await verifyBearerUser(req);
   return res.json({
-    passwordConfigured: isAdminPasswordConfigured(),
+    passwordConfigured: Boolean(requestAdminRecord(req) || isAdminPasswordConfigured()),
     authenticated: Boolean(cookieSession || user?.isAdmin),
     email: cookieSession?.email || (user?.isAdmin ? user.email : null),
     persistentDays: 30,
@@ -3102,13 +3133,13 @@ bookingRouter.post("/admin/auth/login", async (req: Request, res: Response) => {
   }
 
   const { password } = req.body as { password?: string };
-  if (!isAdminPasswordConfigured()) {
+  if (!(requestAdminRecord(req) || isAdminPasswordConfigured())) {
     return res.status(400).json({
       error: "Chưa thiết lập mật khẩu Admin trên máy chủ.",
       needsSetup: true,
     });
   }
-  if (!password || !verifyAdminPassword(password)) {
+  if (!checkStoredAdminPassword(password,requestAdminRecord(req))) {
     recordLoginFailure(ipKey);
     await withStoreLock((store) => {
       appendAuditLog(store, {
@@ -3123,7 +3154,7 @@ bookingRouter.post("/admin/auth/login", async (req: Request, res: Response) => {
 
   clearLoginFailures(ipKey);
   const email = "hquansl001@gmail.com";
-  const token = signAdminSessionToken(email);
+  const token = signAdminSessionToken(email,requestAdminEpoch(req));
   setAdminSessionCookie(req, res, token);
 
   await withStoreLock((store) => {
@@ -3151,28 +3182,22 @@ bookingRouter.post("/admin/auth/change-password", async (req: Request, res: Resp
       currentPassword?: string;
       newPassword?: string;
     };
-    const firebaseUser = await verifyBearerUser(req);
-    if (process.env.VERCEL) return res.status(403).json({ error: "Mật khẩu Production được quản lý trong cấu hình máy chủ. Không thay đổi mật khẩu từ bộ nhớ tạm." });
-    const bypassCurrentCheck = Boolean(firebaseUser?.isAdmin && !currentPassword);
-    changeAdminPassword({
-      currentPassword,
-      newPassword: String(newPassword || ""),
-      bypassCurrentCheck,
-      actorEmail: admin.email || "admin",
+    if(typeof newPassword!=="string"||newPassword.length<8||newPassword.length>128)
+      return res.status(400).json({error:"Mật khẩu mới cần 8–128 ký tự."});
+    if(typeof currentPassword!=="string"||currentPassword.length>256)
+      return res.status(400).json({error:"Nhập mật khẩu quản trị hiện tại."});
+    const record=await withStoreLock(store=>{
+      const previous=store.adminAuth || loadAdminAuthRecord();
+      if(!previous || !checkStoredAdminPassword(currentPassword,previous))
+        throw Object.assign(new Error("Mật khẩu hiện tại không chính xác."),{statusCode:401});
+      const next:AdminAuthRecord={passwordHash:hashAdminPassword(newPassword),sessionEpoch:previous.sessionEpoch+1,updatedAt:new Date().toISOString(),updatedBy:admin.email||admin.uid};
+      store.adminAuth=next;
+      appendAuditLog(store,{actor:admin.email||admin.uid,action:"Đổi mật khẩu Admin & thu hồi toàn bộ phiên cũ",target:"Admin Auth",status:"warning"});
+      return next;
     });
-
-    // Re-issue cookie with new sessionEpoch; all older sessions on other devices are immediately revoked!
-    const freshToken = signAdminSessionToken(admin.email || "hquansl001@gmail.com");
-    setAdminSessionCookie(req, res, freshToken);
-
-    await withStoreLock((store) => {
-      appendAuditLog(store, {
-        actor: admin.email || admin.uid,
-        action: "Đổi mật khẩu Admin & thu hồi toàn bộ phiên cũ",
-        target: "Admin Auth",
-        status: "warning",
-      });
-    });
+    // Issue a new cookie only after durable persistence succeeds.
+    const freshToken=signAdminSessionToken(admin.email||"hquansl001@gmail.com",record.sessionEpoch);
+    setAdminSessionCookie(req,res,freshToken);
 
     return res.json({
       success: true,
@@ -3184,7 +3209,7 @@ bookingRouter.post("/admin/auth/change-password", async (req: Request, res: Resp
 });
 
 bookingRouter.post("/admin/auth/logout", async (req: Request, res: Response) => {
-  const cookieSession = verifyAdminCookieSession(req);
+  const cookieSession = verifyAdminCookieSession(req, undefined, requestAdminEpoch(req));
   clearAdminSessionCookie(req, res);
   if (cookieSession) {
     await withStoreLock((store) => {
@@ -3465,7 +3490,7 @@ bookingRouter.post("/admin/backups/create", async (req: Request, res: Response) 
   try {
     const store = loadStoreFromDisk();
     const snapshot = await createVersionedBackup({
-      storeData: store,
+      storeData: backupWithoutCredentials(store),
       reason: "manual",
       createdBy: admin.email || admin.uid,
       syncToGitHub: true,
@@ -3516,7 +3541,7 @@ async function applyRestoreFromData(params: {
   const liveSnapshot = loadStoreFromDisk();
   // MANDATORY PRE-RESTORE SAFETY SNAPSHOT BEFORE ANY OVERWRITE
   const safetySnap = await createVersionedBackup({
-    storeData: liveSnapshot,
+    storeData: backupWithoutCredentials(liveSnapshot),
     reason: "pre_restore",
     createdBy: params.actor,
     syncToGitHub: true,
@@ -3633,7 +3658,7 @@ bookingRouter.post("/cron/daily-backup", async (req: Request, res: Response) => 
   try {
     const store = loadStoreFromDisk();
     const snapshot = await createVersionedBackup({
-      storeData: store,
+      storeData: backupWithoutCredentials(store),
       reason: "daily_scheduled",
       createdBy: hasCronSecret ? "cron:daily-backup" : "admin:manual-cron",
       syncToGitHub: true,
@@ -3663,7 +3688,7 @@ export async function runDailyBackupIfDue(): Promise<void> {
   if (!hasRealData) return;
 
   await createVersionedBackup({
-    storeData: store,
+    storeData: backupWithoutCredentials(store),
     reason: "daily_scheduled",
     createdBy: "system:daily-scheduler",
     syncToGitHub: true,
