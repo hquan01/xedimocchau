@@ -47,7 +47,7 @@ import {normalizeVietnamPhone,rememberPhoneEmail} from "../lib/simpleAuth";
 import { getBookingStatusMeta, isHoldExpired, normalizeBookingStatus } from "../lib/bookingStatus";
 import { evaluateCancelPolicy } from "../lib/cancelPolicy";
 import { getCustomerTripReminders } from "../lib/tripReminders";
-import { requestPassengerChangeApi } from "../lib/bookingApi";
+import { requestPassengerChangeApi, saveMemberProfileApi } from "../lib/bookingApi";
 import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
 
 interface CustomerDashboardProps {
@@ -132,7 +132,7 @@ export default function CustomerDashboard({
     setToastMsg(msg);
     setTimeout(() => {
       setToastMsg("");
-    }, 2500);
+    }, 6000);
   };
 
   const handleAvatarFile = async (file:File|undefined) => {
@@ -193,7 +193,10 @@ export default function CustomerDashboard({
     try{
       // Never send balance, earned points, roles or password to this profile
       // editor. Only change allowlisted fields to avoid overwriting wallet state.
-      await setDoc(doc(db,'users',currentUser.id),updatedFields,{merge:true});
+      const result = await saveMemberProfileApi(updatedFields);
+      onUpdateUser({...currentUser,...result.profile});
+      // Legacy Firestore profile remains a best-effort mirror; quota must not block saving.
+      void setDoc(doc(db,"users",currentUser.id),updatedFields,{merge:true}).catch(err=>console.warn("Legacy profile mirror unavailable",err?.code));
       if(profileName.trim()!==account.displayName)
         await updateProfile(account,{displayName:profileName.trim()});
       if(profileEmail!==account.email && profileEmail)
