@@ -3243,7 +3243,7 @@ bookingRouter.get("/admin/daily-work",async(req:Request,res:Response)=>{
 bookingRouter.post("/admin/daily-work",async(req:Request,res:Response)=>{
   const admin=await requireAdmin(req,res);if(!admin)return;
   const {date,action,item}=req.body||{};
-  if(!validWorkDate(date)||!["save","delete","restore"].includes(action)||!item||typeof item.id!=="string"||item.id.length>350||!item.id)return res.status(400).json({error:"Thông tin công việc không hợp lệ."});
+  if(!validWorkDate(date)||!["save","delete","restore"].includes(action)||!item||typeof item.id!=="string"||item.id.length>350||!/^(manual_|proof_|change_|quote_|manifest_|dispatch_|publish_)/.test(item.id))return res.status(400).json({error:"Thông tin công việc không hợp lệ."});
   try {
     const items=await withStoreLock(store=>{
       store.dailyWork ||= {};const bucket=store.dailyWork[date] ||= {};
