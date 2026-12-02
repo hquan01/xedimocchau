@@ -117,6 +117,7 @@ interface BookingEngineStore {
   customerNotes: Record<string, CustomerProfileNoteRecord>;
   memberProfiles: Record<string, Partial<User>>;
   verifiedMemberPhones: Record<string,{phone:string;verifiedAt:string;verifiedBy:string}>;
+  memberAccountStates:Record<string,{locked?:boolean;deletionRequestedAt?:string;passwordResetAt?:string}>;
   reservedCredits: Record<string, ReservedDepositCredit>;
   coupons: Record<string, Coupon>;
   limousineConfig: LimousineConfig;
@@ -146,6 +147,7 @@ function createInitialStore(): BookingEngineStore {
     customerNotes: {},
     memberProfiles: {},
     verifiedMemberPhones: {},
+    memberAccountStates:{},
     reservedCredits: {},
     coupons: {},
     limousineConfig: {
@@ -459,7 +461,7 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
   try {
     const adminSvc = getFirebaseAdminServices();
     if (adminSvc) {
-      const decoded = await adminSvc.auth.verifyIdToken(idToken);
+      const decoded = await adminSvc.auth.verifyIdToken(idToken,true);
       const email = String(decoded.email || "").trim().toLowerCase();
       const isAdmin =
         decoded.admin === true ||
@@ -469,7 +471,8 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
       return { uid: decoded.uid, email, isAdmin: isAdmin && adminBearerAllowed(req,decoded.auth_time), verifiedPhone };
     }
   } catch {
-    // Fall back to independent server-side Identity Toolkit verification if Admin SDK is unavailable.
+    // A configured but failing Admin SDK must not bypass revoked or disabled accounts.
+    if(process.env.FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON?.trim()||process.env.GOOGLE_APPLICATION_CREDENTIALS)return null;
   }
 
   // Fallback verification via Firebase IdentityToolkit accounts:lookup (server-side token verification)
@@ -485,10 +488,10 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
     );
     if (!resp.ok) return null;
     const data = (await resp.json()) as {
-      users?: Array<{ localId?: string; email?: string; phoneNumber?: string; emailVerified?: boolean; customAttributes?: string }>;
+      users?: Array<{ localId?: string; email?: string; phoneNumber?: string; emailVerified?: boolean; disabled?:boolean; customAttributes?: string }>;
     };
     const u = data.users?.[0];
-    if (!u?.localId) return null;
+    if (!u?.localId || u.disabled===true) return null;
     const email = String(u.email || "").trim().toLowerCase();
     let customAdmin = false;
     if (u.customAttributes) {
@@ -1434,7 +1437,7 @@ bookingRouter.get("/members/me", async (req: Request, res: Response) => {
   const store = loadStoreFromDisk();
   const profile = store.memberProfiles?.[user.uid] || {};
   const verified = store.verifiedMemberPhones?.[user.uid];
-  return res.json({profile:{...profile,phoneVerifiedAt:verified&&normalizePhoneKey(profile.phone)===verified.phone?verified.verifiedAt:null}});
+  return res.json({profile:{...profile,...store.memberAccountStates?.[user.uid],deletionRequestedAt:store.memberAccountStates?.[user.uid]?.deletionRequestedAt||null,phoneVerifiedAt:verified&&normalizePhoneKey(profile.phone)===verified.phone?verified.verifiedAt:null}});
 });
 bookingRouter.post("/members/me", async (req: Request, res: Response) => {
   const user = await verifyBearerUser(req);
@@ -1460,7 +1463,7 @@ bookingRouter.post("/members/me", async (req: Request, res: Response) => {
       const merged = {...previous, ...fields, id:user.uid, email:user.email,role:user.isAdmin?"operator" as const:"customer" as const};
       if (normalizePhoneKey(previous.phone)!==normalizePhoneKey(merged.phone)) delete store.verifiedMemberPhones[user.uid];
       store.memberProfiles[user.uid] = merged;
-      return {...merged,phoneVerifiedAt:store.verifiedMemberPhones[user.uid]?.verifiedAt||null};
+      return {...merged,...store.memberAccountStates?.[user.uid],deletionRequestedAt:store.memberAccountStates?.[user.uid]?.deletionRequestedAt||null,phoneVerifiedAt:store.verifiedMemberPhones[user.uid]?.verifiedAt||null};
     });
     return res.json({profile});
   } catch (err: any) { return res.status(Number(err?.statusCode)||500).json({error:err?.message || "Không lưu được hồ sơ."}); }
@@ -1752,7 +1755,7 @@ bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
     vehicles: Object.values(store.vehicles),
     drivers: Object.values(store.drivers),
     customerNotes: store.customerNotes,
-    members:Object.entries(store.memberProfiles).filter(([,p])=>p.role!=="operator").map(([id,p])=>({id,name:p.name||"Thành viên",phone:p.phone||"",email:p.email||"",role:"customer",phoneVerifiedAt:store.verifiedMemberPhones[id]?.verifiedAt||null})),
+    members:Object.entries(store.memberProfiles).filter(([,p])=>p.role!=="operator").map(([id,p])=>({id,name:p.name||"Thành viên",phone:p.phone||"",email:p.email||"",role:"customer",...store.memberAccountStates?.[id],deletionRequestedAt:store.memberAccountStates?.[id]?.deletionRequestedAt||null,phoneVerifiedAt:store.verifiedMemberPhones[id]?.verifiedAt||null})),
     reservedCredits: Object.values(store.reservedCredits),
     limousineConfig: store.limousineConfig,
     transactions: store.transactions,
@@ -2528,9 +2531,48 @@ bookingRouter.post("/admin/members/reset-password", async (req:Request,res:Respo
     await svc.auth.updateUser(uid,{password:newPassword});
     let warning="";
     try{await svc.auth.revokeRefreshTokens(uid);}catch{warning="Đã đổi mật khẩu, nhưng chưa xác nhận thu hồi phiên cũ.";}
-    try{await withStoreLock(store=>{appendAuditLog(store,{actor:admin.email||admin.uid,action:"Cấp lại mật khẩu hội viên",target:uid,status:"success"});});}catch{warning=(warning+" Chưa ghi được nhật ký quản trị.").trim();}
+    try{await withStoreLock(store=>{store.memberAccountStates[uid]={...store.memberAccountStates[uid],passwordResetAt:new Date().toISOString()};appendAuditLog(store,{actor:admin.email||admin.uid,action:"Cấp lại mật khẩu hội viên",target:uid,status:"success"});});}catch{warning=(warning+" Chưa ghi được nhật ký quản trị.").trim();}
     return res.json({success:true,warning});
   }catch(err:any){return res.status(500).json({error:err?.code==="auth/user-not-found"?"Không tìm thấy tài khoản đăng nhập.":"Không thể đặt lại mật khẩu. Kiểm tra cấu hình Firebase Admin."});}
+});
+
+// A customer may request or withdraw account deletion. Tickets and financial records
+// are never removed by a request or by an account lock.
+bookingRouter.post("/members/deletion-request",async(req:Request,res:Response)=>{
+  const user=await verifyBearerUser(req);
+  if(!user||user.isAdmin||OWNER_EMAILS.includes(user.email))return res.status(403).json({error:"Chỉ hội viên được gửi yêu cầu này."});
+  if(typeof req.body?.requested!=="boolean")return res.status(400).json({error:"Thiếu xác nhận yêu cầu."});
+  try{
+    const state=await withStoreLock(store=>{
+      store.memberProfiles[user.uid] ||= {id:user.uid,email:user.email,role:"customer",name:"Thành viên"};
+      const next={...store.memberAccountStates[user.uid]};
+      if(req.body.requested)next.deletionRequestedAt ||= new Date().toISOString();else delete next.deletionRequestedAt;
+      store.memberAccountStates[user.uid]=next;return next;
+    });
+    if(req.body.requested)await sendAdminWebPush({title:"Hội viên yêu cầu xóa tài khoản",message:"Có yêu cầu mới trong Khách hàng & Hội viên.",url:"/admin"});
+    return res.json({success:true,deletionRequestedAt:state.deletionRequestedAt||null});
+  }catch(e:any){return res.status(503).json({error:e?.message||"Không lưu được yêu cầu."});}
+});
+bookingRouter.post("/admin/members/account-status",async(req:Request,res:Response)=>{
+  const admin=await requireAdmin(req,res);if(!admin)return;
+  const {uid,locked,currentAdminPassword}=req.body||{};
+  if(typeof uid!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(uid)||typeof locked!=="boolean")return res.status(400).json({error:"Tài khoản hoặc thao tác không hợp lệ."});
+  if(!checkStoredAdminPassword(currentAdminPassword,requestAdminRecord(req)))return res.status(403).json({error:"Mật khẩu quản trị không đúng."});
+  try{
+    const svc=getFirebaseAdminServices();
+    if(!svc)return res.status(503).json({error:"Cần cấu hình Firebase Admin SDK để khóa hoặc mở khóa tài khoản đăng nhập."});
+    const target=await svc.auth.getUser(uid);
+    if(target.uid===admin.uid||OWNER_EMAILS.includes(String(target.email||"").toLowerCase())||target.customClaims?.admin===true||target.customClaims?.operator===true)return res.status(403).json({error:"Không thao tác tài khoản quản trị tại mục hội viên."});
+    await svc.auth.updateUser(uid,{disabled:locked});
+    let warning="";
+    if(locked)try{await svc.auth.revokeRefreshTokens(uid);}catch{warning="Chưa xác nhận thu hồi toàn bộ phiên cũ.";}
+    try{await withStoreLock(store=>{
+      store.memberAccountStates[uid]={...store.memberAccountStates[uid],locked};
+      if(locked)store.durablePush.subscriptions=store.durablePush.subscriptions.filter(s=>s.owner!=="member:"+uid);
+      appendAuditLog(store,{actor:admin.email||admin.uid,action:locked?"Khóa tài khoản hội viên":"Mở khóa tài khoản hội viên",target:uid,status:"success"});
+    });}catch{warning=(warning+" Chưa đồng bộ nhật ký quản trị; kiểm tra trạng thái Firebase.").trim();}
+    return res.json({success:true,locked,warning});
+  }catch(e:any){return res.status(500).json({error:e?.code==="auth/user-not-found"?"Không tìm thấy tài khoản.":"Không thực hiện được. Kiểm tra quyền Firebase Admin."});}
 });
 
 // Manual phone ownership check: only attach previously unowned tickets after an explicit operator review.
