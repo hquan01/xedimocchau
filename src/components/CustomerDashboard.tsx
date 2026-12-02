@@ -50,6 +50,7 @@ import { getCustomerTripReminders } from "../lib/tripReminders";
 import { requestPassengerChangeApi, saveMemberProfileApi } from "../lib/bookingApi";
 import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
 import MemberPushPanel from "./MemberPushPanel";
+import MemberAccountRequestPanel from "./MemberAccountRequestPanel";
 
 interface CustomerDashboardProps {
   currentUser: User;
@@ -717,6 +718,7 @@ export default function CustomerDashboard({
                 </div>
               </form>
               <MemberPushPanel uid={currentUser.id}/>
+              <MemberAccountRequestPanel uid={currentUser.id}/>
             </div>
           )}
 
