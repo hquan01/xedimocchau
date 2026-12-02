@@ -426,9 +426,9 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
   const idToken = authHeader.slice(7).trim();
   if (!idToken) return null;
 
-  const adminSvc = getFirebaseAdminServices();
-  if (adminSvc) {
-    try {
+  try {
+    const adminSvc = getFirebaseAdminServices();
+    if (adminSvc) {
       const decoded = await adminSvc.auth.verifyIdToken(idToken);
       const email = String(decoded.email || "").trim().toLowerCase();
       const isAdmin =
@@ -437,9 +437,9 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
         (decoded.email_verified === true && OWNER_EMAILS.includes(email));
       const verifiedPhone = decoded.phone_number ? normalizePhoneKey(decoded.phone_number) : undefined;
       return { uid: decoded.uid, email, isAdmin, verifiedPhone };
-    } catch {
-      return null;
     }
+  } catch {
+    // Fall back to independent server-side Identity Toolkit verification if Admin SDK is unavailable.
   }
 
   // Fallback verification via Firebase IdentityToolkit accounts:lookup (server-side token verification)
@@ -1545,35 +1545,36 @@ bookingRouter.post("/bookings/charter-confirm", async (req: Request, res: Respon
 });
 
 bookingRouter.post("/bookings/lookup", async (req: Request, res: Response) => {
-  const { ticketCode, phone, lookupToken } = req.body as {
-    ticketCode?: string;
-    phone?: string;
-    lookupToken?: string;
-  };
+  const { ticketCode, phone, lookupToken } = req.body || {};
   res.set("Cache-Control", "no-store");
-  const codeUpper = String(ticketCode || "").trim().replace(/\s+/g, "").toUpperCase();
-  const phoneKey = normalizePhoneKey(phone);
-
-  if (!codeUpper && !lookupToken) {
-    return res.status(400).json({ error: "Vui lòng nhập mã vé (VD: QT20261130001)." });
-  }
-  if (!lookupToken && !isValidVnPhone(phoneKey)) {
-    return res.status(400).json({ error: "Vui lòng nhập số điện thoại đặt vé hợp lệ để tra cứu." });
-  }
-
+  const codeUpper = typeof ticketCode === "string" ? ticketCode.trim().replace(/\s+/g, "").toUpperCase() : "";
+  const phoneKey = normalizePhoneKey(typeof phone === "string" ? phone : "");
+  const validToken = typeof lookupToken === "string" && lookupToken.length >= 16 && lookupToken.length <= 128;
+  if (!codeUpper && !phoneKey && !validToken) return res.status(400).json({error:"Nhập mã vé hoặc số điện thoại đặt vé."});
+  if (phoneKey && !isValidVnPhone(phoneKey)) return res.status(400).json({error:"Số điện thoại đặt vé không hợp lệ."});
+  if (codeUpper.length > 100) return res.status(400).json({error:"Mã vé không hợp lệ."});
   const store = loadStoreFromDisk();
-  const matches = Object.values(store.bookings).filter((bk) => {
-    if (lookupToken && bk.lookupToken === lookupToken) return true;
-    const codeMatch =
-      (bk.ticketCode && bk.ticketCode.toUpperCase() === codeUpper) ||
-      (bk.charterRequestCode && bk.charterRequestCode.toUpperCase() === codeUpper) ||
-      bk.id.toUpperCase() === codeUpper;
-    const phoneMatch = normalizePhoneKey(bk.passengerPhone) === phoneKey;
-    return codeMatch && phoneMatch;
+  const matches = Object.values(store.bookings).filter(bk => {
+    if (validToken && bk.lookupToken === lookupToken) return true;
+    const codeMatch = Boolean(codeUpper && [bk.ticketCode,bk.charterRequestCode,bk.id].some(v=>v && v.toUpperCase() === codeUpper));
+    const phoneMatch = Boolean(phoneKey && normalizePhoneKey(bk.passengerPhone) === phoneKey);
+    return codeUpper && phoneKey ? codeMatch && phoneMatch : codeUpper ? codeMatch : phoneMatch;
   });
-
-  if (matches.length === 0) {
-    return res.status(404).json({ error: "Không tìm thấy vé khớp với mã vé và số điện thoại." });
+  if (!matches.length) return res.status(404).json({error:"Không tìm thấy vé phù hợp. Vui lòng kiểm tra thông tin đã nhập."});
+  if (!(codeUpper && phoneKey) && !validToken) {
+    // Single-identifier lookups are read-only summaries. Do not disclose the other identifier,
+    // passenger identity, itinerary, addresses, tokens, account identifiers or payment details.
+    const previews = matches.slice(0,20).map((b,index) => {
+      const code = b.ticketCode || b.charterRequestCode || "";
+      return {key:String(index+1),displayCode:codeUpper ? codeUpper : code ? "••••"+code.slice(-3) : "Yêu cầu",type:b.type,status:normalizeBookingStatus(b.status,b.paymentReported),charterQuoteStatus:b.charterQuoteStatus};
+    });
+    return res.json({bookings:[],reservedCredits:[],lookupLimited:true,previews});
+  }
+  // An invalid token may never turn a single-identifier request into a full lookup.
+  if (!(codeUpper && phoneKey)) {
+    const authorized = matches.filter(b=>validToken && b.lookupToken === lookupToken);
+    matches.splice(0,matches.length,...authorized);
+    if (!matches.length) return res.status(404).json({error:"Không tìm thấy vé phù hợp."});
   }
 
   // Include round-trip sibling if matching same roundTripGroupId and same phone
