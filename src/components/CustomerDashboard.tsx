@@ -50,6 +50,8 @@ import { getCustomerTripReminders } from "../lib/tripReminders";
 import { requestPassengerChangeApi, saveMemberProfileApi } from "../lib/bookingApi";
 import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
 import MemberPushPanel from "./MemberPushPanel";
+import MemberWalletPanel from "./MemberWalletPanel";
+import {fetchMemberWalletApi,type MemberWalletView} from "../lib/bookingApi";
 import MemberAccountRequestPanel from "./MemberAccountRequestPanel";
 
 interface CustomerDashboardProps {
@@ -88,6 +90,10 @@ export default function CustomerDashboard({
     "profile" | "bookings" | "wallet" | "benefits"
   >("profile");
 
+  const [wallet,setWallet]=useState<MemberWalletView|null>(null);
+  const [walletError,setWalletError]=useState("");
+  const refreshWallet=async()=>{try{setWalletError("");setWallet(await fetchMemberWalletApi());}catch(e:any){setWalletError(e?.message||"Không tải được ví.");}};
+  useEffect(()=>{let live=true;setWallet(null);const load=async()=>{try{const w=await fetchMemberWalletApi();if(live){setWallet(w);setWalletError("");}}catch(e:any){if(live)setWalletError(e?.message||"Không tải được ví.");}};void load();const timer=window.setInterval(load,30000);return()=>{live=false;window.clearInterval(timer)}},[currentUser.id,activeSubTab]);
   // Profile form states
   const [profileName, setProfileName] = useState(currentUser.name);
   const [profileEmail, setProfileEmail] = useState(currentUser.email || "");
@@ -255,7 +261,7 @@ export default function CustomerDashboard({
   const voucherUnlocked = eligibleForNextBookingReward(currentUser);
 
   // Tier parameters calculations
-  const totalEarnedPoints = currentUser.points;
+  const totalEarnedPoints = wallet?.ready?Number(wallet.points):0;
   let tierName = "Thành viên Đồng (Bronze)";
   let tierColor = "text-amber-700 bg-amber-50 border-amber-200";
   let tierBadge = "🥉 Bronze";
@@ -292,8 +298,7 @@ export default function CustomerDashboard({
 
   // Filter local user bookings
   const userBookings = bookings.filter(b =>
-    b.userId === currentUser.id ||
-    (Boolean(currentUser.phone) && b.passengerPhone === currentUser.phone)
+    b.userId === currentUser.id
   );
 
   const tripReminders = useMemo(() => getCustomerTripReminders(userBookings), [userBookings]);
@@ -410,7 +415,7 @@ export default function CustomerDashboard({
                   Ví điểm của tôi
                 </span>
                 <span className="block text-lg font-black font-mono text-emerald-700 mt-1">
-                  {currentUser.points} P
+                  {wallet?.ready?wallet.points: "—"} P
                 </span>
               </div>
               <div className="text-center border-l border-stone-100">
@@ -418,7 +423,7 @@ export default function CustomerDashboard({
                   Quy đổi tiền mặt
                 </span>
                 <span className="block text-sm font-black text-[#1b4332] mt-1.5">
-                  {(currentUser.points * POINT_VALUE_VND).toLocaleString()}đ
+                  {wallet?.ready?(Number(wallet.points)*POINT_VALUE_VND).toLocaleString("vi-VN")+"đ":"Chờ đối soát"}
                 </span>
               </div>
             </div>
@@ -1166,158 +1171,7 @@ export default function CustomerDashboard({
             </div>
           )}
 
-          {activeSubTab === "wallet" && (
-            <div className="space-y-6 text-left">
-              <div className="border-b border-stone-100 pb-4">
-                <h3 className="text-base font-extrabold text-[#1b4332] flex items-center space-x-2">
-                  <History className="w-5.5 h-5.5 text-emerald-600" />
-                  <span>Ví Điểm Tích Lũy & Thẻ Quà Tặng</span>
-                </h3>
-                <p className="text-stone-400 text-[11px] mt-0.5">
-                  Mỗi ghế xe hợp lệ được nhà xe xác nhận sẽ cộng 1 điểm (10 ghế = 10 điểm).
-                  Dùng điểm và voucher từ đơn thứ hai, sau khi đơn đầu đã được xác nhận.
-                </p>
-              </div>
-
-              {/* Point highlights Card bar */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="bg-gradient-to-br from-[#1b4332] to-[#40916c] p-4 rounded-2xl text-white relative overflow-hidden shadow-sm">
-                  <div className="absolute right-3 top-3 opacity-15">
-                    <Gift className="w-16 h-16" />
-                  </div>
-                  <span className="text-[10px] uppercase font-bold text-stone-200 tracking-wider">
-                    Số dư khả dụng
-                  </span>
-                  <div className="flex items-baseline space-x-2 mt-1">
-                    <span className="text-2xl font-black font-mono">
-                      {currentUser.points}
-                    </span>
-                    <span className="text-xs font-semibold">điểm VIP</span>
-                  </div>
-                  <p className="text-[10px] text-stone-100 mt-2 leading-tight">
-                    Tương ứng quy đổi:{" "}
-                    <strong className="font-mono text-amber-300 font-bold text-xs">
-                      {(currentUser.points * POINT_VALUE_VND).toLocaleString()}đ
-                    </strong>{" "}
-                    khi thanh toán vé trực tuyến.
-                  </p>
-                </div>
-
-                <div className="bg-emerald-50/50 border border-emerald-200 p-4 rounded-2xl text-stone-700 leading-normal text-xs space-y-2">
-                  <span className="font-extrabold text-[#1b4332] flex items-center gap-1">
-                    <Zap className="w-4 h-4 text-emerald-600" />
-                    Cơ chế hoạt động điểm thưởng:
-                  </span>
-                  <ul className="list-disc list-inside space-y-1 text-[12px] text-stone-700">
-                    <li><b>Thành viên mới:</b> Tặng 10 điểm một lần khi đăng ký hoặc đăng nhập Google lần đầu.</li>
-                    <li><b>Lần đặt vé đầu:</b> Giữ điểm chào mừng trong ví; chưa áp mã voucher hay trừ điểm.</li>
-                    <li><b>Admin xác nhận đơn:</b> +1 điểm cho mỗi ghế Limousine, xe ghép hoặc combo hợp lệ; đơn 10 ghế được +10 điểm, không cộng trùng.</li>
-                    <li><b>Từ lần đặt vé thứ hai:</b> Có thể dùng số điểm đã tích lũy hoặc voucher đang được công bố.</li>
-                    <li><b>Quy đổi:</b> 1 điểm = 1.000đ giảm trực tiếp vào vé. Đơn bị hủy hoặc chuyển về chờ xác nhận sẽ thu hồi điểm đã thưởng.</li>
-                  </ul>
-                  <p className="text-[11px] font-bold text-emerald-800 mt-2">
-                    Đơn đã xác nhận: {confirmedOrders} · {voucherUnlocked?"Đã mở quyền dùng voucher":"Voucher sẽ mở sau khi vé đầu tiên được xác nhận"}.
-                  </p>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <h4 className="text-xs font-extrabold text-[#1b4332] uppercase tracking-wider flex items-center gap-1">
-                  <Gift className="w-4.5 h-4.5 text-emerald-600" />
-                  Danh mục Mã Giảm Giá Công Bố
-                </h4>
-
-                {activeCoupons.length === 0 ? (
-                  <div className="text-center py-6 border border-dashed border-stone-200 rounded-2xl bg-stone-50/50 text-[11px] text-stone-500">
-                    Hiện chưa có mã giảm giá nào được công bố.
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                    {activeCoupons.map((cp) => {
-                      return (
-                        <div
-                          key={cp.code}
-                          className="border border-emerald-200 hover:border-emerald-500 hover:shadow-sm p-3.5 rounded-2xl flex flex-col justify-between space-y-3 bg-white"
-                        >
-                          <div>
-                            <div className="flex items-center justify-between">
-                              <span className="font-mono font-black text-xs text-[#1b4332] bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                {cp.code}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-stone-600 mt-2 font-bold leading-relaxed whitespace-pre-wrap">
-                              Giảm ngay {cp.discountPercentage}% giá trị hóa
-                              đơn.
-                            </p>
-                          </div>
-
-                          <div className="pt-2 flex items-center justify-end">
-                            <button
-                              onClick={() => { if(voucherUnlocked) handleCopy(cp.code); }}
-                              disabled={!voucherUnlocked}
-                              title={!voucherUnlocked?"Voucher mở từ đơn thứ hai sau khi vé đầu xác nhận":undefined}
-                              className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                              <Copy className="w-3.5 h-3.5" /> Sao chép mã
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {copiedCoupon && (
-                  <p className="text-[9px] text-emerald-600 text-right font-black mt-2">
-                    ✓ Đã copy mã: {copiedCoupon} vào Clipboard của bạn!
-                  </p>
-                )}
-              </div>
-
-              {/* Transactions list history table block */}
-              <div className="space-y-2.5">
-                <h4 className="text-xs font-extrabold text-[#1b4332] uppercase tracking-wider">
-                  Lịch sử giao dịch điểm tích lũy
-                </h4>
-                <div className="border border-stone-200 rounded-2xl overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-stone-50 text-stone-500 font-extrabold border-b border-stone-200">
-                      <tr>
-                        <th className="p-3">Ngày</th>
-                        <th className="p-3">Nội dung</th>
-                        <th className="p-3 text-right">Biến động</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-stone-100">
-                      {pointsHistory.length===0 && <tr><td colSpan={3} className="p-4 text-center text-stone-500">Chưa có giao dịch điểm thưởng nào được ghi nhận.</td></tr>}
-                      {pointsHistory.map((tx) => (
-                        <tr key={tx.id} className="hover:bg-stone-50/50">
-                          <td className="p-3 font-mono text-stone-500 text-[11px] whitespace-nowrap">
-                            {tx.date}
-                          </td>
-                          <td className="p-3 text-stone-700 leading-normal">
-                            {tx.description}
-                          </td>
-                          <td
-                            className={`p-3 text-right font-bold whitespace-nowrap ${
-                              tx.type === "plus"
-                                ? "text-emerald-700"
-                                : "text-red-600"
-                            }`}
-                          >
-                            {tx.type === "plus"
-                              ? `+${tx.amount}`
-                              : `-${tx.amount}`}{" "}
-                            P
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
+          {activeSubTab === "wallet" && <MemberWalletPanel wallet={wallet} onChange={setWallet} onRefresh={()=>void refreshWallet()} error={walletError}/>}
 
           {activeSubTab === "benefits" && (
             <div className="space-y-6 text-left">
