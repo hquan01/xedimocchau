@@ -1125,12 +1125,14 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
           users={users}
           isOpen={isAuthOpen}
           onClose={() => setIsAuthOpen(false)}
-          onLoginSuccess={(user) => {
+          onLoginSuccess={async (user) => {
             setCurrentUser(user);
             localStorage.setItem("xedimocchau_current_user", JSON.stringify(user));
             if (embedded) {
-              onSessionChange(user.role === "operator" ? "admin" : "member");
-              onNavigatePortal(user.role === "operator" ? "admin" : "member");
+              const status = await refreshAdminAuthStatus();
+              const actualRole = status?.authenticated ? "admin" : "member";
+              onSessionChange(actualRole);
+              onNavigatePortal(actualRole === "admin" || portalMode === "admin" ? "admin" : "member");
             } else {
               setActiveTab(user.role === "operator" ? "operator" : "member");
             }
@@ -1464,7 +1466,7 @@ export default function App() {
   if (path === "/legacy") return <ExistingApp />;
   return (
     <Suspense fallback={<div className="min-h-screen grid place-items-center">Đang tải QT Limousine…</div>}>
-      <QTMocChauStandalone role={role} onLogout={async () => { try {await logoutAdminApi();} catch {} await signOut(auth); setRole("guest"); }} renderPortal={(tab: string, navigate: (tab: string) => void) => <ExistingApp key={tab} embedded portalMode={tab} onNavigatePortal={navigate} onSessionChange={setRole}/>} />
+      <QTMocChauStandalone role={role} ownerLoginHint={isOwnerEmail(auth.currentUser?.email)} onLogout={async () => { try {await logoutAdminApi();} catch {} await signOut(auth); setRole("guest"); }} renderPortal={(tab: string, navigate: (tab: string) => void) => <ExistingApp key={tab} embedded portalMode={tab} onNavigatePortal={navigate} onSessionChange={setRole}/>} />
     </Suspense>
   );
 }
