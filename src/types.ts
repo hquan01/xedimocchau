@@ -560,6 +560,7 @@ export interface AdminAlertItem {
   timestamp: string;
   relatedId?: string;
   targetModule?: string;
+  isRead?:boolean;
 }
 
 export interface BackupSnapshotMetadata {
