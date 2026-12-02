@@ -61,7 +61,7 @@ import {
   getDeviceId
 } from "./lib/firebaseUtils";
 import { isOwnerEmail } from "./lib/simpleAuth";
-import { logoutAdminApi, fetchAdminAuthStatusApi } from "./lib/bookingApi";
+import { logoutAdminApi, fetchAdminAuthStatusApi, saveAdminCouponsApi } from "./lib/bookingApi";
 
 function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_tab: string) => {}, onSessionChange = (_role: string) => {} } = {}) {
   const portalPath = window.location.pathname.replace(/\/+$/, "");
@@ -1051,9 +1051,7 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
                   }}
                   coupons={coupons}
                   onUpdateCoupons={async (updated) => { 
-                      setCoupons(updated); 
-                      await saveConfigToFirebase("coupons", updated); 
-                      alert("Đã cập nhật Mã giảm giá thành công!");
+                      try{const result=await saveAdminCouponsApi(updated);setCoupons(result.coupons);void saveConfigToFirebase("coupons",result.coupons).catch(()=>{});alert("Đã cập nhật ưu đãi trên máy chủ.");}catch(e:any){alert(e?.message||"Chưa lưu được ưu đãi.");}
                   }}
                   locations={locations}
                   onUpdateLocations={(updated) => { 
