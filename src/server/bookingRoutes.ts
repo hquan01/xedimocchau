@@ -3824,7 +3824,7 @@ function scheduledEvents(store:BookingEngineStore,now:number){
     if(w){
       const earned=w.entries.filter(e=>e.delta>0&&e.id!=="opening"&&Date.parse(e.at)>=now-48*3600000);
       const pending=earned.filter(e=>!store.pushScheduleSent?.["points:"+uid+":"+e.id]);
-      if(pending.length)push("points:"+uid+":"+pending.map(e=>e.id).sort().join("|"),owner,"Điểm thưởng đã cập nhật","Ví hội viên đã được cộng điểm. Mở tài khoản để xem số dư.");
+      for(const e of pending)push("points:"+uid+":"+e.id,owner,"Điểm thưởng đã cập nhật","Ví hội viên đã được cộng "+e.delta+" điểm. Mở tài khoản để xem số dư.");
     }
   }
   return events;
