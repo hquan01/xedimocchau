@@ -10,6 +10,7 @@ import { CustomerProfileNoteRecord, buildCustomerDossiers } from "../lib/custome
 import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMeta, isConfirmedOrCompleted, isHoldingSeats, normalizeBookingStatus } from "../lib/bookingStatus";
 import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi } from "../lib/bookingApi";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
+import DailyWorkPanel from "./operator/DailyWorkPanel";
 import ComboManagement from "./operator/ComboManagement";
 import PricingManagement from "./operator/PricingManagement";
 import CouponManagement from "./operator/CouponManagement";
@@ -1206,7 +1207,8 @@ export default function OperatorPanel({
                     )}
                   </div>
                 </div>
-              </div>
+              <DailyWorkPanel />
+</div>
 
               {/* Bento view */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4" id="bento_route_visualizers">
@@ -1354,7 +1356,8 @@ export default function OperatorPanel({
                 )}
               </div>
             </div>
-          </div>
+          <DailyWorkPanel />
+</div>
 
           {/* PROFESSIONAL HIGH-TECH ROUTE FILLING STATISTICS BOARD (Bento View) */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6" id="bento_route_visualizers">
