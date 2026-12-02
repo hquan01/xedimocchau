@@ -80,6 +80,7 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
     new URLSearchParams(window.location.search).get("bai-viet")
   );
   const [requestedAdminModule, setRequestedAdminModule] = useState<string | null>(null);
+  const [requestedAdminTarget,setRequestedAdminTarget]=useState<{moduleId:string;relatedId?:string;kind?:string;nonce:number}|null>(null);
   useSEO(activeTab);
   const [limousineSubTab, setLimousineSubTab] = useState<"limousine" | "shared" | "charter">("limousine");
   const [isMotorbikeOpen, setIsMotorbikeOpen] = useState(false);
@@ -1091,6 +1092,7 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
                   debts={debts}
                   auditLogs={auditLogs}
                   requestedModuleId={requestedAdminModule}
+                  requestedTarget={requestedAdminTarget}
                   onAdminSignOut={handleSignOut}
                   onRefreshServerState={refreshServerState}
                 />
@@ -1195,9 +1197,9 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
           onDeleteNotification={deleteNotification}
           onDeleteAll={deleteAllNotifications}
           onRequestPermission={requestNotificationPermission}
-          onOpenAdminModule={(moduleId) => {
+          onOpenAdminModule={(moduleId,relatedId,kind) => {
             setActiveTab("operator");
-            setRequestedAdminModule(moduleId);
+            setRequestedAdminModule(moduleId);setRequestedAdminTarget({moduleId,relatedId,kind,nonce:Date.now()});
             window.scrollTo({ top: 0, behavior: "smooth" });
           }}
         />
@@ -1336,6 +1338,7 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
               <div className="flex gap-2">
                 <button type="button" className="flex-1 rounded-xl bg-[#1b4332] px-3 py-3 text-sm font-bold text-white" onClick={()=>{
                   if(!operatorBookingAlert.id.startsWith("booking_live_")) void markNotificationAsRead(operatorBookingAlert.id);
+                  setRequestedAdminTarget({moduleId:'limousine_bookings',relatedId:operatorBookingAlert.metadata?.bookingId,kind:'booking_new',nonce:Date.now()});setRequestedAdminModule('limousine_bookings');
                   setOperatorBookingAlert(null);
                   setActiveTab("operator");
                   window.scrollTo({top: 0, behavior: "smooth"});
