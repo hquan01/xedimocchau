@@ -47,7 +47,7 @@ const TrustCheckView = lazy(() => import("./components/TrustCheckView"));
 import { Booking, AppNotification } from "./types";
 import { useFirebaseSync } from "./hooks/useFirebaseSync";
 import { auth, db } from "./firebase";
-import { signOut } from "firebase/auth";
+import { signOut, onAuthStateChanged } from "firebase/auth";
 import { 
   saveBookingToFirebase, 
   updateBookingStatusInFirebase, 
@@ -61,12 +61,13 @@ import {
   getDeviceId
 } from "./lib/firebaseUtils";
 import { isOwnerEmail } from "./lib/simpleAuth";
-import { logoutAdminApi } from "./lib/bookingApi";
+import { logoutAdminApi, fetchAdminAuthStatusApi } from "./lib/bookingApi";
 
-function ExistingApp() {
+function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_tab: string) => {}, onSessionChange = (_role: string) => {} } = {}) {
   const portalPath = window.location.pathname.replace(/\/+$/, "");
-  const isDedicatedPortal = /^\/(admin|member)(\/|$)/.test(portalPath);
+  const isDedicatedPortal = embedded || /^\/(admin|member)(\/|$)/.test(portalPath);
   const [activeTab, setActiveTab] = useState<string>(() => {
+    if (embedded) return portalMode === "admin" ? "operator" : "member";
     const pathname = window.location.pathname;
     if (pathname === "/admin" || pathname.startsWith("/admin/")) return "operator";
     if (pathname === "/member" || pathname.startsWith("/member/")) return "member";
@@ -192,7 +193,7 @@ function ExistingApp() {
     setActivePaymentBooking(bk);
     setActivePaymentRelated(related);
   };
-  const [isAuthOpen, setIsAuthOpen] = useState(portalPath === "/member" && !auth.currentUser);
+  const [isAuthOpen, setIsAuthOpen] = useState((portalMode === "member" || portalPath === "/member") && !auth.currentUser);
   const [selectedCategoryItem, setSelectedCategoryItem] = useState<any | null>(null);
 
   // Quick search synchronization states
@@ -736,9 +737,9 @@ function ExistingApp() {
   };
 
   return (
-    <div className="min-h-screen bg-stone-50 flex flex-col justify-between selection:bg-[#1b4332] selection:text-white pb-24 lg:pb-0" id="app_root">
+    <div className={`${embedded ? "min-h-[65vh]" : "min-h-screen"} bg-stone-50 flex flex-col justify-between selection:bg-[#1b4332] selection:text-white pb-24 lg:pb-0`} id={embedded ? "portal_root" : "app_root"}>
       {/* Platform Header */}
-      {isDedicatedPortal ? <div className="bg-[#064E3B] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3"><a href="/" className="font-black text-lg">QT Limousine · {portalPath.startsWith("/admin") ? "Quản trị" : "Hội viên"}</a><div className="flex gap-2 flex-wrap"><a href="/" className="rounded-xl px-3 py-2 bg-white/10 text-sm font-bold">Trang chủ mới</a>{(currentUser || isOperatorAuthenticated) && <button type="button" onClick={handleSignOut} className="rounded-xl px-3 py-2 bg-white/10 text-sm font-bold">Đăng xuất</button>}</div></div> : <Header
+      {embedded ? null : isDedicatedPortal ? <div className="bg-[#064E3B] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3"><a href="/" className="font-black text-lg">QT Limousine · {portalPath.startsWith("/admin") ? "Quản trị" : "Hội viên"}</a><div className="flex gap-2 flex-wrap"><a href="/" className="rounded-xl px-3 py-2 bg-white/10 text-sm font-bold">Trang chủ mới</a>{(currentUser || isOperatorAuthenticated) && <button type="button" onClick={handleSignOut} className="rounded-xl px-3 py-2 bg-white/10 text-sm font-bold">Đăng xuất</button>}</div></div> : <Header
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         bookingCount={bookings.filter(b => b.status !== "cancelled" && b.status !== "no_show" && b.status !== "payment_invalid").length}
@@ -935,9 +936,9 @@ function ExistingApp() {
           )}
 
           {activeTab === "operator" && (
-            (isOperatorAuthenticated || isOwnerEmail(currentUser?.email)) ? (
+            isOperatorAuthenticated ? (
               <>
-                <AdminPasswordSetup />
+                {!embedded && <AdminPasswordSetup />}
                 <OperatorPanel
                   users={users}
                   bookings={allBookings.length > 0 ? allBookings : bookings}
@@ -1097,7 +1098,8 @@ function ExistingApp() {
               <AdminLoginScreen
                 adminSessionAuth={adminSessionAuth}
                 onAuthenticated={async () => {
-                  await refreshAdminAuthStatus();
+                  const state = await refreshAdminAuthStatus();
+                  if (state?.authenticated) onSessionChange("admin");
                   await refreshServerState();
                 }}
                 onOpenGoogleAuth={() => setIsAuthOpen(true)}
@@ -1123,10 +1125,11 @@ function ExistingApp() {
           onLoginSuccess={(user) => {
             setCurrentUser(user);
             localStorage.setItem("xedimocchau_current_user", JSON.stringify(user));
-            if (user.role === "operator") {
-              setActiveTab("operator");
+            if (embedded) {
+              onSessionChange(user.role === "operator" ? "admin" : "member");
+              onNavigatePortal(user.role === "operator" ? "admin" : "member");
             } else {
-              setActiveTab("member");
+              setActiveTab(user.role === "operator" ? "operator" : "member");
             }
           }}
         />
@@ -1181,7 +1184,7 @@ function ExistingApp() {
         bookingCount={bookings.filter(b => b.status !== "cancelled" && b.status !== "no_show" && b.status !== "payment_invalid").length}
       />}
 
-      {(isOperatorAuthenticated || isOwnerEmail(currentUser?.email)) && (
+      {isOperatorAuthenticated && (
         <NotificationCenter 
           notifications={notifications} 
           onMarkAsRead={markNotificationAsRead}
@@ -1439,15 +1442,26 @@ function ExistingApp() {
 const QTMocChauStandalone = lazy(() => import("./standalone/QTMocChauStandalone"));
 
 export default function App() {
+  const [role,setRole] = React.useState("guest");
+  React.useEffect(() => {
+    let alive = true;
+    const refresh = async () => {
+      try {
+        const result = await fetchAdminAuthStatusApi();
+        if (alive) setRole(result.authenticated ? "admin" : auth.currentUser ? "member" : "guest");
+      } catch { if (alive) setRole(auth.currentUser ? "member" : "guest"); }
+    };
+    const unsub = onAuthStateChanged(auth, () => { void refresh(); });
+    void refresh();
+    const timer = window.setInterval(refresh, 20000);
+    window.addEventListener("focus",refresh);
+    return () => {alive=false;unsub();window.clearInterval(timer);window.removeEventListener("focus",refresh);};
+  },[]);
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
-  // Keep the established, server-authenticated operator portal and the previous site reachable.
-  if (path === "/admin" || path.startsWith("/admin/") || path === "/member" || path === "/legacy") {
-    return <ExistingApp />;
-  }
-  // QT Limousine is the public-facing homepage; legacy booking/admin APIs remain shared.
+  if (path === "/legacy") return <ExistingApp />;
   return (
     <Suspense fallback={<div className="min-h-screen grid place-items-center">Đang tải QT Limousine…</div>}>
-      <QTMocChauStandalone />
+      <QTMocChauStandalone role={role} renderPortal={(tab: string, navigate: (tab: string) => void) => <ExistingApp key={tab} embedded portalMode={tab} onNavigatePortal={navigate} onSessionChange={setRole}/>} />
     </Suspense>
   );
 }
