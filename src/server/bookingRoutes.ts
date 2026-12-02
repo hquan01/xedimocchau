@@ -115,6 +115,7 @@ interface BookingEngineStore {
   drivers: Record<string, Driver>;
   customerNotes: Record<string, CustomerProfileNoteRecord>;
   memberProfiles: Record<string, Partial<User>>;
+  verifiedMemberPhones: Record<string,{phone:string;verifiedAt:string;verifiedBy:string}>;
   reservedCredits: Record<string, ReservedDepositCredit>;
   coupons: Record<string, Coupon>;
   limousineConfig: LimousineConfig;
@@ -142,6 +143,7 @@ function createInitialStore(): BookingEngineStore {
     drivers,
     customerNotes: {},
     memberProfiles: {},
+    verifiedMemberPhones: {},
     reservedCredits: {},
     coupons: {},
     limousineConfig: {
@@ -503,6 +505,17 @@ async function requireAdmin(req: Request, res: Response): Promise<VerifiedAuthUs
     return null;
   }
   return user;
+}
+
+function resolveVerifiedGuestOwner(store:BookingEngineStore,phone:string):string {
+  const key=normalizePhoneKey(phone);
+  if(!isValidVnPhone(key))return "";
+  const owners=Object.entries(store.verifiedMemberPhones||{}).filter(([uid,v])=>v.phone===key&&normalizePhoneKey(store.memberProfiles[uid]?.phone)===key);
+  if(owners.length!==1)return "";
+  const uid=owners[0][0];
+  if(Object.entries(store.memberProfiles).some(([id,p])=>id!==uid&&normalizePhoneKey(p.phone)===key))return "";
+  if(Object.values(store.bookings).some(b=>b.userId&&b.userId!==uid&&normalizePhoneKey(b.passengerPhone)===key))return "";
+  return uid;
 }
 
 export function normalizeRouteLabel(route?: string): string {
@@ -1104,7 +1117,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
         const booking: Booking = {
           id: bookingId,
           ticketCode,
-          userId: authUser?.uid || "",
+          userId: authUser?.uid || resolveVerifiedGuestOwner(store,passengerPhone),
           type: "limousine",
           bookingDate: nowIso,
           travelDate: leg.payload.travelDate,
@@ -1243,7 +1256,7 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
       const id = `sh_${now}_${randomBytes(4).toString("hex")}`;
       const booking: Booking = {
         id, ticketCode: generateNextTicketCode(store, now), type: "shared_car",
-        userId: authUser?.uid || "", bookingDate: new Date(now).toISOString(),
+        userId: authUser?.uid || resolveVerifiedGuestOwner(store,phone), bookingDate: new Date(now).toISOString(),
         travelDate: date, departureTime: time, routeSelection: route, passengerName: name,
         passengerPhone: phone, passengerEmail: "", pickupPoint: pickup, dropoffPoint: dropoff,
         totalPrice, baseFareAmount: totalPrice, requiredDepositAmount: Math.round(totalPrice * 0.5),
@@ -1388,7 +1401,9 @@ bookingRouter.get("/members/me", async (req: Request, res: Response) => {
   const user = await verifyBearerUser(req);
   if (!user) return res.status(401).json({error:"Vui lòng đăng nhập hội viên."});
   const store = loadStoreFromDisk();
-  return res.json({profile: store.memberProfiles?.[user.uid] || {}});
+  const profile = store.memberProfiles?.[user.uid] || {};
+  const verified = store.verifiedMemberPhones?.[user.uid];
+  return res.json({profile:{...profile,phoneVerifiedAt:verified&&normalizePhoneKey(profile.phone)===verified.phone?verified.verifiedAt:null}});
 });
 bookingRouter.post("/members/me", async (req: Request, res: Response) => {
   const user = await verifyBearerUser(req);
@@ -1410,9 +1425,11 @@ bookingRouter.post("/members/me", async (req: Request, res: Response) => {
     }
     const profile = await withStoreLock(store => {
       store.memberProfiles ||= {};
-      const merged = {...(store.memberProfiles[user.uid] || {}), ...fields};
+      const previous = store.memberProfiles[user.uid] || {};
+      const merged = {...previous, ...fields, id:user.uid, email:user.email,role:user.isAdmin?"operator" as const:"customer" as const};
+      if (normalizePhoneKey(previous.phone)!==normalizePhoneKey(merged.phone)) delete store.verifiedMemberPhones[user.uid];
       store.memberProfiles[user.uid] = merged;
-      return merged;
+      return {...merged,phoneVerifiedAt:store.verifiedMemberPhones[user.uid]?.verifiedAt||null};
     });
     return res.json({profile});
   } catch (err: any) { return res.status(Number(err?.statusCode)||500).json({error:err?.message || "Không lưu được hồ sơ."}); }
@@ -1477,7 +1494,7 @@ bookingRouter.post("/bookings/charter-request", async (req: Request, res: Respon
         totalPrice: 0, requiredDepositAmount: 0, depositAmount: 0, status: "pending",
         charterVehicle: charterVehicle.trim(), charterQuoteStatus: "pending_quote",
         notes: String(notes || "").trim(), seatCount: seats, legType: "single",
-        userId: authUser?.uid || "", lookupToken: randomBytes(16).toString("hex"),
+        userId: authUser?.uid || resolveVerifiedGuestOwner(store,passengerPhone), lookupToken: randomBytes(16).toString("hex"),
         statusHistory: [{ status: "pending", at: nowIso, by: authUser?.uid || normalizePhoneKey(passengerPhone), note: "Khách gửi yêu cầu báo giá bao xe riêng; chưa tạo vé và chưa giữ chỗ." }],
       };
       store.bookings[id] = bk;
@@ -1703,6 +1720,7 @@ bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
     vehicles: Object.values(store.vehicles),
     drivers: Object.values(store.drivers),
     customerNotes: store.customerNotes,
+    members:Object.entries(store.memberProfiles).filter(([,p])=>p.role!=="operator").map(([id,p])=>({id,name:p.name||"Thành viên",phone:p.phone||"",email:p.email||"",role:"customer",phoneVerifiedAt:store.verifiedMemberPhones[id]?.verifiedAt||null})),
     reservedCredits: Object.values(store.reservedCredits),
     limousineConfig: store.limousineConfig,
     transactions: store.transactions,
@@ -2484,12 +2502,14 @@ bookingRouter.post("/admin/members/verify-phone",async(req:Request,res:Response)
   try{
     const count=await withStoreLock(store=>{
       const profile=store.memberProfiles[uid];
-      if(!profile||normalizePhoneKey(profile.phone)!==key)throw Object.assign(new Error("Hội viên cần lưu đúng số điện thoại trong hồ sơ trước."),{statusCode:409});
+      if(!Object.hasOwn(store.memberProfiles,uid)||!profile||profile.role==="operator"||normalizePhoneKey(profile.phone)!==key)throw Object.assign(new Error("Hội viên cần lưu đúng số điện thoại trong hồ sơ trước."),{statusCode:409});
       if(Object.entries(store.memberProfiles).some(([id,p])=>id!==uid&&normalizePhoneKey(p.phone)===key))throw Object.assign(new Error("SĐT đang trùng với tài khoản khác. Cần xử lý thủ công trước khi liên kết."),{statusCode:409});
       const matches=Object.values(store.bookings).filter(b=>normalizePhoneKey(b.passengerPhone)===key);
       if(matches.some(b=>b.userId&&b.userId!==uid))throw Object.assign(new Error("Có vé đã gắn với tài khoản khác. Không tự động chuyển quyền sở hữu."),{statusCode:409});
       let linked=0;
       for(const b of matches){if(!b.userId){b.userId=uid;linked++;}}
+      store.verifiedMemberPhones ||= {};
+      store.verifiedMemberPhones[uid]={phone:key,verifiedAt:new Date().toISOString(),verifiedBy:admin.email||admin.uid};
       appendAuditLog(store,{actor:admin.email||admin.uid,action:"Xác minh SĐT thủ công và liên kết "+linked+" vé",target:uid,status:"success"});
       return linked;
     });
