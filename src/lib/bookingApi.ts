@@ -820,3 +820,5 @@ export function adminOpenMemberWalletApi(payload:{uid:string;openingPoints:numbe
 
 export function fetchMemberCouponsApi(){return apiJson<{coupons:Coupon[]}>("/api/members/coupons",{},"firebase");}
 export function saveAdminCouponsApi(coupons:Coupon[]){return apiJson<{coupons:Coupon[]}>("/api/admin/coupons",{method:"POST",body:JSON.stringify({coupons})},true);}
+
+export function updateAdminAlertStateApi(ids:string[],action:"read"|"delete"){return apiJson<{success:boolean}>("/api/admin/alerts/state",{method:"POST",body:JSON.stringify({ids,action})},true);}
