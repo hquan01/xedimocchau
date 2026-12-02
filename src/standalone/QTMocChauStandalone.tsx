@@ -692,6 +692,7 @@ export default function QTMocChauDemo() {
   const [recentCharterRequestCode, setRecentCharterRequestCode] = useState('');
   const [paymentModalCodes, setPaymentModalCodes] = useState([]);
   const [paymentModalTickets, setPaymentModalTickets] = useState([]);
+  const submitLock = React.useRef(false);
   const [copiedKey, setCopiedKey] = useState('');
 
   // Auth & Guest Lookup
@@ -810,6 +811,7 @@ export default function QTMocChauDemo() {
 
   const handleSelectService = (svc) => {
     setServiceType(svc);
+    if (svc === 'shared') { setIsRoundTrip(false); setOutSeats(n => Math.min(n, 6)); }
     setOutHnMode(svc === 'shared' ? 'HN_DOOR' : 'FIXED');
     setRetHnMode(svc === 'shared' ? 'HN_DOOR' : 'FIXED');
     setOutTime(svc === 'shared' ? '09:00' : '09:00');
@@ -960,6 +962,7 @@ export default function QTMocChauDemo() {
 
   const handleSubmitBooking = async (e) => {
     e.preventDefault();
+    if (submitLock.current) return;
     if (Number(captchaInput) !== captcha.a + captcha.b) {
       setCaptcha((c) => randomCaptcha(c.a, c.b));
       setCaptchaInput('');
@@ -972,6 +975,7 @@ export default function QTMocChauDemo() {
     }
     if (serviceType === 'charter') {
       if (!charterPickup.trim() || !charterDropoff.trim()) { showToast('error', 'Vui lòng nhập đầy đủ địa chỉ điểm đón và điểm trả.'); return; }
+      submitLock.current = true;
       try {
         const result = await createCharterQuoteRequest({
           passengerName: passengerName.trim(), passengerPhone: passengerPhone.trim(), travelDate: outDate,
@@ -986,12 +990,13 @@ export default function QTMocChauDemo() {
         setGuestPhoneLookup(passengerPhone.trim());
         setActiveTab('account');
         showToast('success', 'Đã gửi yêu cầu báo giá bao xe. Chưa tạo vé và chưa thu tiền.');
-      } catch (error) { showToast('error', error?.message || 'Chưa gửi được yêu cầu báo giá. Vui lòng thử lại.'); }
+      } catch (error) { showToast('error', error?.message || 'Chưa gửi được yêu cầu báo giá. Vui lòng thử lại.'); } finally { submitLock.current = false; }
       return;
     }
     if (serviceType === 'shared') {
       if (isRoundTrip) { showToast('error', 'Vui lòng đặt từng chiều xe ghép riêng.'); return; }
       if (!outHnAddress.trim() || !outMcAddress.trim()) { showToast('error', 'Vui lòng nhập địa chỉ đón/trả tại Hà Nội và Mộc Châu.'); return; }
+      submitLock.current = true;
       try {
         const response = await createSharedBookingApi({
           passengerName: passengerName.trim(), passengerPhone: passengerPhone.trim(),
@@ -1006,7 +1011,7 @@ export default function QTMocChauDemo() {
         const codes = created.map(t => t.ticketCode);
         setRecentTicketCodes(codes); setPaymentModalTickets(created); setPaymentModalCodes(codes);
         showToast('success', 'Đã tạo vé xe ghép. Vui lòng chuyển khoản cọc 50%.');
-      } catch (error) { showToast('error', error?.message || 'Chưa tạo được vé xe ghép.'); }
+      } catch (error) { showToast('error', error?.message || 'Chưa tạo được vé xe ghép.'); } finally { submitLock.current = false; }
       return;
     }
     if (selectedVoucher) {
@@ -1056,7 +1061,8 @@ export default function QTMocChauDemo() {
         },
       } : {}),
     };
-    try {
+    submitLock.current = true;
+      try {
       const response = await createServerBooking(payload);
       const created = (response.bookings || []).map(toServerTicket);
       if (!created.length) throw new Error('Máy chủ chưa trả về mã vé.');
@@ -1069,7 +1075,7 @@ export default function QTMocChauDemo() {
       showToast('success', 'Đã tạo vé trên hệ thống. Vui lòng chuyển khoản cọc 50% trong thời gian giữ chỗ.');
     } catch (error) {
       showToast('error', error?.message || 'Không thể tạo vé trên máy chủ. Vui lòng thử lại.');
-    }
+    } finally { submitLock.current = false; }
   };
 
   const confirmBillSent = async (codes) => {
@@ -1651,7 +1657,7 @@ export default function QTMocChauDemo() {
                   <div className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-2">
                       <h2 className="text-sm font-black text-[#064E3B]">1. Chọn chuyến & khung giờ</h2>
-                      {serviceType !== 'charter' && (
+                      {serviceType === 'limousine' && (
                         <button
                           type="button"
                           onClick={() => setIsRoundTrip((v) => !v)}
@@ -1701,7 +1707,7 @@ export default function QTMocChauDemo() {
                           </select>
                         ) : (
                           <select value={outSeats} onChange={(e) => setOutSeats(Number(e.target.value))} className="w-full min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7] font-bold">
-                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => (
+                            {(serviceType === 'shared' ? [1,2,3,4,5,6] : [1,2,3,4,5,6,7,8,9]).map((n) => (
                               <option key={n} value={n}>{n} ghế</option>
                             ))}
                           </select>
@@ -1721,7 +1727,7 @@ export default function QTMocChauDemo() {
                           <span className="font-bold text-stone-600">Khung giờ chiều đi</span>
                           {serviceType === 'shared' && (
                             <div className="flex gap-1">
-                              {[{ id: 'ALL', l: '25h' }, { id: 'NIGHT', l: '00–06h' }, { id: 'DAY', l: '07–17h' }, { id: 'EVENING', l: '18–24h' }].map((b) => (
+                              {[{ id: 'ALL', l: '24h' }, { id: 'NIGHT', l: '00–06h' }, { id: 'DAY', l: '07–17h' }, { id: 'EVENING', l: '18–23h' }].map((b) => (
                                 <button key={b.id} type="button" onClick={() => setOutTimeBand(b.id)} className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${outTimeBand === b.id ? 'bg-[#064E3B] text-white' : 'bg-stone-100 text-stone-600'}`}>{b.l}</button>
                               ))}
                             </div>
