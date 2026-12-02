@@ -560,7 +560,7 @@ export default function CustomerDashboard({
                       className="w-full px-3.5 py-2.5 bg-white border border-stone-200 rounded-xl text-xs font-medium focus:outline-none focus:border-emerald-500"
                       value={profilePhone} onChange={e=>setProfilePhone(e.target.value)}
                       placeholder="09xxxxxxxx" maxLength={18}/>
-                    <p className="text-[10px] text-stone-500">Đổi SĐT liên hệ không xác minh quyền sở hữu. Đăng nhập SĐT trên thiết bị mới cần liên kết email.</p>
+                    <p className="text-[10px] text-stone-500">{currentUser.phoneVerifiedAt && profilePhone.trim()===currentUser.phone ? 'SĐT đã được nhà xe xác minh thủ công.' : 'SĐT chưa xác minh. Liên hệ nhà xe để xác minh miễn phí và liên kết vé cũ.'}</p>
                   </div>
                 </div>
 
