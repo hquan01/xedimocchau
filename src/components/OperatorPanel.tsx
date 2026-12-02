@@ -295,7 +295,7 @@ export default function OperatorPanel({
   const [userToDelete, setUserToDelete] = useState<any>(null);
 
   const handleSelectModule = (modId: string) => {
-    setActiveModuleId(modId);
+    setActiveModuleId(modId);setFocusedService("");
     if (modId === "destinations") setActiveContentTab("destinations");
     if (modId === "articles_guide") setActiveContentTab("articles");
     // Each selection begins at the heading of its own workspace.
@@ -313,6 +313,7 @@ export default function OperatorPanel({
   const [focusedTrip,setFocusedTrip]=useState<{date:string;time:string;route:string;type?:string}|null>(null);
   const [pendingOnly,setPendingOnly]=useState(false);
   const [focusNotice,setFocusNotice]=useState("");
+  const [focusedService,setFocusedService]=useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "awaiting_payment" | "pending_admin_confirmation" | "payment_invalid" | "confirmed" | "completed" | "no_show" | "cancelled">("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "limousine" | "shared_car" | "private_charter" | "combo">("all");
   const [dateFilter, setDateFilter] = useState("");
@@ -563,8 +564,8 @@ export default function OperatorPanel({
   const routeKey=(v:string)=>v==="MC_HN"||String(v).startsWith("Mộc Châu")?"MC_HN":"HN_MC";
   const openTrip=(date:string,time:string,route:string,type?:string)=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setStatusFilter("all");setTypeFilter("all");setDateFilter(date);setPendingOnly(false);setFocusedTrip({date,time,route,type});setFocusNotice("Chi tiết chuyến "+route+" · "+time+" · "+date);};
   const openPending=(status?:"pending_admin_confirmation"|"payment_invalid")=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setTypeFilter("all");setDateFilter("");setStatusFilter(status||"all");setFocusedTrip(null);setPendingOnly(true);setFocusNotice("Đơn cần xử lý (bao gồm cả vé đã quá giờ chưa đối chiếu)");};
-  const openWork=(id:string)=>{if(id.startsWith("quote_")){setActiveModuleId("charter_quotes");setFocusNotice("");return;}if(/^(proof_|change_)/.test(id)){openBooking(id.replace(/^(proof_|change_)/,""));return;}if(/^(manifest_|dispatch_|publish_)/.test(id)){const [type,date,route,time]=id.replace(/^(manifest_|dispatch_|publish_)/,"").split("__");if(date&&route&&time)openTrip(date,time,route,type);}};
-  useEffect(()=>{if(!requestedTarget)return;const {moduleId,relatedId,kind}=requestedTarget;if(moduleId==="limousine_bookings"&&relatedId){if(kind==="trip_upcoming_24h"){const [date,route,time]=relatedId.split("__");if(date&&route&&time)openTrip(date,time,route);}else openBooking(relatedId);}else setActiveModuleId(moduleId);},[requestedTarget]);
+  const openWork=(id:string)=>{if(id.startsWith("service_")){setFocusedService(id.slice(8));setActiveModuleId("service_orders");return;}if(id.startsWith("quote_")){setActiveModuleId("charter_quotes");setFocusNotice("");return;}if(/^(proof_|change_)/.test(id)){openBooking(id.replace(/^(proof_|change_)/,""));return;}if(/^(manifest_|dispatch_|publish_)/.test(id)){const [type,date,route,time]=id.replace(/^(manifest_|dispatch_|publish_)/,"").split("__");if(date&&route&&time)openTrip(date,time,route,type);}};
+  useEffect(()=>{if(!requestedTarget)return;const {moduleId,relatedId,kind}=requestedTarget;if(moduleId==="limousine_bookings"&&relatedId){if(kind==="trip_upcoming_24h"){const [date,route,time]=relatedId.split("__");if(date&&route&&time)openTrip(date,time,route);}else openBooking(relatedId);}else{if(moduleId==="service_orders")setFocusedService(relatedId||"");setActiveModuleId(moduleId);}},[requestedTarget]);
   const resetFocus=()=>{setFocusedTrip(null);setPendingOnly(false);setFocusNotice("");setSearchTerm("");setDateFilter("");setTypeFilter("all");setStatusFilter("all");};
   // Filtered booking lists
   const filteredBookings = scopedBookings.filter((bk) => {
@@ -1096,7 +1097,7 @@ export default function OperatorPanel({
           {activeModuleId === "overview" && pendingServiceInquiriesCount > 0 && (
             <button type="button" onClick={() => handleSelectModule("service_orders")}
               className="w-full text-left rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950 hover:bg-amber-100 flex flex-wrap justify-between items-center gap-2">
-              <span className="text-sm font-bold">🔔 Có {pendingServiceInquiriesCount} yêu cầu taxi / thuê xe máy đang chờ xử lý</span>
+              <button type="button" className="text-sm font-bold underline" onClick={()=>{setFocusedService("");handleSelectModule("service_orders")}}>🔔 Có {pendingServiceInquiriesCount} yêu cầu dịch vụ đang chờ xử lý</button>
               <span className="text-xs font-semibold underline">Xem đơn dịch vụ</span>
             </button>
           )}
@@ -3261,6 +3262,7 @@ export default function OperatorPanel({
       )}
       {panelTab === "customers" && (
         <div className="space-y-6" id="customers_manager_section">
+        <section className="bg-white border rounded-2xl p-4 space-y-3"><h3 className="font-black text-emerald-900">Tài khoản hội viên chưa bổ sung SĐT</h3><p className="text-xs text-stone-600">Hội viên đăng ký qua email vẫn xuất hiện ở đây để quản lý tài khoản, kể cả chưa có vé.</p>{users.filter(u=>u.role==="customer"&&!u.phone).map(u=><div className="border rounded-xl p-3 text-xs" key={u.id}><b>{u.name} · {u.email}</b><MemberAccountActions user={u} phone="" onRefresh={onRefreshServerState}/></div>)}{!users.some(u=>u.role==="customer"&&!u.phone)&&<p className="text-xs text-stone-500">Không có hồ sơ thiếu SĐT.</p>}</section>
           <div className="bg-white rounded-2xl shadow-sm border border-stone-200 p-5 sm:p-7 space-y-5">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
               <div>
@@ -3711,7 +3713,7 @@ export default function OperatorPanel({
 
       {/* Module: Đơn dịch vụ du lịch (Tour, Combo & Thuê xe) */}
       {activeModuleId === "charter_quotes" && <PrivateCharterQuotesManagement bookings={bookings} onRefresh={onRefreshServerState} />}
-      {activeModuleId === "service_orders" && <ServiceInquiryManagement data={serviceInquiries} error={serviceInquiriesError} />}
+      {activeModuleId === "service_orders" && <ServiceInquiryManagement data={serviceInquiries} error={serviceInquiriesError} targetId={focusedService} />}
       {activeModuleId === "service_orders" && (
         <div className="bg-white rounded-2xl shadow-xs border border-stone-200 p-6 sm:p-8 space-y-4">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 border-b border-stone-100 pb-4">
