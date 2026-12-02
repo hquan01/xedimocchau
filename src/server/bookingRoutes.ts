@@ -2455,6 +2455,48 @@ bookingRouter.post("/admin/drivers", async (req: Request, res: Response) => {
   return res.json({ success: true, drivers });
 });
 
+// Administrative password resets never expose or persist the plaintext password.
+bookingRouter.post("/admin/members/reset-password", async (req:Request,res:Response)=>{
+  const admin=await requireAdmin(req,res);if(!admin)return;
+  const {uid,newPassword,currentAdminPassword}=req.body||{};
+  if(typeof uid!=="string"||!uid||uid.length>128||typeof newPassword!=="string"||newPassword.length<8||newPassword.length>128)return res.status(400).json({error:"Chọn tài khoản và nhập mật khẩu mới từ 8 đến 128 ký tự."});
+  if(typeof currentAdminPassword!=="string"||!verifyAdminPassword(currentAdminPassword))return res.status(403).json({error:"Mật khẩu quản trị không đúng."});
+  try {
+    const svc=getFirebaseAdminServices();
+    if(!svc)return res.status(503).json({error:"Chưa cấu hình Firebase Admin SDK trên máy chủ. Có thể dùng chức năng gửi email đặt lại mật khẩu."});
+    const target=await svc.auth.getUser(uid);
+    const email=String(target.email||"").trim().toLowerCase();
+    if(target.uid===admin.uid||OWNER_EMAILS.includes(email)||target.customClaims?.admin===true||target.customClaims?.operator===true)return res.status(403).json({error:"Không được đặt lại mật khẩu tài khoản quản trị tại mục hội viên."});
+    await svc.auth.updateUser(uid,{password:newPassword});
+    let warning="";
+    try{await svc.auth.revokeRefreshTokens(uid);}catch{warning="Đã đổi mật khẩu, nhưng chưa xác nhận thu hồi phiên cũ.";}
+    try{await withStoreLock(store=>{appendAuditLog(store,{actor:admin.email||admin.uid,action:"Cấp lại mật khẩu hội viên",target:uid,status:"success"});});}catch{warning=(warning+" Chưa ghi được nhật ký quản trị.").trim();}
+    return res.json({success:true,warning});
+  }catch(err:any){return res.status(500).json({error:err?.code==="auth/user-not-found"?"Không tìm thấy tài khoản đăng nhập.":"Không thể đặt lại mật khẩu. Kiểm tra cấu hình Firebase Admin."});}
+});
+
+// Manual phone ownership check: only attach previously unowned tickets after an explicit operator review.
+bookingRouter.post("/admin/members/verify-phone",async(req:Request,res:Response)=>{
+  const admin=await requireAdmin(req,res);if(!admin)return;
+  const {uid,phone,reviewed}=req.body||{};
+  const key=normalizePhoneKey(typeof phone==="string"?phone:"");
+  if(typeof uid!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(uid)||!isValidVnPhone(key)||reviewed!==true)return res.status(400).json({error:"Chọn hội viên, kiểm tra SĐT và xác nhận đã liên hệ khách."});
+  try{
+    const count=await withStoreLock(store=>{
+      const profile=store.memberProfiles[uid];
+      if(!profile||normalizePhoneKey(profile.phone)!==key)throw Object.assign(new Error("Hội viên cần lưu đúng số điện thoại trong hồ sơ trước."),{statusCode:409});
+      if(Object.entries(store.memberProfiles).some(([id,p])=>id!==uid&&normalizePhoneKey(p.phone)===key))throw Object.assign(new Error("SĐT đang trùng với tài khoản khác. Cần xử lý thủ công trước khi liên kết."),{statusCode:409});
+      const matches=Object.values(store.bookings).filter(b=>normalizePhoneKey(b.passengerPhone)===key);
+      if(matches.some(b=>b.userId&&b.userId!==uid))throw Object.assign(new Error("Có vé đã gắn với tài khoản khác. Không tự động chuyển quyền sở hữu."),{statusCode:409});
+      let linked=0;
+      for(const b of matches){if(!b.userId){b.userId=uid;linked++;}}
+      appendAuditLog(store,{actor:admin.email||admin.uid,action:"Xác minh SĐT thủ công và liên kết "+linked+" vé",target:uid,status:"success"});
+      return linked;
+    });
+    return res.json({success:true,linked:count});
+  }catch(err:any){return res.status(Number(err?.statusCode)||500).json({error:err?.message||"Không liên kết được vé."});}
+});
+
 bookingRouter.post("/admin/customer-notes", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
