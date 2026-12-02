@@ -798,3 +798,6 @@ export function importBackupJsonApi(payload: unknown): Promise<{
 export interface DailyWorkItem {id:string;title:string;detail:string;time:string;done:boolean;manual?:boolean;updatedAt?:string}
 export function fetchDailyWorkApi(date:string){return apiJson<{items:DailyWorkItem[]}>("/api/admin/daily-work?date="+encodeURIComponent(date),{},true);}
 export function saveDailyWorkApi(date:string,action:"save"|"delete"|"restore",item:Partial<DailyWorkItem>){return apiJson<{items:DailyWorkItem[]}>("/api/admin/daily-work",{method:"POST",body:JSON.stringify({date,action,item})},true);}
+
+export function adminResetMemberPasswordApi(payload:{uid:string;newPassword:string;currentAdminPassword:string}){return apiJson<{success:boolean;warning?:string}>("/api/admin/members/reset-password",{method:"POST",body:JSON.stringify(payload)},true);}
+export function adminVerifyMemberPhoneApi(payload:{uid:string;phone:string;reviewed:true}){return apiJson<{success:boolean;linked:number}>("/api/admin/members/verify-phone",{method:"POST",body:JSON.stringify(payload)},true);}
