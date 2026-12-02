@@ -11,6 +11,7 @@ import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMet
 import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi } from "../lib/bookingApi";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
 import DailyWorkPanel from "./operator/DailyWorkPanel";
+import MemberAccountActions from "./operator/MemberAccountActions";
 import ComboManagement from "./operator/ComboManagement";
 import PricingManagement from "./operator/PricingManagement";
 import CouponManagement from "./operator/CouponManagement";
@@ -3478,7 +3479,7 @@ export default function OperatorPanel({
                               <p className="text-xs font-black text-stone-700">Tài khoản đăng nhập liên kết:</p>
                               <div className="flex flex-wrap gap-2">
                                 {dossier.linkedUsers.map((u, idx) => (
-                                  <div key={`${u.id || u.email || idx}`} className="px-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs flex items-center gap-3">
+                                  <div key={`${u.id || u.email || idx}`} className="px-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs flex flex-wrap items-center gap-3">
                                     <span>{u.email || u.name} ({u.points || 0}đ)</span>
                                     <button
                                       type="button"
@@ -3487,6 +3488,7 @@ export default function OperatorPanel({
                                     >
                                       Hủy TK
                                     </button>
+                                    <MemberAccountActions user={u} phone={dossier.phoneKey} onRefresh={onRefreshServerState}/>
                                   </div>
                                 ))}
                               </div>
