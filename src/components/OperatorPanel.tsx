@@ -8,7 +8,7 @@ import { INITIAL_DRIVERS } from "../data/drivers";
 import { INITIAL_VEHICLES } from "../data/config";
 import { CustomerProfileNoteRecord, buildCustomerDossiers } from "../lib/customerProfiles";
 import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMeta, isConfirmedOrCompleted, isHoldingSeats, normalizeBookingStatus } from "../lib/bookingStatus";
-import { adminSaveCustomerNoteApi, adminSetBookingStatusApi } from "../lib/bookingApi";
+import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi } from "../lib/bookingApi";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
 import ComboManagement from "./operator/ComboManagement";
 import PricingManagement from "./operator/PricingManagement";
@@ -340,6 +340,7 @@ export default function OperatorPanel({
   // Deposit, Driver & Operator Notes Editing States
   const [editingDepositBooking, setEditingDepositBooking] = useState<Booking | null>(null);
   const [editDepositAmount, setEditDepositAmount] = useState<number>(0);
+  const [editTransactionCode, setEditTransactionCode] = useState("");
   const [editOperatorNotes, setEditOperatorNotes] = useState<string>("");
   const [editDriverName, setEditDriverName] = useState<string>("");
   const [editDriverPhone, setEditDriverPhone] = useState<string>("");
@@ -357,6 +358,7 @@ export default function OperatorPanel({
   const handleOpenDepositModal = (bk: Booking) => {
     setEditingDepositBooking(bk);
     setEditDepositAmount(bk.depositAmount || 0);
+    setEditTransactionCode("");
     setEditOperatorNotes(bk.operatorNotes || "");
     setEditDriverName(bk.driverName || "");
     setEditDriverPhone(bk.driverPhone || "");
@@ -368,6 +370,16 @@ export default function OperatorPanel({
     if (!editingDepositBooking) return;
     setIsSavingDepositNotes(true);
     try {
+      if (editingDepositBooking.ticketCode) {
+        if (!editTransactionCode.trim() || editDepositAmount <= 0) {
+          alert("Nhập số tiền thực nhận và mã giao dịch ngân hàng để xác nhận cọc.");
+          return;
+        }
+        await adminConfirmPaymentApi({bookingIds: [editingDepositBooking.id], transactionCode: editTransactionCode.trim(), actualAmountReceived: editDepositAmount, operatorNotes: editOperatorNotes.trim()});
+        await onRefreshServerState();
+        setEditingDepositBooking(null);
+        return;
+      }
       const updates: Partial<Booking> = {
         depositAmount: Math.max(0, Number(editDepositAmount) || 0),
         operatorNotes: editOperatorNotes.trim(),
@@ -694,6 +706,20 @@ export default function OperatorPanel({
 
   // Handle single status updates (Accept Payment / Cancel / Complete / No-Show)
   const handleUpdateStatus = async (bookingId: string, nextStatus: Booking["status"]) => {
+    const ticket = bookings.find(b => b.id === bookingId);
+    if (ticket?.ticketCode) {
+      if (nextStatus === "confirmed" || nextStatus === "success") { handleOpenDepositModal(ticket); return; }
+      try {
+        if (nextStatus === "cancelled") {
+          if (!window.confirm("Xử lý hủy vé này theo chính sách tiền cọc?")) return;
+          await adminProcessCancelApi({bookingId, action: "auto"});
+        } else if (nextStatus === "completed" || nextStatus === "no_show" || nextStatus === "payment_invalid") {
+          await adminSetBookingStatusApi({bookingId, status: nextStatus});
+        } else { alert("Trạng thái này cần được xử lý trong mục điều phối chuyến."); return; }
+        await onRefreshServerState();
+      } catch (err) { alert((err as Error)?.message || "Không cập nhật được trạng thái vé."); }
+      return;
+    }
     if (nextStatus === "no_show" || nextStatus === "confirmed") {
       try {
         await adminSetBookingStatusApi({ bookingId, status: nextStatus });
@@ -708,6 +734,7 @@ export default function OperatorPanel({
 
   // Handle booking deletion to free up storage
   const handleDeleteBooking = (bookingId: string) => {
+    if (bookings.find(b => b.id === bookingId)?.ticketCode) { alert("Vé máy chủ được giữ để đối soát; dùng chức năng hủy vé thay vì xóa."); setDeleteConfirmId(null); return; }
     onDeleteBooking(bookingId);
     setDeleteConfirmId(null);
     setSelectedBookingIds(prev => prev.filter(id => id !== bookingId));
@@ -715,6 +742,7 @@ export default function OperatorPanel({
 
   // Bulk deletion of multiple selected bookings
   const handleBulkDeleteBookings = () => {
+    if (bookings.some(b => selectedBookingIds.includes(b.id) && b.ticketCode)) { alert("Không xóa vé máy chủ để bảo toàn đối soát tiền cọc."); setBulkDeleteConfirm(false); return; }
     onBulkDeleteBookings(selectedBookingIds);
     setSelectedBookingIds([]);
     setBulkDeleteConfirm(false);
@@ -2648,6 +2676,7 @@ export default function OperatorPanel({
                       </div>
                     </div>
 
+                    {editingDepositBooking.ticketCode && <div className="space-y-1.5"><label className="block text-xs font-black text-emerald-900">Mã giao dịch ngân hàng (bắt buộc)</label><input value={editTransactionCode} onChange={e=>setEditTransactionCode(e.target.value)} placeholder="Mã giao dịch thực tế" className="w-full rounded-xl border p-3 text-sm"/><p className="text-xs text-amber-800">Chỉ xác nhận sau khi đối chiếu tiền đã vào tài khoản. Phân xe/lái xe được thực hiện ở mục điều phối.</p></div>}
                     {/* Remaining Calculation Preview */}
                     <div className="pt-2 border-t border-stone-200 flex justify-between items-center">
                       <div>
@@ -2673,7 +2702,7 @@ export default function OperatorPanel({
                   </div>
 
                   {/* LÁI XE & BIỂN SỐ XE PHỤ TRÁCH KHÁCH NÀY */}
-                  <div className="bg-blue-50/70 rounded-2xl p-4 border border-blue-200 space-y-3">
+                  <div className={editingDepositBooking.ticketCode ? "hidden" : "bg-blue-50/70 rounded-2xl p-4 border border-blue-200 space-y-3"}>
                     <div className="flex items-center justify-between">
                       <label className="text-[11px] font-black text-blue-950 flex items-center gap-1.5 uppercase tracking-wide">
                         <Car className="w-4 h-4 text-blue-700" />
