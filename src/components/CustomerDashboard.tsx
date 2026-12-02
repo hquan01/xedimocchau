@@ -51,6 +51,7 @@ import { requestPassengerChangeApi, saveMemberProfileApi } from "../lib/bookingA
 import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
 import MemberPushPanel from "./MemberPushPanel";
 import MemberWalletPanel from "./MemberWalletPanel";
+import {MyServiceTickets} from "./ServiceOrderPanel";
 import {fetchMemberWalletApi,type MemberWalletView} from "../lib/bookingApi";
 import MemberAccountRequestPanel from "./MemberAccountRequestPanel";
 
@@ -1171,6 +1172,7 @@ export default function CustomerDashboard({
             </div>
           )}
 
+          {activeSubTab === "bookings" && <MyServiceTickets uid={currentUser.id}/>}
           {activeSubTab === "wallet" && <MemberWalletPanel wallet={wallet} onChange={setWallet} onRefresh={()=>void refreshWallet()} error={walletError}/>}
 
           {activeSubTab === "benefits" && (
