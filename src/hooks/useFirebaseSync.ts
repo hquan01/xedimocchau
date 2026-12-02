@@ -124,6 +124,8 @@ export function useFirebaseSync() {
 
   useEffect(() => {
     void refreshAdminAuthStatus();
+    const unsub = onAuthStateChanged(auth, () => { void refreshAdminAuthStatus(); });
+    return unsub;
   }, [refreshAdminAuthStatus]);
 
   useEffect(() => {
@@ -148,7 +150,9 @@ export function useFirebaseSync() {
       let hasClaim = false;
       try {
         const token = await firebaseUser.getIdTokenResult();
-        hasClaim = hasOperatorAccess(token, firebaseUser.email || undefined);
+        const status = await fetchAdminAuthStatusApi();
+        hasClaim = status.authenticated;
+        if (gen === generation) setAdminSessionAuth({...status,checked:true});
       } catch (error) { console.warn("Auth claim lookup failed", error); }
       if(gen !== generation) return;
       const role = hasClaim ? "operator" : "customer";
@@ -177,7 +181,7 @@ export function useFirebaseSync() {
     return () => window.removeEventListener("xedimocchau_db_update", handleDbUpdate);
   }, []);
 
-  const isOperatorAuthenticated = currentUser?.role === "operator" || adminSessionAuth.authenticated;
+  const isOperatorAuthenticated = adminSessionAuth.authenticated;
 
   useEffect(() => {
     if (!authReady) return;
