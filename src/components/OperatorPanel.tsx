@@ -3481,13 +3481,7 @@ export default function OperatorPanel({
                                 {dossier.linkedUsers.map((u, idx) => (
                                   <div key={`${u.id || u.email || idx}`} className="px-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs flex flex-wrap items-center gap-3">
                                     <span>{u.email || u.name} ({u.points || 0}đ)</span>
-                                    <button
-                                      type="button"
-                                      onClick={() => setUserToDelete(u)}
-                                      className="text-red-600 font-bold hover:underline cursor-pointer"
-                                    >
-                                      Hủy TK
-                                    </button>
+                                    
                                     <MemberAccountActions user={u} phone={dossier.phoneKey} onRefresh={onRefreshServerState}/>
                                   </div>
                                 ))}
