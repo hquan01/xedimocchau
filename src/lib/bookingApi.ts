@@ -148,6 +148,7 @@ export interface CreateBookingPayload {
   passengerEmail?: string;
   notes?: string;
   couponCode?: string;
+  walletVoucherCode?:string;
   usePoints?: number;
   useReservedCreditId?: string;
   deviceId?: string;
@@ -207,7 +208,7 @@ export async function createServerBooking(payload: CreateBookingPayload): Promis
   return res;
 }
 
-export async function createSharedBookingApi(payload: { passengerName: string; passengerPhone: string; travelDate: string; departureTime: string; routeSelection: string; seatCount: number; pickupPoint: string; dropoffPoint: string; notes?: string }): Promise<CreateBookingResponse> {
+export async function createSharedBookingApi(payload: { passengerName: string; passengerPhone: string; travelDate: string; departureTime: string; routeSelection: string; seatCount: number; pickupPoint: string; dropoffPoint: string; notes?: string; walletVoucherCode?:string }): Promise<CreateBookingResponse> {
   const res = await apiJson<CreateBookingResponse>("/api/bookings/create-shared", { method: "POST", body: JSON.stringify(payload) });
   for (const b of res.bookings || []) rememberGuestLookupToken(b.id, b.lookupToken);
   return res;
@@ -279,7 +280,7 @@ export function requestPassengerChangeApi(payload: {
 }
 
 export interface AdminServerState {
-  members?: Array<Pick<User,"id"|"name"|"phone"|"email"|"role"|"phoneVerifiedAt"|"locked"|"deletionRequestedAt"|"passwordResetAt">>;
+  members?: Array<Pick<User,"id"|"name"|"phone"|"email"|"role"|"phoneVerifiedAt"|"locked"|"deletionRequestedAt"|"passwordResetAt"|"walletReady"|"walletPoints">>;
   bookings: Booking[];
   tripOps: Record<string, TripOperationConfig>;
   vehicles: VehicleItem[];
@@ -810,3 +811,8 @@ export function testMemberPushApi(){return apiJson<{success:boolean;sent:number;
 
 export function requestMemberDeletionApi(requested:boolean){return apiJson<{success:boolean;deletionRequestedAt:string|null}>("/api/members/deletion-request",{method:"POST",body:JSON.stringify({requested})},"firebase");}
 export function adminMemberAccountStatusApi(payload:{uid:string;locked:boolean;currentAdminPassword:string}){return apiJson<{success:boolean;locked:boolean;warning?:string}>("/api/admin/members/account-status",{method:"POST",body:JSON.stringify(payload)},true);}
+
+export interface MemberWalletView {ready:boolean;points:number|null;pendingRecovery?:number;rewardedBookingIds:string[];entries:Array<{id:string;delta:number;reason:string;at:string;bookingId?:string;voucherCode?:string}>;vouchers:Array<{code:string;value:number;points:number;createdAt:string;status:"available"|"used";bookingId?:string}>}
+export function fetchMemberWalletApi(){return apiJson<MemberWalletView>("/api/members/wallet",{},"firebase");}
+export function redeemMemberVoucherApi(value:number){return apiJson<MemberWalletView>("/api/members/wallet/redeem",{method:"POST",body:JSON.stringify({value})},"firebase");}
+export function adminOpenMemberWalletApi(payload:{uid:string;openingPoints:number;creditedBookingIds:string[];currentAdminPassword:string}){return apiJson<MemberWalletView>("/api/admin/members/wallet-open",{method:"POST",body:JSON.stringify(payload)},true);}
