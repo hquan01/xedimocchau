@@ -98,7 +98,7 @@ export default function SecurityConfigManagement({
       setBackups(bkpRes.backups || []);
       setGithubStatus(bkpRes.github);
       setAuditLogs(logsRes.auditLogs || []);
-      setCurrentEndpoint(endpoint);
+      setCurrentEndpoint(endpoint && (subsRes.subscriptions || []).some(s=>s.endpoint===endpoint) ? endpoint : null);
     } catch {
       // ignore
     }
