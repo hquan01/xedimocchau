@@ -2288,9 +2288,35 @@ bookingRouter.post("/admin/trips/config", async (req: Request, res: Response) =>
       const routeNorm = normalizeRouteLabel(routeSelection);
       const tripKey = buildTripKey(travelDate, routeNorm, departureTime);
       const currentMetrics = computeTripSeatMetrics(store, tripKey, nowMs);
+      const previous = store.tripOps[tripKey];
+
+      // Quick visibility action must not overwrite assignments or change capacity/status.
+      if (typeof driverPublished === "boolean" && capacity === undefined && vehicleId === undefined && driverId === undefined && tripStatus === undefined) {
+        const assigned = currentMetrics.bookings.find(b => b.driverId || b.driverName || b.vehicleId || b.vehiclePlate);
+        if (driverPublished && !(previous?.driverName || previous?.vehiclePlate || assigned?.driverName || assigned?.vehiclePlate)) {
+          throw Object.assign(new Error("Vui lòng phân công xe/tài xế và lưu điều phối trước khi công bố."), {statusCode:400});
+        }
+        const nextOp: TripOperationConfig = {
+          ...(previous || {
+            tripKey,travelDate,departureTime,routeSelection:routeNorm,capacity:currentMetrics.capacity,
+            vehicleId:assigned?.vehicleId,vehiclePlate:assigned?.vehiclePlate,driverId:assigned?.driverId,
+            driverName:assigned?.driverName,driverPhone:assigned?.driverPhone,tripStatus:currentMetrics.tripStatus
+          }),
+          driverPublished,updatedAt:nowIso,
+        };
+        store.tripOps[tripKey] = nextOp;
+        const updatedBookings = currentMetrics.bookings.map(bk => {
+          bk.driverPublished = driverPublished;
+          return bk;
+        });
+        return {tripOp:nextOp,updatedBookings};
+      }
 
       const vehicle = vehicleId ? store.vehicles[vehicleId] : undefined;
       const driver = driverId ? store.drivers[driverId] : undefined;
+      if (vehicleId && !vehicle) throw Object.assign(new Error("Xe không còn trong danh sách máy chủ. Vui lòng đồng bộ lại."), {statusCode:400});
+      if (driverId && !driver) throw Object.assign(new Error("Tài xế không còn trong danh sách máy chủ. Vui lòng đồng bộ lại."), {statusCode:400});
+      if (tripStatus && !["open","full","departed","cancelled"].includes(tripStatus)) throw Object.assign(new Error("Trạng thái chuyến không hợp lệ."), {statusCode:400});
 
       const resolvedCapacity =
         typeof capacity === "number" && capacity > 0
