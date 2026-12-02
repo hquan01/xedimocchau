@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { auth } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
-import { fetchMemberWalletApi, type MemberWalletView, fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
+import { fetchMemberWalletApi, fetchMemberCouponsApi, type MemberWalletView, fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
 import {
   Phone,
   MessageCircle,
@@ -695,8 +695,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [appliedPromo, setAppliedPromo] = useState('');
   const [selectedVoucher, setSelectedVoucher] = useState('');
   const [memberWallet,setMemberWallet]=useState<MemberWalletView|null>(null);
+  const [memberCoupons,setMemberCoupons]=useState([]);
   const [walletRefresh,setWalletRefresh]=useState(0);
-  useEffect(()=>{let live=true;const unsub=onAuthStateChanged(auth,user=>{setMemberWallet(null);setSelectedVoucher('');if(user&&activeTab==='booking')void fetchMemberWalletApi().then(w=>{if(live&&auth.currentUser?.uid===user.uid)setMemberWallet(w)}).catch(()=>{});});return()=>{live=false;unsub()}},[activeTab,walletRefresh]);
+  useEffect(()=>{let live=true;const unsub=onAuthStateChanged(auth,user=>{setMemberWallet(null);setMemberCoupons([]);setSelectedVoucher('');setAppliedPromo('');if(user&&activeTab==='booking')void Promise.all([fetchMemberWalletApi(),fetchMemberCouponsApi()]).then(([w,p])=>{if(live&&auth.currentUser?.uid===user.uid){setMemberWallet(w);setMemberCoupons(p.coupons||[])}}).catch(()=>{});});return()=>{live=false;unsub()}},[activeTab,walletRefresh]);
   const [captcha, setCaptcha] = useState(() => randomCaptcha());
   const [captchaInput, setCaptchaInput] = useState('');
 
@@ -885,14 +886,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
   const grossTotal = outCalc.base + outCalc.surcharge + retCalc.base + retCalc.surcharge;
   const totalSeatsAll = outSeats + (isRoundTrip ? retSeats : 0);
-  const activePromoObj = promos.find(
-    (p) => p.active && p.code.toUpperCase() === appliedPromo.toUpperCase() && totalSeatsAll >= (p.minSeats || 1)
-  );
-  const promoCut = activePromoObj
-    ? activePromoObj.type === 'percent'
-      ? Math.round((grossTotal * activePromoObj.value) / 100)
-      : activePromoObj.value
-    : 0;
+  const activePromoObj=memberCoupons.find(p=>p.code.toUpperCase()===appliedPromo.toUpperCase());
+  const promoCut=activePromoObj?Math.round(grossTotal*activePromoObj.discountPercentage/100):0;
   const voucherObj = memberWallet?.vouchers.find(v=>v.status==='available'&&v.code===selectedVoucher);
   const voucherCut = voucherObj?.value||0;
   const finalTotal = Math.max(0, grossTotal - promoCut - voucherCut);
@@ -1030,7 +1025,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           passengerName: passengerName.trim(), passengerPhone: passengerPhone.trim(),
           travelDate: outDate, departureTime: outTime, routeSelection: outDirection, seatCount: Number(outSeats),
           pickupPoint: outDirection === 'HN_MC' ? outHnAddress.trim() : outMcAddress.trim(),
-          dropoffPoint: outDirection === 'HN_MC' ? outMcAddress.trim() : outHnAddress.trim(), notes: passengerNote.trim(), walletVoucherCode:selectedVoucher||undefined
+          dropoffPoint: outDirection === 'HN_MC' ? outMcAddress.trim() : outHnAddress.trim(), notes: passengerNote.trim(), walletVoucherCode:selectedVoucher||undefined,couponCode:appliedPromo.trim()||undefined
         });
         setTripRefresh(n => n + 1);setWalletRefresh(n=>n+1);
         const created = (response.bookings || []).map(toServerTicket);
@@ -1925,9 +1920,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                           <button
                             type="button"
                             onClick={() => {
-                              const f = promos.find((p) => p.active && p.code.toUpperCase() === promoInput.trim());
+                              const f = memberCoupons.find(p=>p.code.toUpperCase()===promoInput.trim().toUpperCase());
                               if (!f) return showToast('error', 'Mã khuyến mãi không hợp lệ.');
-                              if (totalSeatsAll < f.minSeats) return showToast('error', `Mã ${f.code} yêu cầu từ ${f.minSeats} ghế.`);
+                              if(selectedVoucher) return showToast('error','Bỏ voucher điểm trước khi dùng mã ưu đãi.');
                               setAppliedPromo(f.code);
                               showToast('success', `Đã áp dụng mã ${f.code}!`);
                             }}
