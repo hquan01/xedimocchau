@@ -279,7 +279,7 @@ export function requestPassengerChangeApi(payload: {
 }
 
 export interface AdminServerState {
-  members?: Array<Pick<User,"id"|"name"|"phone"|"email"|"role"|"phoneVerifiedAt">>;
+  members?: Array<Pick<User,"id"|"name"|"phone"|"email"|"role"|"phoneVerifiedAt"|"locked"|"deletionRequestedAt"|"passwordResetAt">>;
   bookings: Booking[];
   tripOps: Record<string, TripOperationConfig>;
   vehicles: VehicleItem[];
@@ -807,3 +807,6 @@ export function fetchMemberPushSubscriptionsApi(){return apiJson<{subscriptions:
 export function subscribeMemberPushApi(payload:{subscription:{endpoint:string;keys:{p256dh:string;auth:string}};deviceLabel?:string}){return apiJson<{success:boolean;subscriptions:PushSubscriptionRecord[]}>("/api/members/push/subscribe",{method:"POST",body:JSON.stringify(payload)},"firebase");}
 export function unsubscribeMemberPushApi(endpoint:string){return apiJson<{success:boolean}>("/api/members/push/unsubscribe",{method:"DELETE",body:JSON.stringify({endpoint})},"firebase");}
 export function testMemberPushApi(){return apiJson<{success:boolean;sent:number;failed:number;pruned:number}>("/api/members/push/test",{method:"POST",body:"{}"},"firebase");}
+
+export function requestMemberDeletionApi(requested:boolean){return apiJson<{success:boolean;deletionRequestedAt:string|null}>("/api/members/deletion-request",{method:"POST",body:JSON.stringify({requested})},"firebase");}
+export function adminMemberAccountStatusApi(payload:{uid:string;locked:boolean;currentAdminPassword:string}){return apiJson<{success:boolean;locked:boolean;warning?:string}>("/api/admin/members/account-status",{method:"POST",body:JSON.stringify(payload)},true);}
