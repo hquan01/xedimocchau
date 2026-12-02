@@ -542,6 +542,12 @@ export default function OperatorPanel({
   const isUpcomingTicket = (bk: Booking) => {
     const status = normalizeBookingStatus(bk.status, bk.paymentReported);
     if (["completed", "no_show", "cancelled"].includes(status)) return false;
+    // Never archive an unresolved deposit or a confirmed passenger just because the scheduled hour passed.
+    if (status === "pending_admin_confirmation" || status === "payment_invalid") return true;
+    if (status === "confirmed") {
+      const trip = tripOps[`${normalizeToISODate(bk.travelDate)}__${(String(bk.routeSelection || "").startsWith("Mộc Châu") || bk.routeSelection === "MC_HN" ? "Mộc Châu ➔ Hà Nội" : "Hà Nội ➔ Mộc Châu")}__${bk.departureTime}`];
+      return trip?.tripStatus !== "departed" && trip?.tripStatus !== "cancelled";
+    }
     const date = normalizeToISODate(bk.travelDate);
     const time = /^\d{1,2}:\d{2}$/.test(bk.departureTime || "") ? (bk.departureTime || "").padStart(5, "0") : "23:59";
     const departure = Date.parse(date + "T" + time + ":00+07:00");
@@ -1438,7 +1444,7 @@ export default function OperatorPanel({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3"><button type="button" onClick={() => {setTicketScope("upcoming"); setStatusFilter("all"); setDateFilter(""); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "upcoming" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Đơn mới &amp; chưa đi ({bookings.filter(isUpcomingTicket).length})</button><button type="button" onClick={() => {setTicketScope("history"); setStatusFilter("all"); setDateFilter(""); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "history" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Lịch sử ({bookings.filter(b => !isUpcomingTicket(b)).length})</button><span className="text-xs text-stone-500">Vé đã qua giờ khởi hành hoặc kết thúc được lưu ở lịch sử, không bị xóa.</span></div>
+          <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3"><button type="button" onClick={() => {setTicketScope("upcoming"); setStatusFilter("all"); setDateFilter(""); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "upcoming" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Đơn mới &amp; chưa đi ({bookings.filter(isUpcomingTicket).length})</button><button type="button" onClick={() => {setTicketScope("history"); setStatusFilter("all"); setDateFilter(""); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "history" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Lịch sử ({bookings.filter(b => !isUpcomingTicket(b)).length})</button><span className="text-xs text-stone-500">Vé đã hoàn thành, đã hủy hoặc chuyến đã xác nhận xuất phát được lưu ở lịch sử. Đơn chưa đối soát cọc luôn được giữ lại.</span></div>
           {bookingsSubView === "operations" ? (
             <TripOperationsPanel
               bookings={scopedBookings}
