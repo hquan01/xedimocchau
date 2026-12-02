@@ -112,7 +112,8 @@ export default function SecurityConfigManagement({
     e.preventDefault();
     setPwMessage("");
     setPwError("");
-    if (newPassword.trim().length < 8) {
+    if (!currentPassword) { setPwError("Nhập mật khẩu quản trị hiện tại để đổi mật khẩu."); return; }
+    if (newPassword.length < 8 || newPassword.length > 128 || newPassword !== newPassword.trim()) {
       setPwError("Mật khẩu Quản trị mới phải có ít nhất 8 ký tự.");
       return;
     }
@@ -123,8 +124,8 @@ export default function SecurityConfigManagement({
     setPwLoading(true);
     try {
       const res = await changeAdminPasswordApi({
-        currentPassword: currentPassword.trim() || undefined,
-        newPassword: newPassword.trim(),
+        currentPassword,
+        newPassword,
       });
       setCurrentPassword("");
       setNewPassword("");
@@ -312,10 +313,11 @@ export default function SecurityConfigManagement({
           <form onSubmit={handleChangePassword} className="space-y-3">
             <div>
               <label className="text-xs font-bold text-stone-700 block mb-1">
-                Mật khẩu hiện tại (bỏ trống nếu đang đăng nhập Google Admin)
+                Mật khẩu quản trị hiện tại (bắt buộc)
               </label>
               <input
                 type="password"
+                required autoComplete="current-password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="Nhập mật khẩu hiện tại..."
@@ -329,6 +331,7 @@ export default function SecurityConfigManagement({
                 <input
                   type="password"
                   required
+                  autoComplete="new-password" maxLength={128}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Tối thiểu 8 ký tự..."
@@ -340,6 +343,7 @@ export default function SecurityConfigManagement({
                 <input
                   type="password"
                   required
+                  autoComplete="new-password" maxLength={128}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Nhập lại mật khẩu..."
