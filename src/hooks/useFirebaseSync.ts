@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useRef, useState, useEffect, useCallback } from "react";
 import { collection, doc, onSnapshot, setDoc, query, where } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 import { hasOperatorAccess } from "../lib/simpleAuth";
@@ -81,6 +81,7 @@ export function useFirebaseSync() {
   const [lastServerSync, setLastServerSync] = useState("");
   const [blockedSeats, setBlockedSeats] = useState<BlockedSeat[]>(() => getLocalList<BlockedSeat>("blocked_seats", []));
   const [users, setUsers] = useState<User[]>([]);
+  const serverMembersRef = useRef<NonNullable<Awaited<ReturnType<typeof fetchAdminStateApi>>["members"]>>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [vehicles, setVehicles] = useState<VehicleItem[]>(INITIAL_VEHICLES);
   const [tripOps, setTripOps] = useState<Record<string, TripOperationConfig>>({});
@@ -440,9 +441,9 @@ export function useFirebaseSync() {
       unsubUsers = onSnapshot(
         collection(db, "users"),
         (snap) => {
-          setUsers(snap.docs.map((d) => d.data() as User));
+          const legacy=snap.docs.map(d=>d.data() as User);const map=new Map(legacy.map(u=>[u.id,u]));for(const member of serverMembersRef.current)map.set(member.id,{points:0,...map.get(member.id),...member});setUsers([...map.values()]);
         },
-        () => setUsers(getLocalList("users", []))
+        () => setUsers(prev=>prev.length?prev:serverMembersRef.current.map(member=>({points:0,...member})))
       );
     }
 
@@ -487,6 +488,7 @@ export function useFirebaseSync() {
     setVehicles(state.vehicles || INITIAL_VEHICLES);
     setTripOps(state.tripOps || {});
     setCustomerNotes(state.customerNotes || {});
+    if(Array.isArray(state.members)){serverMembersRef.current=state.members;setUsers(prev=>{const map=new Map(prev.map(u=>[u.id,u]));for(const member of state.members!)map.set(member.id,{points:0,...map.get(member.id),...member});return [...map.values()];});}
     setReservedCredits(state.reservedCredits || []);
     if (state.drivers?.length) setDrivers(state.drivers);
     if (state.limousineConfig) setLimousineConfig((prev) => ({ ...prev, ...state.limousineConfig }));
