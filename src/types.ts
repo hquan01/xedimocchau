@@ -233,6 +233,9 @@ export interface User {
   role: 'customer' | 'operator';
   points: number; // Available credit; 1 point = 1,000 VND, discounts start on second order
   phoneVerifiedAt?: string | null;
+  locked?:boolean;
+  deletionRequestedAt?:string|null;
+  passwordResetAt?:string;
   welcomeBonusGranted?: boolean; // True once a new membership receives its 10-point welcome reward
   welcomeBonusPoints?: number;
   welcomeBonusAt?: string;
