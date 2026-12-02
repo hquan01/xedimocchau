@@ -216,13 +216,13 @@ export default function OperatorPanel({
   onRefreshServerState = () => {}
 }: OperatorPanelProps) {
   // Navigation tabs & 17 Modules inside Operator 2.0
-  const [activeModuleId, setActiveModuleId] = useState<string>("overview");
+  const [activeModuleId, setActiveModuleId] = useState<string>("limousine_bookings");
   useEffect(() => {
     if (requestedModuleId) {
       setActiveModuleId(requestedModuleId);
     }
   }, [requestedModuleId]);
-  const [bookingsSubView, setBookingsSubView] = useState<"operations" | "legacy_list">("operations");
+  const [bookingsSubView, setBookingsSubView] = useState<"operations" | "legacy_list">("legacy_list");
   const [customerSearch, setCustomerSearch] = useState("");
   const [showConflictsOnly, setShowConflictsOnly] = useState(false);
   const [expandedCustomerPhone, setExpandedCustomerPhone] = useState<string | null>(null);
