@@ -43,8 +43,9 @@ const MAX_LOGIN_FAILURES = 8;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
 export function getSessionSecret(): string {
-  const fromEnv = process.env.ADMIN_SESSION_SECRET?.trim();
+  const fromEnv = (process.env.ADMIN_SESSION_SECRET || process.env.GITHUB_SESSION_SECRET)?.trim();
   if (fromEnv && fromEnv.length >= 16) return fromEnv;
+  if (process.env.VERCEL) throw new Error('Máy chủ chưa cấu hình khóa phiên Admin an toàn.');
   if (memorySecret) return memorySecret;
 
   const secretFile = getSecretFile();
@@ -104,7 +105,7 @@ export function loadAdminAuthRecord(): AdminAuthRecord | null {
   }
 
   // Bootstrap from server-side environment variable if provided
-  const envPass = process.env.ADMIN_PASSWORD?.trim();
+  const envPass = (process.env.ADMIN_PASSWORD || process.env.GITHUB_ADMIN_PASSWORD)?.trim();
   if (envPass && envPass.length >= 8) {
     const bootstrapped: AdminAuthRecord = {
       passwordHash: hashAdminPassword(envPass),
@@ -143,7 +144,7 @@ export function resetAdminSecurityForTest(): void {
 }
 
 export function isAdminPasswordConfigured(): boolean {
-  return Boolean(loadAdminAuthRecord() || (process.env.ADMIN_PASSWORD?.trim().length || 0) >= 8);
+  return Boolean(loadAdminAuthRecord() || ((process.env.ADMIN_PASSWORD || process.env.GITHUB_ADMIN_PASSWORD)?.trim().length || 0) >= 8);
 }
 
 export function getCurrentSessionEpoch(): number {
@@ -204,7 +205,7 @@ export function verifyAdminPassword(candidate: string): boolean {
     return true;
   }
   // Fallback if running on ephemeral FS with ADMIN_PASSWORD env var
-  const envPass = process.env.ADMIN_PASSWORD?.trim();
+  const envPass = (process.env.ADMIN_PASSWORD || process.env.GITHUB_ADMIN_PASSWORD)?.trim();
   if (!record && envPass && envPass.length >= 8) {
     try {
       const a = Buffer.from(candidate, "utf8");
