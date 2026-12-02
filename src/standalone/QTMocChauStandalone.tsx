@@ -536,7 +536,7 @@ function downloadStory916PNG(plan, daysLeftLabel) {
   a.click();
 }
 
-export default function QTMocChauDemo() {
+export default function QTMocChauDemo({role = 'guest', renderPortal = (_tab: string, _navigate: (tab: string) => void) => null as React.ReactNode} = {}) {
   const TODAY = useMemo(() => getTodayStr(), []);
   const saved = useMemo(() => {
     try {
@@ -548,7 +548,9 @@ export default function QTMocChauDemo() {
   }, []);
 
   // Navigation & Auth
-  const [activeTab, setActiveTab] = useState('home');
+  const tabFromPath = () => /^\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : /^\/member(?:\/|$)/.test(window.location.pathname) ? 'member' : window.location.hash === '#account' ? 'account' : window.location.hash === '#booking' ? 'booking' : window.location.hash === '#explore' ? 'explore' : 'home';
+  const [activeTab, setActiveTab] = useState(tabFromPath);
+  useEffect(() => { const sync = () => setActiveTab(tabFromPath()); window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
   const [exploreSubTab, setExploreSubTab] = useState('services'); // services | plan | trust
   const [serviceCat, setServiceCat] = useState('Nổi bật');
   const [adminUnlocked, setAdminUnlocked] = useState(false);
@@ -711,6 +713,8 @@ export default function QTMocChauDemo() {
   const [guestPhoneLookup, setGuestPhoneLookup] = useState('');
   const [guestLookupTickets, setGuestLookupTickets] = useState([]);
   const [guestLookupLoading, setGuestLookupLoading] = useState(false);
+  const [guestLookupError, setGuestLookupError] = useState('');
+  const [guestLookupAttempt, setGuestLookupAttempt] = useState(0);
   const [trustQuery, setTrustQuery] = useState('');
 
   // Admin quick forms
@@ -811,6 +815,8 @@ export default function QTMocChauDemo() {
       setRecentTicketCodes([]);
     }
     setActiveTab(nextTab);
+    const url = nextTab === 'admin' ? '/admin' : nextTab === 'member' ? '/member' : nextTab === 'home' ? '/' : '/#' + nextTab;
+    if (window.location.pathname + window.location.hash !== url) window.history.pushState({}, '', url);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1144,9 +1150,11 @@ export default function QTMocChauDemo() {
   // Guest ticket lookup is always verified against the booking server, never browser-only demo data.
   useEffect(() => {
     const codeQ = guestCodeLookup.trim().toUpperCase();
-    const phoneQ = guestPhoneLookup.replace(/\D/g, '');
+    const phoneQ = guestPhoneLookup.trim();
     setGuestLookupTickets([]);
-    if (!codeQ || phoneQ.length < 9) return undefined;
+    setGuestLookupError('');
+    setGuestLookupLoading(false);
+    if (!codeQ || !/^(?:0|84|\+84)[35789]\d{8}$/.test(phoneQ.replace(/[\s.()-]/g,''))) return undefined;
     let active = true;
     const handle = window.setTimeout(async () => {
       setGuestLookupLoading(true);
@@ -1157,13 +1165,13 @@ export default function QTMocChauDemo() {
         setGuestLookupTickets(rows);
         setTickets(prev => [...rows, ...prev.filter(t => !rows.some(b => b.id === t.id))]);
       } catch (error) {
-        if (active) showToast('error', error?.message || 'Không tra cứu được vé. Vui lòng kiểm tra lại mã vé hoặc số điện thoại.');
+        if (active) setGuestLookupError(error?.message || 'Không tra cứu được vé. Vui lòng kiểm tra lại mã vé hoặc số điện thoại.');
       } finally {
         if (active) setGuestLookupLoading(false);
       }
     }, 350);
     return () => { active = false; window.clearTimeout(handle); };
-  }, [guestCodeLookup, guestPhoneLookup]);
+  }, [guestCodeLookup, guestPhoneLookup, guestLookupAttempt]);
   // Refresh this browser's existing tickets via code + phone; never query by phone alone.
   useEffect(() => {
     if (activeTab !== 'account') return;
@@ -1364,7 +1372,8 @@ export default function QTMocChauDemo() {
               { id: 'booking', label: 'Đặt vé xe' },
               { id: 'explore', label: 'Khám phá & Travel Plan' },
               { id: 'account', label: activeCustomer ? `Hội viên (${activeCustomer.name.split(' ').slice(-1)[0]})` : 'Vé & Tài khoản' },
-              ...(adminUnlocked ? [{ id: 'admin', label: `Quản trị (${pendingAdminCount})` }] : []),
+              ...(role === 'admin' || activeTab === 'admin' ? [{ id: 'admin', label: 'Quản lý' }] : []),
+              ...(role === 'member' || activeTab === 'member' ? [{ id: 'member', label: 'Hội viên' }] : []),
             ].map((item) => (
               <button
                 key={item.id}
@@ -2544,8 +2553,8 @@ export default function QTMocChauDemo() {
               <div className="lg:col-span-5 bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
                 <h2 className="text-lg font-black text-[#064E3B]">Hội viên QT Limousine</h2>
                 <p className="text-stone-600 leading-relaxed">Đăng nhập hoặc đăng ký tài khoản chính thức để quản lý hồ sơ, chỉnh sửa thông tin liên hệ và xem lịch sử vé.</p>
-                <a href="/member" className="block text-center min-h-[44px] py-3 rounded-xl bg-[#064E3B] text-white font-black">Đăng nhập / Đăng ký hội viên</a>
-                <a href="/admin" className="block text-center py-3 rounded-xl border border-emerald-200 text-[#064E3B] font-bold">Trang quản lý nhà xe</a>
+                <button type="button" onClick={() => switchTab('member')} className="w-full block text-center min-h-[44px] py-3 rounded-xl bg-[#064E3B] text-white font-black">{role === 'member' ? 'Mở hồ sơ hội viên' : 'Đăng nhập / Đăng ký hội viên'}</button>
+                {role === "admin" && <button type="button" onClick={() => switchTab("admin")} className="w-full block text-center py-3 rounded-xl border border-emerald-200 text-[#064E3B] font-bold">Trang quản lý nhà xe</button>}
               </div>
 
               {/* TRA CỨU VÉ 1 TRONG 2 (MÃ VÉ HOẶC SĐT) */}
@@ -2558,6 +2567,8 @@ export default function QTMocChauDemo() {
                   <input type="text" placeholder="Mã vé / mã yêu cầu (VD: QT... hoặc YC...)..." value={guestCodeLookup} onChange={(e) => setGuestCodeLookup(e.target.value.toUpperCase())} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] uppercase font-bold" />
                   <input type="tel" placeholder="Nhập số điện thoại đã gửi yêu cầu / đặt vé..." value={guestPhoneLookup} onChange={(e) => setGuestPhoneLookup(e.target.value)} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] font-bold" />
                 </div>
+                <button type="button" disabled={guestLookupLoading} onClick={() => {if(!guestCodeLookup.trim() || !guestPhoneLookup.trim()){setGuestLookupError('Vui lòng nhập cả mã vé và số điện thoại.');return;} if(!/^(?:0|84|\+84)[35789]\d{8}$/.test(guestPhoneLookup.replace(/[\s.()-]/g,''))){setGuestLookupError('Số điện thoại chưa đúng định dạng.');return;}setGuestLookupAttempt(n=>n+1);}} className="w-full py-3 rounded-xl bg-[#064E3B] text-white font-black disabled:opacity-50">{guestLookupLoading ? 'Đang tra cứu…' : 'Tra cứu vé'}</button>
+                {guestLookupError && <p role="alert" className="p-3 rounded-xl bg-red-50 text-red-800 border border-red-200">{guestLookupError}</p>}
                 {guestLookupResult.list.length === 0 ? (
                   <p className="p-4 rounded-2xl bg-[#FAFAF7] border border-stone-200 text-center text-stone-500">
                     {guestLookupLoading ? 'Đang tra cứu dữ liệu vé trên máy chủ…' : 'Nhập mã vé / mã yêu cầu và số điện thoại đã đặt để tra cứu.'}
@@ -2682,7 +2693,8 @@ export default function QTMocChauDemo() {
       {/* =============================================================== */}
       {/* TAB 5: QUẢN TRỊ ADMIN (CHỈ MỞ KHI ĐĂNG NHẬP 0971050324)         */}
       {/* =============================================================== */}
-      {activeTab === 'admin' && adminUnlocked && (
+      {(activeTab === 'admin' || activeTab === 'member') && <section className="w-full min-h-[65vh]">{renderPortal(activeTab, switchTab)}</section>}
+      {false && activeTab === 'admin' && adminUnlocked && (
         <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 space-y-4 text-xs">
           <div className="bg-[#064E3B] text-white rounded-3xl p-4 flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -3102,17 +3114,19 @@ export default function QTMocChauDemo() {
       )}
 
       {/* MOBILE BOTTOM NAVIGATION */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t border-stone-200 grid grid-cols-4 h-14 text-[10px] font-extrabold">
+      <nav className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t border-stone-200 flex h-14 text-[10px] font-extrabold">
         {[
           { id: 'home', label: 'Trang chủ', icon: Sun },
           { id: 'booking', label: 'Đặt vé', icon: Bus },
           { id: 'explore', label: 'Khám phá', icon: Compass },
-          { id: 'account', label: activeCustomer ? 'Hội viên' : 'Vé & TK', icon: User },
+          { id: 'account', label: 'Vé & TK', icon: User },
+          ...(role === 'admin' || activeTab === 'admin' ? [{id:'admin',label:'Quản lý',icon:Settings}] : []),
+          ...(role === 'member' || activeTab === 'member' ? [{id:'member',label:'Hội viên',icon:User}] : []),
         ].map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
-            <button key={item.id} type="button" onClick={() => switchTab(item.id)} className={`flex flex-col items-center justify-center gap-0.5 ${active ? 'text-[#064E3B]' : 'text-stone-500'}`}>
+            <button key={item.id} type="button" onClick={() => switchTab(item.id)} className={`flex flex-1 flex-col items-center justify-center gap-0.5 ${active ? 'text-[#064E3B]' : 'text-stone-500'}`}>
               <Icon className="w-4 h-4" />
               <span>{item.label}</span>
             </button>
