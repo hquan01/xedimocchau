@@ -430,19 +430,8 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
       const isAdmin =
         decoded.admin === true ||
         decoded.operator === true ||
-        OWNER_EMAILS.includes(email);
-      let verifiedPhone = decoded.phone_number ? normalizePhoneKey(decoded.phone_number) : undefined;
-      if (!verifiedPhone && decoded.uid) {
-        try {
-          const userSnap = await adminSvc.db.collection("users").doc(decoded.uid).get();
-          const p = userSnap.data()?.phone;
-          if (typeof p === "string" && p.trim()) {
-            verifiedPhone = normalizePhoneKey(p);
-          }
-        } catch {
-          // ignore
-        }
-      }
+        (decoded.email_verified === true && OWNER_EMAILS.includes(email));
+      const verifiedPhone = decoded.phone_number ? normalizePhoneKey(decoded.phone_number) : undefined;
       return { uid: decoded.uid, email, isAdmin, verifiedPhone };
     } catch {
       return null;
@@ -462,7 +451,7 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
     );
     if (!resp.ok) return null;
     const data = (await resp.json()) as {
-      users?: Array<{ localId?: string; email?: string; phoneNumber?: string; customAttributes?: string }>;
+      users?: Array<{ localId?: string; email?: string; phoneNumber?: string; emailVerified?: boolean; customAttributes?: string }>;
     };
     const u = data.users?.[0];
     if (!u?.localId) return null;
@@ -476,7 +465,7 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
         // ignore
       }
     }
-    const isAdmin = customAdmin || OWNER_EMAILS.includes(email);
+    const isAdmin = customAdmin || (u.emailVerified === true && OWNER_EMAILS.includes(email));
     const verifiedPhone = u.phoneNumber ? normalizePhoneKey(u.phoneNumber) : undefined;
     return { uid: u.localId, email, isAdmin, verifiedPhone };
   } catch {
@@ -770,6 +759,19 @@ bookingRouter.get("/trips/availability", async (req: Request, res: Response) => 
   const store = loadStoreFromDisk();
   const nowMs = Date.now();
 
+  const isShared = req.query.service === "shared";
+  res.set("Cache-Control", "no-store");
+  if (isShared) {
+    const trips = Array.from({length:24}, (_, hour) => {
+      const time = String(hour).padStart(2,"0") + ":00";
+      const matches = Object.values(store.bookings).filter(b => b.type === "shared_car" && b.travelDate === date && b.departureTime === time && normalizeRouteLabel(b.routeSelection) === route);
+      const confirmedSeats = matches.filter(b => ["confirmed","completed"].includes(normalizeBookingStatus(b.status,b.paymentReported))).reduce((sum,b)=>sum+Number(b.seatCount || 1),0);
+      const heldSeats = matches.filter(b => !["confirmed","completed"].includes(normalizeBookingStatus(b.status,b.paymentReported)) && isHoldingSeats(b, nowMs)).reduce((sum,b)=>sum+Number(b.seatCount || 1),0);
+      const remainingSeats = Math.max(0, 6 - confirmedSeats - heldSeats);
+      return {tripKey: "shared__" + buildTripKey(date,route,time),travelDate:date,routeSelection:route,departureTime:time,capacity:6,confirmedSeats,heldSeats,remainingSeats,tripStatus:remainingSeats ? "open" : "full",driverPublished:false};
+    });
+    return res.json({date,route,trips,unitFare:resolveSharedCarPrice(date, DEFAULT_SHARED_CAR_CONFIG),mocChauZones:store.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES,staticQrUrl:STATIC_BANK_INFO.staticQrPath});
+  }
   const baseTimes = route === "Hà Nội ➔ Mộc Châu" ? DEFAULT_SCHEDULES_HN_MC : DEFAULT_SCHEDULES_MC_HN;
   const exceptions = store.limousineConfig.scheduleExceptions || [];
   const blocked = new Set(
@@ -815,6 +817,7 @@ bookingRouter.get("/trips/availability", async (req: Request, res: Response) => 
     date,
     route,
     trips,
+    unitFare: resolveLimousinePrice(date, store.limousineConfig, "standard"),
     mocChauZones: store.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES,
     staticQrUrl: store.limousineConfig.staticQrUrl || STATIC_BANK_INFO.staticQrPath,
   });
@@ -2921,6 +2924,8 @@ bookingRouter.post("/admin/auth/setup", async (req: Request, res: Response) => {
   try {
     const { password, email } = req.body as { password?: string; email?: string };
     const firebaseUser = await verifyBearerUser(req);
+    if (!firebaseUser?.isAdmin) return res.status(403).json({ error: "Chỉ chủ tài khoản quản trị đã xác thực mới được thiết lập mật khẩu." });
+    if (process.env.VERCEL) return res.status(403).json({ error: "Mật khẩu Production được quản lý trong cấu hình máy chủ." });
     if (isAdminPasswordConfigured() && !firebaseUser?.isAdmin) {
       return res.status(403).json({
         error: "Mật khẩu Admin đã được thiết lập. Vui lòng đăng nhập và dùng mục Đổi mật khẩu.",
@@ -3010,6 +3015,7 @@ bookingRouter.post("/admin/auth/change-password", async (req: Request, res: Resp
       newPassword?: string;
     };
     const firebaseUser = await verifyBearerUser(req);
+    if (process.env.VERCEL) return res.status(403).json({ error: "Mật khẩu Production được quản lý trong cấu hình máy chủ. Không thay đổi mật khẩu từ bộ nhớ tạm." });
     const bypassCurrentCheck = Boolean(firebaseUser?.isAdmin && !currentPassword);
     changeAdminPassword({
       currentPassword,
