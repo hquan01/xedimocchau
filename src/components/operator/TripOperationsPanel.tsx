@@ -59,6 +59,7 @@ interface TripOperationsPanelProps {
 
 function normalizeRouteCanon(route?: string): string {
   const r = String(route || "").toLowerCase();
+  if (r === "mc_hn") return "Mộc Châu ➔ Hà Nội";
   if (r.includes("mộc châu") && r.indexOf("mộc châu") < r.indexOf("hà nội")) {
     return "Mộc Châu ➔ Hà Nội";
   }
@@ -85,13 +86,16 @@ export default function TripOperationsPanel({
   const [toast, setToast] = useState<string>("");
   const [copiedKey, setCopiedKey] = useState<string>("");
   const [busyAction, setBusyAction] = useState<boolean>(false);
+  const dispatchSection = React.useRef<HTMLDivElement>(null);
+  const [dispatchError, setDispatchError] = useState("");
+  const [savedVisibility, setSavedVisibility] = useState<Record<string, {value:boolean; updatedAt?:string}>>({});
 
   // Trip dispatch form overrides
   const [dispatchVehicleId, setDispatchVehicleId] = useState<string>("");
   const [dispatchDriverId, setDispatchDriverId] = useState<string>("");
   const [dispatchCapacity, setDispatchCapacity] = useState<number>(11);
   const [dispatchPublished, setDispatchPublished] = useState<boolean>(false);
-  const [dispatchStatus, setDispatchStatus] = useState<TripOperationConfig["tripStatus"]>("scheduled");
+  const [dispatchStatus, setDispatchStatus] = useState<TripOperationConfig["tripStatus"]>("open");
 
   // Confirm Payment Modal state
   const [confirmTarget, setConfirmTarget] = useState<Booking | null>(null);
@@ -135,7 +139,7 @@ export default function TripOperationsPanel({
 
   // Upcoming 24h trips for Admin reminder panel
   const upcoming24h = useMemo(
-    () => getAdminUpcoming24hTrips(bookings, tripOps),
+    () => getAdminUpcoming24hTrips(bookings.filter(b => b.type === "limousine").map(b => ({...b,routeSelection:normalizeRouteCanon(b.routeSelection)})), tripOps),
     [bookings, tripOps]
   );
 
@@ -161,7 +165,7 @@ export default function TripOperationsPanel({
     const bookedTimes = bookings
       .filter(
         (b) =>
-          b.travelDate === selectedDate &&
+          b.type === "limousine" && b.travelDate === selectedDate &&
           normalizeRouteCanon(b.routeSelection) === selectedRoute &&
           b.departureTime
       )
@@ -181,7 +185,7 @@ export default function TripOperationsPanel({
   const tripBookings = useMemo(() => {
     return bookings.filter(
       (b) =>
-        b.travelDate === selectedDate &&
+        b.type === "limousine" && b.travelDate === selectedDate &&
         normalizeRouteCanon(b.routeSelection) === selectedRoute &&
         b.departureTime === selectedTime
     );
@@ -197,13 +201,15 @@ export default function TripOperationsPanel({
       activeTripOp?.capacity || matchedVehicle?.capacity || 11
     );
     setDispatchPublished(Boolean(activeTripOp?.driverPublished));
-    setDispatchStatus(activeTripOp?.tripStatus || "scheduled");
+    setDispatchStatus(String(activeTripOp?.tripStatus) === "completed" ? "departed" : (["open","full","departed","cancelled"].includes(String(activeTripOp?.tripStatus)) ? activeTripOp!.tripStatus : "open"));
     if (!matchedDriver && tripBookings[0]?.driverName) {
       const byName = drivers.find((d) => d.name === tripBookings[0].driverName);
       if (byName) setDispatchDriverId(byName.id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTripKey, activeTripOp]);
+  }, [activeTripKey, activeTripOp?.vehicleId, activeTripOp?.driverId, activeTripOp?.capacity, activeTripOp?.driverPublished, activeTripOp?.tripStatus]);
+
+  React.useEffect(() => { setDispatchError(""); }, [activeTripKey]);
 
   // Trip seat metrics
   const seatStats = useMemo(() => {
@@ -225,10 +231,11 @@ export default function TripOperationsPanel({
 
   const handleSaveTripConfig = async () => {
     setBusyAction(true);
+    setDispatchError("");
     try {
       const selectedVehicle = vehicles.find((v) => v.id === dispatchVehicleId);
       const selectedDriver = drivers.find((d) => d.id === dispatchDriverId);
-      await adminSaveTripConfigApi({
+      const saved = await adminSaveTripConfigApi({
         tripKey: activeTripKey,
         travelDate: selectedDate,
         routeSelection: selectedRoute,
@@ -242,13 +249,40 @@ export default function TripOperationsPanel({
         driverPublished: dispatchPublished,
         tripStatus: dispatchStatus,
       });
+      setSavedVisibility(prev => ({...prev,[activeTripKey]:{value:saved.tripOp.driverPublished,updatedAt:saved.tripOp.updatedAt}}));
       await onRefreshServerState();
       showToast("Đã lưu điều phối xe, tài xế & sức chứa chuyến (giữ nguyên toàn bộ vé khách).");
     } catch (err: any) {
+      setDispatchError(err?.message || "Không lưu được điều phối. Vui lòng thử lại.");
       showToast("Lỗi lưu điều phối: " + (err?.message || "Thử lại"));
     } finally {
       setBusyAction(false);
     }
+  };
+
+  const getPublished = (grp: (typeof upcoming24h)[number]) => {
+    const key = buildTripKey(grp.travelDate, grp.routeSelection, grp.departureTime);
+    const op = tripOps[key];
+    const saved = savedVisibility[key];
+    if (saved && (!op?.updatedAt || (saved.updatedAt || "") >= op.updatedAt)) return saved.value;
+    return op?.driverPublished ?? grp.driverPublished;
+  };
+
+  const toggleTripVisibility = async (grp: (typeof upcoming24h)[number]) => {
+    const key = buildTripKey(grp.travelDate, grp.routeSelection, grp.departureTime);
+    const publish = !getPublished(grp);
+    setBusyAction(true);
+    setDispatchError("");
+    try {
+      const saved = await adminSaveTripConfigApi({tripKey:key,travelDate:grp.travelDate,routeSelection:normalizeRouteCanon(grp.routeSelection),departureTime:grp.departureTime,driverPublished:publish});
+      setSavedVisibility(prev=>({...prev,[key]:{value:saved.tripOp.driverPublished,updatedAt:saved.tripOp.updatedAt}}));
+      if (key === activeTripKey) setDispatchPublished(saved.tripOp.driverPublished);
+      await onRefreshServerState();
+      showToast(publish ? "Đã công bố thông tin xe/tài xế cho khách." : "Đã ẩn thông tin xe/tài xế với khách.");
+    } catch (err:any) {
+      setDispatchError(err?.message || "Không đổi được chế độ hiển thị.");
+      showToast("Lỗi: " + (err?.message || "Không đổi được chế độ hiển thị."));
+    } finally {setBusyAction(false);}
   };
 
   const openConfirmPaymentModal = (bk: Booking) => {
@@ -451,19 +485,14 @@ export default function TripOperationsPanel({
                   {grp.driverName ? `LX ${grp.driverName} (${grp.vehiclePlate || ""})` : "Chưa gán xe/tài xế"}
                 </p>
                 <div className="flex items-center justify-between pt-1 border-t border-stone-100">
-                  <span
-                    className={`text-[10px] font-bold ${
-                      grp.driverPublished ? "text-emerald-700" : "text-amber-700"
-                    }`}
-                  >
-                    {grp.driverPublished ? "✓ Đã công bố cho khách" : "Ẩn thông tin xe/TX"}
-                  </span>
+                  <button type="button" disabled={busyAction} onClick={() => void toggleTripVisibility(grp)} aria-pressed={getPublished(grp)} title={getPublished(grp) ? "Ẩn thông tin xe và tài xế" : "Công bố thông tin xe và tài xế"} className={`px-2 py-1 rounded-lg border text-[10px] font-bold disabled:opacity-50 ${getPublished(grp) ? "text-emerald-800 bg-emerald-50 border-emerald-300" : "text-amber-800 bg-amber-50 border-amber-300"}`}>{getPublished(grp) ? "Ẩn thông tin xe/TX" : "Hiện thông tin xe/TX"}</button>
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedDate(grp.travelDate);
                       setSelectedRoute(normalizeRouteCanon(grp.routeSelection));
                       setSelectedTime(grp.departureTime);
+                      window.requestAnimationFrame(() => dispatchSection.current?.scrollIntoView({behavior:"smooth",block:"start"}));
                     }}
                     className="px-2.5 py-1 bg-[#1b4332] text-white rounded-lg text-[10px] font-bold cursor-pointer hover:bg-emerald-800"
                   >
@@ -602,7 +631,7 @@ export default function TripOperationsPanel({
       )}
 
       {/* C. Trip Dispatch & Passenger Manifest */}
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-sm p-5 sm:p-6 space-y-5">
+      <div ref={dispatchSection} className="scroll-mt-24 bg-white rounded-2xl border border-stone-200 shadow-sm p-5 sm:p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-stone-100 pb-4">
           <div>
             <span className="text-[10px] font-black uppercase tracking-wider text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
@@ -733,9 +762,9 @@ export default function TripOperationsPanel({
                 onChange={(e) => setDispatchStatus(e.target.value as TripOperationConfig["tripStatus"])}
                 className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"
               >
-                <option value="scheduled">Đang mở / Dự kiến chạy</option>
+                <option value="open">Đang mở / Dự kiến chạy</option>
+                <option value="full">Đã đủ chỗ</option>
                 <option value="departed">Đang khởi hành</option>
-                <option value="completed">Đã hoàn thành chuyến</option>
                 <option value="cancelled">Đã hủy chuyến</option>
               </select>
             </div>
@@ -769,6 +798,7 @@ export default function TripOperationsPanel({
               Lưu điều phối chuyến
             </button>
           </div>
+          {dispatchError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-800">{dispatchError}</p>}
           <p className="text-[11px] text-stone-500">
             Lưu ý: Khi đổi xe hoặc tài xế cho chuyến, toàn bộ danh sách hành khách, mã vé, tiền cọc và trạng thái vé được giữ nguyên.
           </p>
