@@ -208,7 +208,7 @@ export async function createServerBooking(payload: CreateBookingPayload): Promis
   return res;
 }
 
-export async function createSharedBookingApi(payload: { passengerName: string; passengerPhone: string; travelDate: string; departureTime: string; routeSelection: string; seatCount: number; pickupPoint: string; dropoffPoint: string; notes?: string; walletVoucherCode?:string }): Promise<CreateBookingResponse> {
+export async function createSharedBookingApi(payload: { passengerName: string; passengerPhone: string; travelDate: string; departureTime: string; routeSelection: string; seatCount: number; pickupPoint: string; dropoffPoint: string; notes?: string; walletVoucherCode?:string; couponCode?:string }): Promise<CreateBookingResponse> {
   const res = await apiJson<CreateBookingResponse>("/api/bookings/create-shared", { method: "POST", body: JSON.stringify(payload) });
   for (const b of res.bookings || []) rememberGuestLookupToken(b.id, b.lookupToken);
   return res;
@@ -280,6 +280,7 @@ export function requestPassengerChangeApi(payload: {
 }
 
 export interface AdminServerState {
+  coupons?:Coupon[];
   members?: Array<Pick<User,"id"|"name"|"phone"|"email"|"role"|"phoneVerifiedAt"|"locked"|"deletionRequestedAt"|"passwordResetAt"|"walletReady"|"walletPoints">>;
   bookings: Booking[];
   tripOps: Record<string, TripOperationConfig>;
@@ -816,3 +817,6 @@ export interface MemberWalletView {ready:boolean;points:number|null;pendingRecov
 export function fetchMemberWalletApi(){return apiJson<MemberWalletView>("/api/members/wallet",{},"firebase");}
 export function redeemMemberVoucherApi(value:number){return apiJson<MemberWalletView>("/api/members/wallet/redeem",{method:"POST",body:JSON.stringify({value})},"firebase");}
 export function adminOpenMemberWalletApi(payload:{uid:string;openingPoints:number;creditedBookingIds:string[];currentAdminPassword:string}){return apiJson<MemberWalletView>("/api/admin/members/wallet-open",{method:"POST",body:JSON.stringify(payload)},true);}
+
+export function fetchMemberCouponsApi(){return apiJson<{coupons:Coupon[]}>("/api/members/coupons",{},"firebase");}
+export function saveAdminCouponsApi(coupons:Coupon[]){return apiJson<{coupons:Coupon[]}>("/api/admin/coupons",{method:"POST",body:JSON.stringify({coupons})},true);}
