@@ -77,6 +77,8 @@ export function useFirebaseSync() {
 
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [allBookings, setAllBookings] = useState<Booking[]>([]);
+  const [serverSyncError, setServerSyncError] = useState("");
+  const [lastServerSync, setLastServerSync] = useState("");
   const [blockedSeats, setBlockedSeats] = useState<BlockedSeat[]>(() => getLocalList<BlockedSeat>("blocked_seats", []));
   const [users, setUsers] = useState<User[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -476,6 +478,8 @@ export function useFirebaseSync() {
   };
 
   const applyAdminServerState = (state: Awaited<ReturnType<typeof fetchAdminStateApi>>) => {
+    setServerSyncError("");
+    setLastServerSync(new Date().toLocaleTimeString("vi-VN",{timeZone:"Asia/Ho_Chi_Minh"}));
     setVehicles(state.vehicles || INITIAL_VEHICLES);
     setTripOps(state.tripOps || {});
     setCustomerNotes(state.customerNotes || {});
@@ -504,12 +508,13 @@ export function useFirebaseSync() {
         }
       }
     } catch (err) {
+      setServerSyncError((err as Error)?.message || "Không đồng bộ được dữ liệu đặt vé.");
       console.warn("[ServerSync] Could not sync booking engine state:", (err as Error)?.message);
     }
   };
 
   useEffect(() => {
-    if (!authReady || !adminSessionAuth.checked || (!isOperatorAuthenticated && !currentUser?.id)) return;
+    if (!adminSessionAuth.checked || (!isOperatorAuthenticated && (!authReady || !currentUser?.id))) return;
     let active = true;
     let busy = false;
     let seen: Map<string,string> | null = null;
@@ -537,7 +542,7 @@ export function useFirebaseSync() {
           setReservedCredits(result.reservedCredits || []);
           setBookings(prev => mergeBookingsPreferServer(prev, result.bookings || []));
         }
-      } catch (error) { console.warn("[ServerSync] Could not refresh tickets", error); }
+      } catch (error) { if(active) setServerSyncError((error as Error)?.message || "Không đồng bộ được dữ liệu đặt vé."); console.warn("[ServerSync] Could not refresh tickets", error); }
       finally { busy = false; }
     };
     void poll();
@@ -558,6 +563,8 @@ export function useFirebaseSync() {
     setBookings,
     allBookings,
     setAllBookings,
+    serverSyncError,
+    lastServerSync,
     blockedSeats,
     setBlockedSeats,
     users,
