@@ -1,7 +1,7 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { randomBytes, createCipheriv, createDecipheriv, createHash } from "node:crypto";
+import { randomBytes, createCipheriv, createDecipheriv, createHash, timingSafeEqual } from "node:crypto";
 import { getApps, initializeApp, applicationDefault, cert, type App } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
@@ -46,6 +46,7 @@ import { evaluateCancelPolicy, toVietnamDateYYYYMMDD } from "../lib/cancelPolicy
 import { allocateDepositPayment, getRequiredDeposit } from "../lib/roundTripPayment";
 import { normalizePhoneKey, type CustomerProfileNoteRecord } from "../lib/customerProfiles";
 import { OWNER_EMAILS } from "../lib/simpleAuth";
+import {couponDecision} from "../lib/couponEligibility";
 import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
 import {
   buildRevenueSeries,
@@ -111,6 +112,7 @@ interface BookingEngineStore {
   durablePush: DurablePushState;
   dailyWork: Record<string,Record<string,DailyWorkItem>>;
   memberWallets: Record<string,MemberWallet>;
+  pushScheduleSent:Record<string,string>;
   ticketSequences: Record<string, number>; // keyed by YYYYMMDD in VN time
   bookings: Record<string, Booking>;
   tripOps: Record<string, TripOperationConfig>;
@@ -142,6 +144,7 @@ function createInitialStore(): BookingEngineStore {
     durablePush:{subscriptions:[]},
     dailyWork: {},
     memberWallets:{},
+    pushScheduleSent:{},
     ticketSequences: {},
     bookings: {},
     tripOps: {},
@@ -1467,7 +1470,9 @@ function ensureNewWallet(store:BookingEngineStore,user:VerifiedAuthUser){
   if(store.memberWallets[user.uid])return store.memberWallets[user.uid];
   if(!user.createdAt||user.createdAt<WALLET_CUTOVER||user.createdAt>Date.now())return undefined;
   const w=initializeWallet(user.uid,0,{},new Date().toISOString(),true);
-  store.memberWallets[user.uid]=w;return w;
+  store.memberWallets[user.uid]=w;
+  store.memberProfiles[user.uid] ||= {id:user.uid,email:user.email,role:"customer",name:"Thành viên"};
+  return w;
 }
 function getBookingWalletVoucher(store:BookingEngineStore,user:VerifiedAuthUser|null,raw:unknown,fare:number){
   if(!raw)return undefined;
@@ -1515,7 +1520,7 @@ bookingRouter.post("/admin/members/wallet-open",async(req,res)=>{
       if(!p||p.role==="operator"||OWNER_EMAILS.includes(String(p.email||"").toLowerCase()))throw Object.assign(new Error("Chưa có hồ sơ hội viên hợp lệ trên máy chủ."),{statusCode:404});
       if(s.memberWallets[uid])throw Object.assign(new Error("Ví đã mở, không mở lần thứ hai."),{statusCode:409});
       const awards:Record<string,number>={};
-      for(const id of creditedBookingIds){const b=s.bookings[String(id)];if(!b||b.userId!==uid)throw Object.assign(new Error("Mã vé đã cộng điểm không thuộc tài khoản này."),{statusCode:400});awards[b.id]=Number(b.rewardPointsAwarded||1);}
+      for(const id of creditedBookingIds){const b=s.bookings[String(id)];if(!b||b.userId!==uid||!["confirmed","completed"].includes(normalizeBookingStatus(b.status,b.paymentReported)))throw Object.assign(new Error("Mã vé đã cộng điểm phải thuộc tài khoản này và còn hiệu lực tích điểm."),{statusCode:400});awards[b.id]=Number(b.rewardPointsAwarded||1);}
       const w=initializeWallet(uid,openingPoints,awards,new Date().toISOString(),false);
       s.memberWallets[uid]=w;
       appendAuditLog(s,{actor:admin.email||admin.uid,action:"Đối soát mở ví hội viên",target:uid,status:"success"});
@@ -2292,7 +2297,7 @@ bookingRouter.post("/admin/bookings/process-cancel", async (req: Request, res: R
       return bk;
     });
 
-    await sendMemberBookingPush([updated],"Cập nhật hủy hoặc đổi vé","Mở tài khoản để xem tình trạng vé mới nhất.");
+    await sendMemberBookingPush([updated],action==="reschedule_free"?"Đã thay đổi ngày giờ chạy":"Cập nhật hủy hoặc đổi vé","Mở tài khoản để xem tình trạng vé mới nhất.");
     await sendAdminWebPush({title:"Đã cập nhật hủy/đổi vé",message:"Mở Quản lý để kiểm tra thay đổi hành trình.",url:"/admin",tag:"cancel-"+updated.id});
     void mirrorBookingToFirestore(updated);
     return res.json({ success: true, booking: updated });
@@ -3789,6 +3794,68 @@ bookingRouter.post("/admin/backups/import", async (req: Request, res: Response) 
   } catch (err: any) {
     return res.status(500).json({ error: err?.message || "Lỗi khôi phục từ file JSON." });
   }
+});
+
+// One daily invocation works within the once-per-day scheduling limit.
+function scheduledEvents(store:BookingEngineStore,now:number){
+  const events:{id:string;owner:string;payload:AdminPushPayload}[]=[];
+  const date=toVietnamDateYYYYMMDD(now);
+  const owners=new Set((store.durablePush?.subscriptions||[]).map(s=>s.owner));
+  const push=(id:string,owner:string,title:string,message:string,url="/member")=>{if(owners.has(owner)&&!store.pushScheduleSent?.[id])events.push({id,owner,payload:{title,message,url,tag:id}})};
+  let count=0;
+  for(const b of Object.values(store.bookings)){
+    if(normalizeBookingStatus(b.status,b.paymentReported)!=="confirmed")continue;
+    const departure=Date.parse(b.travelDate+"T"+(b.departureTime||"07:00")+":00+07:00");
+    if(!Number.isFinite(departure)||departure<=now||departure>now+26*3600000)continue;
+    count++;
+    if(b.userId)push("trip:"+b.id+":"+b.travelDate+":"+b.departureTime,"member:"+b.userId,"Nhắc lịch khởi hành", "Bạn có chuyến xe sắp tới. Mở vé để kiểm tra ngày, giờ và điểm đón.");
+  }
+  if(count)push("admin-trip:"+date,"admin","Nhắc điều phối chuyến xe","Có "+count+" vé đã xác nhận sắp khởi hành trong 26 giờ. Mở danh sách công việc để kiểm tra.","/admin");
+  for(const [uid,p] of Object.entries(store.memberProfiles)){
+    if(p.role==="operator"||store.memberAccountStates[uid]?.locked||store.memberAccountStates[uid]?.deletionRequestedAt)continue;
+    const owner="member:"+uid;
+    if(!owners.has(owner))continue;
+    if(p.birthDate&&/^\d{4}-\d{2}-\d{2}$/.test(p.birthDate)&&p.birthDate.slice(5)===date.slice(5))push("birthday:"+uid+":"+date,owner,"Chúc mừng sinh nhật!","QT Limousine chúc bạn sinh nhật vui vẻ. Mở Hội viên để xem ưu đãi hiện có.");
+    const w=store.memberWallets[uid];
+    const user={...p,id:uid,role:"customer",points:w?Math.max(0,walletBalance(w)):0,rewardedBookingIds:w?Object.keys(w.bookingAwards):[],usedCoupons:Object.values(store.bookings).filter(b=>b.userId===uid&&b.couponCode).map(b=>b.couponCode!)} as User;
+    for(const coupon of Object.values(store.coupons)){
+      if(couponDecision(coupon,user,{now:new Date(now)}).eligible)push("offer:"+uid+":"+coupon.id,owner,"Có ưu đãi hội viên", "Bạn có ưu đãi được công bố. Mở tài khoản để xem điều kiện.");
+    }
+    if(w){
+      const earned=w.entries.filter(e=>e.delta>0&&e.id!=="opening"&&Date.parse(e.at)>=now-48*3600000);
+      const pending=earned.filter(e=>!store.pushScheduleSent?.["points:"+uid+":"+e.id]);
+      if(pending.length)push("points:"+uid+":"+pending.map(e=>e.id).sort().join("|"),owner,"Điểm thưởng đã cập nhật","Ví hội viên đã được cộng điểm. Mở tài khoản để xem số dư.");
+    }
+  }
+  return events;
+}
+bookingRouter.get("/cron/member-reminders",async(req,res)=>{
+  const secret=process.env.CRON_SECRET?.trim()||"";
+  const supplied=(req.header("authorization")||"").replace(/^Bearer\s+/i,"");
+  if(!secret||Buffer.byteLength(secret)!==Buffer.byteLength(supplied)||!timingSafeEqual(Buffer.from(secret),Buffer.from(supplied)))return res.status(401).json({error:"Unauthorized"});
+  try{
+    const now=Date.now(),snapshot=await latestStore(),keys=readPushKeys(snapshot);
+    if(!keys)return res.json({success:true,attempted:0,sent:0});
+    const events=scheduledEvents(snapshot,now);
+    // Claim events before sending; a retried cron invocation cannot double-send.
+    const claims=await withStoreLock(s=>{
+      s.pushScheduleSent||={};
+      for(const [id,at] of Object.entries(s.pushScheduleSent))if(Date.parse(at)<now-400*86400000)delete s.pushScheduleSent[id];
+      const claimed=events.filter(e=>!s.pushScheduleSent[e.id]);
+      for(const e of claimed)s.pushScheduleSent[e.id]=new Date(now).toISOString();
+      return claimed;
+    });
+    let sent=0,failed=0;const expiredIds:string[]=[];
+    for(let offset=0;offset<claims.length;offset+=20){
+      const batch=await Promise.all(claims.slice(offset,offset+20).map(async e=>{
+        const subs=snapshot.durablePush.subscriptions.filter(s=>s.owner===e.owner);
+        const r=await deliverPush(keys,subs,e.payload);return r;
+      }));
+      for(const result of batch){sent+=result.sent;failed+=result.failed;expiredIds.push(...result.expiredIds);}
+    }
+    if(expiredIds.length)await withStoreLock(s=>{s.durablePush.subscriptions=s.durablePush.subscriptions.filter(x=>!expiredIds.includes(x.id));});
+    return res.json({success:true,events:claims.length,sent,failed});
+  }catch(e){return res.status(503).json({error:"Không hoàn tất được lịch nhắc tự động."});}
 });
 
 bookingRouter.post("/cron/daily-backup", async (req: Request, res: Response) => {
