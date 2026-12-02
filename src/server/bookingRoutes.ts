@@ -1391,7 +1391,8 @@ bookingRouter.post("/bookings/submit-proof", async (req: Request, res: Response)
       void mirrorBookingToFirestore(bk);
     }
 
-    await sendMemberBookingPush(result.updated,"Đã tiếp nhận báo chuyển cọc","Nhà xe sẽ đối chiếu giao dịch. Mở tài khoản để theo dõi.");\n    const leadProofBk = result.updated[0];
+    await sendMemberBookingPush(result.updated,"Đã tiếp nhận báo chuyển cọc","Nhà xe sẽ đối chiếu giao dịch. Mở tài khoản để theo dõi.");
+    const leadProofBk = result.updated[0];
     if (leadProofBk) {
       await sendAdminWebPush({
         title:
@@ -1556,7 +1557,8 @@ bookingRouter.post("/admin/bookings/charter-quote", async (req: Request, res: Re
       bk.statusHistory = appendStatusHistory(bk.statusHistory, { status: bk.status, at: nowIso, by: admin.email || admin.uid, note: `Admin gửi báo giá bao xe: ${amount.toLocaleString("vi-VN")}đ` });
       return bk;
     });
-    await sendMemberBookingPush([updated],"Đã có báo giá bao xe","Mở tài khoản để xem mức giá và xác nhận yêu cầu.");\n    void mirrorBookingToFirestore(updated);
+    await sendMemberBookingPush([updated],"Đã có báo giá bao xe","Mở tài khoản để xem mức giá và xác nhận yêu cầu.");
+    void mirrorBookingToFirestore(updated);
     return res.json({ success: true, booking: updated });
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không lưu được báo giá." });
@@ -1952,7 +1954,8 @@ bookingRouter.post("/admin/bookings/confirm-payment", async (req: Request, res: 
       void mirrorBookingToFirestore(bk);
     }
 
-    await sendMemberBookingPush(result.bookings.filter(b=>result.allocation.confirmedIds.includes(b.id)),"Vé đã được xác nhận","Nhà xe đã xác nhận tiền cọc. Mở tài khoản để kiểm tra vé.");\n    return res.json({
+    await sendMemberBookingPush(result.bookings.filter(b=>result.allocation.confirmedIds.includes(b.id)),"Vé đã được xác nhận","Nhà xe đã xác nhận tiền cọc. Mở tài khoản để kiểm tra vé.");
+    return res.json({
       success: true,
       ...result,
     });
@@ -2189,7 +2192,8 @@ bookingRouter.post("/admin/bookings/process-cancel", async (req: Request, res: R
       return bk;
     });
 
-    await sendMemberBookingPush([updated],"Cập nhật hủy hoặc đổi vé","Mở tài khoản để xem tình trạng vé mới nhất.");\n    void mirrorBookingToFirestore(updated);
+    await sendMemberBookingPush([updated],"Cập nhật hủy hoặc đổi vé","Mở tài khoản để xem tình trạng vé mới nhất.");
+    void mirrorBookingToFirestore(updated);
     return res.json({ success: true, booking: updated });
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi xử lý hủy/đổi vé." });
