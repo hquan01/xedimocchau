@@ -3,8 +3,9 @@ import type { Booking } from "../../types";
 import { adminSetCharterQuoteApi } from "../../lib/bookingApi";
 import { RefreshCw, Send, MapPin, Phone } from "lucide-react";
 
-export default function PrivateCharterQuotesManagement({ bookings, onRefresh }: { bookings: Booking[]; onRefresh: () => Promise<void> | void }) {
-  const requests = bookings.filter(b => b.type === "private_charter").sort((a,b) => (b.bookingDate || "").localeCompare(a.bookingDate || ""));
+export default function PrivateCharterQuotesManagement({ bookings, onRefresh,targetId }: { bookings: Booking[]; onRefresh: () => Promise<void> | void;targetId?:string }) {
+  const [focus,setFocus]=useState(targetId||"");React.useEffect(()=>setFocus(targetId||""),[targetId]);
+  const requests = bookings.filter(b => b.type === "private_charter"&&(!focus||b.id===focus)).sort((a,b) => (b.bookingDate || "").localeCompare(a.bookingDate || ""));
   const [amounts,setAmounts] = useState<Record<string,string>>({});
   const [messages,setMessages] = useState<Record<string,string>>({});
   const [saving,setSaving] = useState("");
@@ -19,6 +20,7 @@ export default function PrivateCharterQuotesManagement({ bookings, onRefresh }: 
   };
   return <section className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-6 space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-black text-[#1b4332]">Báo giá Bao xe riêng</h2><p className="text-xs text-stone-500">Khách gửi lịch trình → Admin báo giá → Khách xác nhận → hệ thống mới phát hành vé</p></div><div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-black text-amber-900">{pending} yêu cầu chờ báo giá · {requests.length} tổng đơn</div></div>
+    {focus&&<button type="button" onClick={()=>setFocus("")} className="text-xs underline">Xem toàn bộ yêu cầu báo giá</button>}
     {notice && <p role="status" className="rounded-xl bg-emerald-50 text-emerald-900 p-3 text-xs font-bold">{notice}</p>}
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
       {requests.map(b => <article key={b.id} className="rounded-2xl border border-stone-200 p-4 space-y-3">
