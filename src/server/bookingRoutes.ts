@@ -113,6 +113,7 @@ interface BookingEngineStore {
   dailyWork: Record<string,Record<string,DailyWorkItem>>;
   memberWallets: Record<string,MemberWallet>;
   pushScheduleSent:Record<string,string>;
+  adminAlertState:Record<string,{read?:boolean;hidden?:boolean;at:string}>;
   ticketSequences: Record<string, number>; // keyed by YYYYMMDD in VN time
   bookings: Record<string, Booking>;
   tripOps: Record<string, TripOperationConfig>;
@@ -146,6 +147,7 @@ function createInitialStore(): BookingEngineStore {
     dailyWork: {},
     memberWallets:{},
     pushScheduleSent:{},
+    adminAlertState:{},
     ticketSequences: {},
     bookings: {},
     tripOps: {},
@@ -3493,7 +3495,7 @@ function dailyWorkItems(store:BookingEngineStore,date:string):DailyWorkItem[] {
     const op=first.type==="limousine"?store.tripOps[buildTripKey(date,route,time)]:undefined;
     if(["departed","cancelled","completed"].includes(String(op?.tripStatus)))continue;
     const seats=list.reduce((n,b)=>n+Math.max(1,Number(b.seatCount||1)),0);
-    const detail=route+" · "+list.length+" đơn · "+seats+" ghế · "+(first.type==="shared_car"?"Xe ghép":"Limousine");
+    const detail=route+" · "+list.length+" đơn · "+seats+" ghế · "+(first.type==="shared_car"?"Xe ghép":"Limousine")+" · "+list.map(b=>(b.ticketCode||b.id)+" "+b.passengerName+" ("+(b.seatCount||1)+" ghế)").join("; ");
     items.push({id:"manifest_"+key,title:"Kiểm tra danh sách khách",detail,time,done:false});
     items.push({id:"dispatch_"+key,title:"Phân công xe và tài xế",detail,time,done:Boolean(op?.driverName&&op?.vehiclePlate)});
     items.push({id:"publish_"+key,title:"Công bố thông tin xe cho khách",detail,time,done:Boolean(op?.driverPublished)});
@@ -3602,7 +3604,8 @@ bookingRouter.get("/admin/alerts", async (req: Request, res: Response) => {
   for (const bk of Object.values(store.bookings)) {
     const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
     if (canonical !== "confirmed" && canonical !== "pending_admin_confirmation") continue;
-    if (bk.travelDate === todayVn || bk.travelDate === tomorrowVn) {
+    const departure=Date.parse(bk.travelDate+"T"+(bk.departureTime||"07:00")+":00+07:00");
+    if (["limousine","shared_car"].includes(bk.type) && departure>nowMs && departure<=nowMs+24*3600000) {
       const k = buildTripKey(bk.travelDate, bk.routeSelection || "Hà Nội ➔ Mộc Châu", bk.departureTime || "07:00");
       const entry = upcomingTrips.get(k) || {
         count: 0,
@@ -3647,9 +3650,16 @@ bookingRouter.get("/admin/alerts", async (req: Request, res: Response) => {
   }
 
   alerts.sort((a, b) => (b.timestamp || "").localeCompare(a.timestamp || ""));
-  return res.json({ alerts });
+  const state=store.adminAlertState||{};
+  return res.json({alerts:alerts.filter(a=>!state[a.id]?.hidden).map(a=>({...a,isRead:Boolean(state[a.id]?.read)}))});
 });
 
+bookingRouter.post("/admin/alerts/state",async(req,res)=>{
+  if(!await requireAdmin(req,res))return;
+  const {ids,action}=req.body||{};
+  if(!Array.isArray(ids)||ids.length>1000||!["read","delete"].includes(action)||ids.some((id:unknown)=>typeof id!=="string"||!/^alert_[A-Za-z0-9_:-]/.test(id)||id.length>400))return res.status(400).json({error:"Thông báo không hợp lệ."});
+  try{await withStoreLock(s=>{s.adminAlertState||={};for(const id of ids)s.adminAlertState[id]={...s.adminAlertState[id],read:true,hidden:action==="delete"||s.adminAlertState[id]?.hidden,at:new Date().toISOString()};});return res.json({success:true});}catch(e:any){return res.status(503).json({error:e?.message||"Không lưu được thông báo."});}
+});
 bookingRouter.get("/admin/audit-logs", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
