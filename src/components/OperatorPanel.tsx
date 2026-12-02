@@ -566,7 +566,7 @@ export default function OperatorPanel({
   const openTrip=(date:string,time:string,route:string,type?:string)=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setStatusFilter("all");setTypeFilter("all");setDateFilter(date);setPendingOnly(false);setFocusedTrip({date,time,route,type});setFocusNotice("Chi tiết chuyến "+route+" · "+time+" · "+date);};
   const openPending=(status?:"pending_admin_confirmation"|"payment_invalid")=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setTypeFilter("all");setDateFilter("");setStatusFilter(status||"all");setFocusedTrip(null);setPendingOnly(true);setFocusNotice("Đơn cần xử lý (bao gồm cả vé đã quá giờ chưa đối chiếu)");};
   const openWork=(id:string)=>{if(id.startsWith("service_")){setFocusedService(id.slice(8));setActiveModuleId("service_orders");return;}if(id.startsWith("quote_")){setFocusedCharter(id.slice(6));setActiveModuleId("charter_quotes");setFocusNotice("");return;}if(/^(proof_|change_)/.test(id)){openBooking(id.replace(/^(proof_|change_)/,""));return;}if(/^(manifest_|dispatch_|publish_)/.test(id)){const [type,date,route,time]=id.replace(/^(manifest_|dispatch_|publish_)/,"").split("__");if(date&&route&&time){openTrip(date,time,route,type);if(type==="limousine"&&/^(dispatch_|publish_)/.test(id))setBookingsSubView("operations");}}};
-  useEffect(()=>{if(!requestedTarget)return;const {moduleId,relatedId,kind}=requestedTarget;if(moduleId==="limousine_bookings"&&relatedId){if(kind==="trip_upcoming_24h"){const [date,route,time]=relatedId.split("__");if(date&&route&&time)openTrip(date,time,route);}else openBooking(relatedId);}else{if(moduleId==="service_orders")setFocusedService(relatedId||"");setActiveModuleId(moduleId);}},[requestedTarget]);
+  useEffect(()=>{if(!requestedTarget)return;const {moduleId,relatedId,kind}=requestedTarget;if(moduleId==="limousine_bookings"&&relatedId){if(kind==="trip_upcoming_24h"){const [date,route,time]=relatedId.split("__");if(date&&route&&time)openTrip(date,time,route);}else openBooking(relatedId);}else{if(moduleId==="service_orders")setFocusedService(relatedId||"");if(moduleId==="charter_quotes")setFocusedCharter(relatedId||"");setActiveModuleId(moduleId);}},[requestedTarget]);
   const resetFocus=()=>{setFocusedTrip(null);setPendingOnly(false);setFocusNotice("");setSearchTerm("");setDateFilter("");setTypeFilter("all");setStatusFilter("all");};
   // Filtered booking lists
   const filteredBookings = scopedBookings.filter((bk) => {
@@ -587,7 +587,7 @@ export default function OperatorPanel({
     const matchesType = typeFilter === "all" || bk.type === typeFilter;
     const matchesDate = !dateFilter || normalizeToISODate(bk.travelDate) === dateFilter;
 
-    const matchesTrip=!focusedTrip||(normalizeToISODate(bk.travelDate)===focusedTrip.date&&bk.departureTime===focusedTrip.time&&routeKey(bk.routeSelection||"")===routeKey(focusedTrip.route)&&(!focusedTrip.type||bk.type===focusedTrip.type));
+    const matchesTrip=!focusedTrip||(normalizeToISODate(bk.travelDate)===focusedTrip.date&&String(bk.departureTime||"").padStart(5,"0")===String(focusedTrip.time||"").padStart(5,"0")&&routeKey(bk.routeSelection||"")===routeKey(focusedTrip.route)&&(!focusedTrip.type||bk.type===focusedTrip.type));
     const matchesPending=!pendingOnly||["awaiting_payment","pending_admin_confirmation","payment_invalid"].includes(canonical);
     return matchesSearch && matchesStatus && matchesType && matchesDate && matchesTrip && matchesPending;
   });
@@ -1364,7 +1364,7 @@ export default function OperatorPanel({
                 </h4>
                 {todayCombos.length > 0 ? (
                   todayCombos.map((combo, idx) => (
-                    <div key={idx} className="bg-white/60 p-3 rounded-xl border border-amber-100 text-xs text-stone-800">
+                    <div key={combo.id || idx} role="button" tabIndex={0} onClick={()=>openBooking(combo.id)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openBooking(combo.id);}}} className="cursor-pointer bg-white/60 p-3 rounded-xl border border-amber-100 text-xs text-stone-800 hover:border-amber-500">
                       Hôm nay có <strong className="text-amber-700">{combo.passengerName}</strong> đặt combo <strong className="text-amber-900">{combo.accommodationName}</strong> ({combo.roomQuantity} phòng) vào lúc <strong className="text-stone-900 font-mono italic">{combo.departureTime || "Sáng"}</strong>
                     </div>
                   ))
