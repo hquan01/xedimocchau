@@ -74,6 +74,7 @@ import {
   verifyAdminPassword,
 } from "./adminSecurity";
 import type {AdminPushPayload} from "./pushService";
+import {initializeWallet,reconcileWallet,redeemWalletVoucher,walletBalance,walletSummary,type MemberWallet} from "./memberWallet";
 import {makePushKeys,makeSubscription,deliverPush,type DurablePushState,type PushKeys} from "./durablePush";
 import {
   createVersionedBackup,
@@ -109,6 +110,7 @@ interface BookingEngineStore {
   adminAuth?: AdminAuthRecord;
   durablePush: DurablePushState;
   dailyWork: Record<string,Record<string,DailyWorkItem>>;
+  memberWallets: Record<string,MemberWallet>;
   ticketSequences: Record<string, number>; // keyed by YYYYMMDD in VN time
   bookings: Record<string, Booking>;
   tripOps: Record<string, TripOperationConfig>;
@@ -139,6 +141,7 @@ function createInitialStore(): BookingEngineStore {
   return {
     durablePush:{subscriptions:[]},
     dailyWork: {},
+    memberWallets:{},
     ticketSequences: {},
     bookings: {},
     tripOps: {},
@@ -237,6 +240,8 @@ export async function withStoreLock<T>(
       const snapshot = process.env.VERCEL ? await readEncryptedGitHubStore() : null;
       const store = snapshot ? snapshot.store : loadStoreFromDisk();
       const result = await fn(store);
+      // Reconcile only migrated wallets. Every booking mutation and manual linkage is atomic with rewards.
+      reconcileAllWallets(store);
       try {
         if (process.env.VERCEL) {
           await saveEncryptedGitHubStore(store, snapshot?.sha);
@@ -449,6 +454,7 @@ interface VerifiedAuthUser {
   email: string;
   isAdmin: boolean;
   verifiedPhone?: string;
+  createdAt?:number;
   viaAdminCookie?: boolean;
 }
 
@@ -468,7 +474,8 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
         decoded.operator === true ||
         (decoded.email_verified === true && OWNER_EMAILS.includes(email));
       const verifiedPhone = decoded.phone_number ? normalizePhoneKey(decoded.phone_number) : undefined;
-      return { uid: decoded.uid, email, isAdmin: isAdmin && adminBearerAllowed(req,decoded.auth_time), verifiedPhone };
+      const account=await adminSvc.auth.getUser(decoded.uid);
+      return { uid: decoded.uid, email, isAdmin: isAdmin && adminBearerAllowed(req,decoded.auth_time), verifiedPhone,createdAt:Date.parse(account.metadata.creationTime) };
     }
   } catch {
     // A configured but failing Admin SDK must not bypass revoked or disabled accounts.
@@ -488,7 +495,7 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
     );
     if (!resp.ok) return null;
     const data = (await resp.json()) as {
-      users?: Array<{ localId?: string; email?: string; phoneNumber?: string; emailVerified?: boolean; disabled?:boolean; customAttributes?: string }>;
+      users?: Array<{ localId?: string; email?: string; phoneNumber?: string; emailVerified?: boolean; disabled?:boolean; createdAt?:string; customAttributes?: string }>;
     };
     const u = data.users?.[0];
     if (!u?.localId || u.disabled===true) return null;
@@ -507,7 +514,7 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
     // accounts:lookup has validated the exact token; read only its authenticated sign-in timestamp.
     let authTime:unknown;
     try{authTime=JSON.parse(Buffer.from(idToken.split(".")[1],"base64url").toString("utf8")).auth_time;}catch{}
-    return { uid: u.localId, email, isAdmin: isAdmin && adminBearerAllowed(req,authTime), verifiedPhone };
+    return { uid: u.localId, email, isAdmin: isAdmin && adminBearerAllowed(req,authTime), verifiedPhone,createdAt:Number(u.createdAt) };
   } catch {
     return null;
   }
@@ -905,6 +912,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
       passengerEmail = "",
       notes = "",
       couponCode,
+      walletVoucherCode,
       usePoints = 0,
       useReservedCreditId,
       deviceId = "",
@@ -917,6 +925,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
       passengerEmail?: string;
       notes?: string;
       couponCode?: string;
+      walletVoucherCode?: string;
       usePoints?: number;
       useReservedCreditId?: string;
       deviceId?: string;
@@ -1108,7 +1117,10 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
       const holdExpiresAt = new Date(nowMs + HOLD_DURATION_MS).toISOString();
       const results: Booking[] = [];
 
-      let remainingPointsBudget = authUser ? Math.max(0, Math.floor(Number(usePoints || 0))) : 0;
+      if(Number(usePoints)!==0)throw Object.assign(new Error("Vui lòng đổi điểm thành voucher trong tài khoản trước khi đặt vé."),{statusCode:400});
+      if(walletVoucherCode&&couponCode?.trim())throw Object.assign(new Error("Chỉ áp dụng một voucher hoặc mã ưu đãi cho mỗi đơn."),{statusCode:400});
+      if(authUser)ensureNewWallet(store,authUser);
+      let appliedWalletVoucher=false;
 
       for (const leg of evaluatedLegs) {
         const routeNorm = normalizeRouteLabel(leg.payload.routeSelection);
@@ -1120,8 +1132,8 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
         const couponDiscount = appliedCoupon
           ? Math.round((baseFareAmount * appliedCoupon.discountPercentage) / 100)
           : 0;
-        const pointsDiscount = Math.min(remainingPointsBudget * 1000, Math.max(0, baseFareAmount - couponDiscount));
-        remainingPointsBudget = Math.max(0, remainingPointsBudget - Math.floor(pointsDiscount / 1000));
+        const walletVoucher=!appliedWalletVoucher?getBookingWalletVoucher(store,authUser,walletVoucherCode,baseFareAmount):undefined;
+        const pointsDiscount=walletVoucher?.value||0;
 
         const pickupSurcharge = leg.pickupRes.surcharge;
         const dropoffSurcharge = leg.dropoffRes.surcharge;
@@ -1141,6 +1153,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
         const ticketCode = generateNextTicketCode(store, nowMs);
         const bookingId = `bk_${nowMs}_${randomBytes(4).toString("hex")}`;
         const lookupToken = randomBytes(16).toString("hex");
+        if(walletVoucher){walletVoucher.status="used";walletVoucher.bookingId=bookingId;appliedWalletVoucher=true;}
         const needsManual = Boolean(
           leg.pickupRes.needsManualSurchargeCheck || leg.dropoffRes.needsManualSurchargeCheck
         );
@@ -1180,8 +1193,8 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
             dropoffDistanceKm: leg.dropoffRes.distanceKm,
           },
           discountAmount: couponDiscount + pointsDiscount,
-          pointsDeducted: Math.floor(pointsDiscount / 1000),
-          couponCode: appliedCoupon?.code,
+          pointsDeducted: 0,
+          couponCode: walletVoucher?.code||appliedCoupon?.code,
           couponId: appliedCoupon?.id,
           totalPrice,
           requiredDepositAmount,
@@ -1284,14 +1297,18 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
         (isHoldingSeats(b, now) || ["confirmed", "completed"].includes(normalizeBookingStatus(b.status, b.paymentReported)))
       ).reduce((sum, b) => sum + Number(b.seatCount || 1), 0);
       if (occupied + seats > 6) throw Object.assign(new Error("Khung giờ xe ghép không còn đủ chỗ. Vui lòng chọn giờ khác."), { statusCode: 409 });
-      const totalPrice = resolveSharedCarPrice(date, DEFAULT_SHARED_CAR_CONFIG) * seats;
+      const baseFareAmount=resolveSharedCarPrice(date, DEFAULT_SHARED_CAR_CONFIG)*seats;
+      if(authUser)ensureNewWallet(store,authUser);
+      const walletVoucher=getBookingWalletVoucher(store,authUser,req.body?.walletVoucherCode,baseFareAmount);
+      const totalPrice=baseFareAmount-(walletVoucher?.value||0);
       const id = `sh_${now}_${randomBytes(4).toString("hex")}`;
+      if(walletVoucher){walletVoucher.status="used";walletVoucher.bookingId=id;}
       const booking: Booking = {
         id, ticketCode: generateNextTicketCode(store, now), type: "shared_car",
         userId: authUser?.uid || resolveVerifiedGuestOwner(store,phone), bookingDate: new Date(now).toISOString(),
         travelDate: date, departureTime: time, routeSelection: route, passengerName: name,
         passengerPhone: phone, passengerEmail: "", pickupPoint: pickup, dropoffPoint: dropoff,
-        totalPrice, baseFareAmount: totalPrice, requiredDepositAmount: Math.round(totalPrice * 0.5),
+        totalPrice, baseFareAmount, discountAmount:walletVoucher?.value||0,couponCode:walletVoucher?.code, requiredDepositAmount: Math.round(totalPrice * 0.5),
         depositAmount: 0, seatCount: seats, seatNumbers: Array.from({ length: seats }, (_, i) => `G${i+1}`),
         status: "awaiting_payment", legType: "single", notes: String(notes || "").trim(),
         lookupToken: randomBytes(16).toString("hex"), holdExpiresAt: new Date(now + HOLD_DURATION_MS).toISOString()
@@ -1430,6 +1447,84 @@ bookingRouter.post("/bookings/submit-proof", async (req: Request, res: Response)
 });
 
 // Contact profile changes are durable even when Firestore quota is exhausted.
+// Never import a client-writable Firestore balance as spendable credit.
+const WALLET_CUTOVER=Date.parse("2026-12-02T03:00:00Z");
+function reconcileAllWallets(store:BookingEngineStore){
+  const byOwner=new Map<string,Booking[]>();
+  for(const b of Object.values(store.bookings)){if(!b.userId)continue;const list=byOwner.get(b.userId)||[];list.push(b);byOwner.set(b.userId,list);}
+  for(const w of Object.values(store.memberWallets||{})){
+    reconcileWallet(w,byOwner.get(w.uid)||[],new Date().toISOString());
+    for(const v of Object.values(w.vouchers)){
+      if(v.status!=="used"||!v.bookingId)continue;
+      const bk=store.bookings[v.bookingId];
+      if(bk&&normalizeBookingStatus(bk.status,bk.paymentReported)==="cancelled"&&!Number(bk.depositAmount||bk.actualAmountReceived||0)){v.status="available";delete v.bookingId;}
+    }
+  }
+}
+function ensureNewWallet(store:BookingEngineStore,user:VerifiedAuthUser){
+  if(user.isAdmin||OWNER_EMAILS.includes(user.email))return undefined;
+  store.memberWallets||={};
+  if(store.memberWallets[user.uid])return store.memberWallets[user.uid];
+  if(!user.createdAt||user.createdAt<WALLET_CUTOVER||user.createdAt>Date.now())return undefined;
+  const w=initializeWallet(user.uid,0,{},new Date().toISOString(),true);
+  store.memberWallets[user.uid]=w;return w;
+}
+function getBookingWalletVoucher(store:BookingEngineStore,user:VerifiedAuthUser|null,raw:unknown,fare:number){
+  if(!raw)return undefined;
+  if(typeof raw!=="string"||!user||user.isAdmin)throw Object.assign(new Error("Đăng nhập hội viên để sử dụng voucher."),{statusCode:401});
+  const w=store.memberWallets[user.uid];
+  const v=w?.vouchers[raw.trim().toUpperCase()];
+  if(!v||v.status!=="available"||walletBalance(w)<0)throw Object.assign(new Error("Voucher không khả dụng hoặc số dư cần đối soát."),{statusCode:409});
+  if(v.value>=fare)throw Object.assign(new Error("Giá vé phải lớn hơn mệnh giá voucher."),{statusCode:400});
+  return v;
+}
+bookingRouter.get("/members/wallet",async(req,res)=>{
+  const user=await verifyBearerUser(req);if(!user||user.isAdmin)return res.status(401).json({error:"Đăng nhập hội viên."});
+  try{
+    let w=loadStoreFromDisk().memberWallets[user.uid];
+    if(!w&&user.createdAt&&user.createdAt>=WALLET_CUTOVER&&!OWNER_EMAILS.includes(user.email)){
+      w=await withStoreLock(s=>ensureNewWallet(s,user));
+    }
+    res.set("Cache-Control","no-store");
+    return res.json(w?{ready:true,...walletSummary(w)}:{ready:false,points:null,entries:[],vouchers:[],rewardedBookingIds:[]});
+  }catch(e:any){return res.status(503).json({error:e?.message||"Không tải được ví điểm."});}
+});
+bookingRouter.post("/members/wallet/redeem",async(req,res)=>{
+  const user=await verifyBearerUser(req);if(!user||user.isAdmin)return res.status(401).json({error:"Đăng nhập hội viên."});
+  try{
+    const result=await withStoreLock(s=>{
+      const w=ensureNewWallet(s,user);
+      if(!w)throw Object.assign(new Error("Ví điểm cũ cần nhà xe đối soát một lần."),{statusCode:409});
+      reconcileWallet(w,Object.values(s.bookings),new Date().toISOString());
+      const v=redeemWalletVoucher(w,req.body?.value,"QTPOINT-"+randomBytes(12).toString("hex").toUpperCase(),new Date().toISOString());
+      return {voucher:v,ready:true,...walletSummary(w)};
+    });
+    await sendOwnerPush("member:"+user.uid,{title:"Đổi voucher thành công",message:"Voucher đã có trong ví hội viên.",url:"/member",tag:"voucher-"+result.voucher.code});
+    return res.json(result);
+  }catch(e:any){return res.status(Number(e?.statusCode)||500).json({error:e?.message||"Không đổi được voucher."});}
+});
+// Explicit legacy migration: the operator verifies the old balance and credited booking IDs.
+bookingRouter.post("/admin/members/wallet-open",async(req,res)=>{
+  const admin=await requireAdmin(req,res);if(!admin)return;
+  const {uid,openingPoints,creditedBookingIds,currentAdminPassword}=req.body||{};
+  if(!checkStoredAdminPassword(currentAdminPassword,requestAdminRecord(req)))return res.status(403).json({error:"Mật khẩu Admin không đúng."});
+  if(typeof uid!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(uid)||!Number.isSafeInteger(openingPoints)||openingPoints<0||openingPoints>1000000||!Array.isArray(creditedBookingIds)||creditedBookingIds.length>5000)return res.status(400).json({error:"Số dư hoặc danh sách vé không hợp lệ."});
+  try{
+    const w=await withStoreLock(s=>{
+      const p=s.memberProfiles[uid];
+      if(!p||p.role==="operator"||OWNER_EMAILS.includes(String(p.email||"").toLowerCase()))throw Object.assign(new Error("Chưa có hồ sơ hội viên hợp lệ trên máy chủ."),{statusCode:404});
+      if(s.memberWallets[uid])throw Object.assign(new Error("Ví đã mở, không mở lần thứ hai."),{statusCode:409});
+      const awards:Record<string,number>={};
+      for(const id of creditedBookingIds){const b=s.bookings[String(id)];if(!b||b.userId!==uid)throw Object.assign(new Error("Mã vé đã cộng điểm không thuộc tài khoản này."),{statusCode:400});awards[b.id]=Number(b.rewardPointsAwarded||1);}
+      const w=initializeWallet(uid,openingPoints,awards,new Date().toISOString(),false);
+      s.memberWallets[uid]=w;
+      appendAuditLog(s,{actor:admin.email||admin.uid,action:"Đối soát mở ví hội viên",target:uid,status:"success"});
+      return w;
+    });
+    return res.json({ready:true,...walletSummary(w)});
+  }catch(e:any){return res.status(Number(e?.statusCode)||500).json({error:e?.message||"Không mở được ví."});}
+});
+
 bookingRouter.get("/members/me", async (req: Request, res: Response) => {
   res.set("Cache-Control", "no-store");
   const user = await verifyBearerUser(req);
@@ -1463,6 +1558,7 @@ bookingRouter.post("/members/me", async (req: Request, res: Response) => {
       const merged = {...previous, ...fields, id:user.uid, email:user.email,role:user.isAdmin?"operator" as const:"customer" as const};
       if (normalizePhoneKey(previous.phone)!==normalizePhoneKey(merged.phone)) delete store.verifiedMemberPhones[user.uid];
       store.memberProfiles[user.uid] = merged;
+      ensureNewWallet(store,user);
       return {...merged,...store.memberAccountStates?.[user.uid],deletionRequestedAt:store.memberAccountStates?.[user.uid]?.deletionRequestedAt||null,phoneVerifiedAt:store.verifiedMemberPhones[user.uid]?.verifiedAt||null};
     });
     return res.json({profile});
@@ -1755,7 +1851,7 @@ bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
     vehicles: Object.values(store.vehicles),
     drivers: Object.values(store.drivers),
     customerNotes: store.customerNotes,
-    members:Object.entries(store.memberProfiles).filter(([,p])=>p.role!=="operator").map(([id,p])=>({id,name:p.name||"Thành viên",phone:p.phone||"",email:p.email||"",role:"customer",...store.memberAccountStates?.[id],deletionRequestedAt:store.memberAccountStates?.[id]?.deletionRequestedAt||null,phoneVerifiedAt:store.verifiedMemberPhones[id]?.verifiedAt||null})),
+    members:Object.entries(store.memberProfiles).filter(([,p])=>p.role!=="operator").map(([id,p])=>({id,name:p.name||"Thành viên",phone:p.phone||"",email:p.email||"",role:"customer",walletReady:Boolean(store.memberWallets[id]),walletPoints:store.memberWallets[id]?walletSummary(store.memberWallets[id]).points:null,...store.memberAccountStates?.[id],deletionRequestedAt:store.memberAccountStates?.[id]?.deletionRequestedAt||null,phoneVerifiedAt:store.verifiedMemberPhones[id]?.verifiedAt||null})),
     reservedCredits: Object.values(store.reservedCredits),
     limousineConfig: store.limousineConfig,
     transactions: store.transactions,
