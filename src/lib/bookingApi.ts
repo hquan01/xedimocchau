@@ -802,3 +802,8 @@ export function saveDailyWorkApi(date:string,action:"save"|"delete"|"restore",it
 
 export function adminResetMemberPasswordApi(payload:{uid:string;newPassword:string;currentAdminPassword:string}){return apiJson<{success:boolean;warning?:string}>("/api/admin/members/reset-password",{method:"POST",body:JSON.stringify(payload)},true);}
 export function adminVerifyMemberPhoneApi(payload:{uid:string;phone:string;reviewed:true}){return apiJson<{success:boolean;linked:number}>("/api/admin/members/verify-phone",{method:"POST",body:JSON.stringify(payload)},true);}
+
+export function fetchMemberPushSubscriptionsApi(){return apiJson<{subscriptions:PushSubscriptionRecord[]}>("/api/members/push/subscriptions",{},"firebase");}
+export function subscribeMemberPushApi(payload:{subscription:{endpoint:string;keys:{p256dh:string;auth:string}};deviceLabel?:string}){return apiJson<{success:boolean;subscriptions:PushSubscriptionRecord[]}>("/api/members/push/subscribe",{method:"POST",body:JSON.stringify(payload)},"firebase");}
+export function unsubscribeMemberPushApi(endpoint:string){return apiJson<{success:boolean}>("/api/members/push/unsubscribe",{method:"DELETE",body:JSON.stringify({endpoint})},"firebase");}
+export function testMemberPushApi(){return apiJson<{success:boolean;sent:number;failed:number;pruned:number}>("/api/members/push/test",{method:"POST",body:"{}"},"firebase");}
