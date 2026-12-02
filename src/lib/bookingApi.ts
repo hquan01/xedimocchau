@@ -179,8 +179,10 @@ export function createCharterQuoteRequest(payload: {
 export function adminSetCharterQuoteApi(payload: { bookingId: string; quoteAmount: number; quoteMessage?: string }): Promise<{ success: boolean; booking: Booking }> {
   return apiJson("/api/admin/bookings/charter-quote", { method: "POST", body: JSON.stringify(payload) }, true);
 }
-export function confirmCharterQuoteApi(payload: { requestCode: string; passengerPhone: string }): Promise<{ success: boolean; booking: Booking }> {
-  return apiJson("/api/bookings/charter-confirm", { method: "POST", body: JSON.stringify(payload) });
+export async function confirmCharterQuoteApi(payload: { requestCode: string; passengerPhone: string }): Promise<{ success: boolean; booking: Booking }> {
+  const result = await apiJson<{ success: boolean; booking: Booking }>("/api/bookings/charter-confirm", { method: "POST", body: JSON.stringify(payload) });
+  rememberGuestLookupToken(result.booking.id, result.booking.lookupToken);
+  return result;
 }
 
 export interface CreateBookingResponse {
@@ -201,6 +203,12 @@ export async function createServerBooking(payload: CreateBookingPayload): Promis
   return res;
 }
 
+export async function createSharedBookingApi(payload: { passengerName: string; passengerPhone: string; travelDate: string; departureTime: string; routeSelection: string; seatCount: number; pickupPoint: string; dropoffPoint: string; notes?: string }): Promise<CreateBookingResponse> {
+  const res = await apiJson<CreateBookingResponse>("/api/bookings/create-shared", { method: "POST", body: JSON.stringify(payload) });
+  for (const b of res.bookings || []) rememberGuestLookupToken(b.id, b.lookupToken);
+  return res;
+}
+
 export function submitPaymentProofApi(payload: {
   bookingIds: string[];
   paymentProofUrl?: string;
@@ -217,7 +225,7 @@ export function submitPaymentProofApi(payload: {
     payload.bookingIds.map((id) => getGuestLookupToken(id)).find(Boolean);
   return apiJson("/api/bookings/submit-proof", {
     method: "POST",
-    body: JSON.stringify({ ...payload, lookupToken: fallbackToken }),
+    body: JSON.stringify({ ...payload, lookupToken: fallbackToken, lookupTokens: Object.fromEntries(payload.bookingIds.map(id => [id, getGuestLookupToken(id)]).filter(([, token]) => Boolean(token))) }),
   });
 }
 
@@ -228,7 +236,7 @@ export function fetchMyBookingsApi(): Promise<{
   return apiJson(`/api/bookings/my`, {}, "firebase");
 }
 
-export function lookupBookingsApi(payload: {
+export async function lookupBookingsApi(payload: {
   ticketCode?: string;
   phone?: string;
   lookupToken?: string;
@@ -236,10 +244,12 @@ export function lookupBookingsApi(payload: {
   bookings: Booking[];
   reservedCredits: ReservedDepositCredit[];
 }> {
-  return apiJson("/api/bookings/lookup", {
+  const result = await apiJson<{ bookings: Booking[]; reservedCredits: ReservedDepositCredit[] }>("/api/bookings/lookup", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+  for (const booking of result.bookings || []) rememberGuestLookupToken(booking.id, booking.lookupToken);
+  return result;
 }
 
 export function requestPassengerChangeApi(payload: {
