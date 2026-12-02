@@ -24,6 +24,7 @@ import type {
   MocChauZoneConfig,
   ReservedDepositCredit,
   TripOperationConfig,
+  User,
   VehicleItem,
 } from "../types";
 import { DEFAULT_LIMOUSINE_CONFIG, DEFAULT_SHARED_CAR_CONFIG, INITIAL_VEHICLES } from "../data/config";
@@ -111,6 +112,7 @@ export interface BookingEngineStore {
   vehicles: Record<string, VehicleItem>;
   drivers: Record<string, Driver>;
   customerNotes: Record<string, CustomerProfileNoteRecord>;
+  memberProfiles: Record<string, Partial<User>>;
   reservedCredits: Record<string, ReservedDepositCredit>;
   coupons: Record<string, Coupon>;
   limousineConfig: LimousineConfig;
@@ -136,6 +138,7 @@ function createInitialStore(): BookingEngineStore {
     vehicles,
     drivers,
     customerNotes: {},
+    memberProfiles: {},
     reservedCredits: {},
     coupons: {},
     limousineConfig: {
@@ -293,6 +296,7 @@ function decryptBookingStore(payloadText: string, key: Buffer): BookingEngineSto
     vehicles: parsed.vehicles && Object.keys(parsed.vehicles).length ? parsed.vehicles : base.vehicles,
     drivers: parsed.drivers && Object.keys(parsed.drivers).length ? parsed.drivers : base.drivers,
     customerNotes: parsed.customerNotes || {},
+    memberProfiles: parsed.memberProfiles || {},
     reservedCredits: parsed.reservedCredits || {},
     coupons: parsed.coupons || {},
     limousineConfig: { ...base.limousineConfig, ...(parsed.limousineConfig || {}), mocChauZones: parsed.limousineConfig?.mocChauZones || DEFAULT_MOC_CHAU_ZONES },
@@ -359,7 +363,7 @@ async function saveEncryptedGitHubStore(store: BookingEngineStore, sha?: string)
 
 bookingRouter.use(async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    if (process.env.VERCEL && (/^\/(bookings|trips|locations|cron)(\/|$)/.test(_req.path) || /^\/admin\/(?!auth(?:\/|$)|push(?:\/|$))/.test(_req.path))) {
+    if (process.env.VERCEL && (/^\/(bookings|trips|locations|cron|members)(\/|$)/.test(_req.path) || /^\/admin\/(?!auth(?:\/|$)|push(?:\/|$))/.test(_req.path))) {
       storeCache = await loadEncryptedGitHubStore();
     }
     next();
@@ -895,6 +899,8 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
         : [{ legType: "single", payload: outbound }];
 
     for (const item of legsToCreate) {
+      const departure = Date.parse(item.payload.travelDate + "T" + item.payload.departureTime + ":00+07:00");
+      if (!Number.isFinite(departure) || departure <= Date.now()) return res.status(400).json({error:"Chuyến đã qua giờ khởi hành. Vui lòng chọn giờ khác."});
       const seatCount = Math.floor(Number(item.payload.seatCount || 0));
       if (!Number.isFinite(seatCount) || seatCount < 1) {
         return res.status(400).json({ error: "Số lượng ghế đặt phải tối thiểu 1 ghế." });
@@ -1371,6 +1377,42 @@ bookingRouter.post("/bookings/submit-proof", async (req: Request, res: Response)
       error: err?.message || "Không thể gửi chứng từ chuyển khoản.",
     });
   }
+});
+
+// Contact profile changes are durable even when Firestore quota is exhausted.
+bookingRouter.get("/members/me", async (req: Request, res: Response) => {
+  res.set("Cache-Control", "no-store");
+  const user = await verifyBearerUser(req);
+  if (!user) return res.status(401).json({error:"Vui lòng đăng nhập hội viên."});
+  const store = loadStoreFromDisk();
+  return res.json({profile: store.memberProfiles?.[user.uid] || {}});
+});
+bookingRouter.post("/members/me", async (req: Request, res: Response) => {
+  const user = await verifyBearerUser(req);
+  if (!user) return res.status(401).json({error:"Vui lòng đăng nhập hội viên."});
+  try {
+    const fields: Partial<User> = {};
+    const body = req.body || {};
+    const limits = {name:100,phone:30,birthDate:10,address:300,favPickup:300,favDropoff:300,gender:30,avatarDataUrl:85000} as const;
+    for (const field of Object.keys(limits) as Array<keyof typeof limits>) {
+      if (typeof body[field] !== "string") continue;
+      const value = body[field].trim();
+      if (value.length > limits[field]) return res.status(400).json({error:"Thông tin hồ sơ quá dài."});
+      if (field === "avatarDataUrl" && value && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(value)) return res.status(400).json({error:"Ảnh đại diện không hợp lệ."});
+      if (field === "phone" && value && !isValidVnPhone(value)) return res.status(400).json({error:"Số điện thoại không hợp lệ."});
+      if (field === "birthDate" && value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) || Date.parse(value) > Date.now())) return res.status(400).json({error:"Ngày sinh không hợp lệ."});
+      if (field === "name" && !value) return res.status(400).json({error:"Vui lòng nhập họ tên."});
+      if (field === "gender" && !["male","female","other","undisclosed"].includes(value)) return res.status(400).json({error:"Giới tính không hợp lệ."});
+      (fields as Record<string, unknown>)[field] = value;
+    }
+    const profile = await withStoreLock(store => {
+      store.memberProfiles ||= {};
+      const merged = {...(store.memberProfiles[user.uid] || {}), ...fields};
+      store.memberProfiles[user.uid] = merged;
+      return merged;
+    });
+    return res.json({profile});
+  } catch (err: any) { return res.status(Number(err?.statusCode)||500).json({error:err?.message || "Không lưu được hồ sơ."}); }
 });
 
 bookingRouter.get("/bookings/my", async (req: Request, res: Response) => {
