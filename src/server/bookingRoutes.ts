@@ -105,7 +105,9 @@ function getStoreFile(): string {
   return path.join(getStoreDir(), "booking-engine.json");
 }
 
-export interface BookingEngineStore {
+export interface DailyWorkItem {id:string; title:string; detail:string; time:string; done:boolean; hidden?:boolean; manual?:boolean; updatedAt?:string}
+interface BookingEngineStore {
+  dailyWork: Record<string,Record<string,DailyWorkItem>>;
   ticketSequences: Record<string, number>; // keyed by YYYYMMDD in VN time
   bookings: Record<string, Booking>;
   tripOps: Record<string, TripOperationConfig>;
@@ -132,6 +134,7 @@ function createInitialStore(): BookingEngineStore {
     drivers[d.id] = { ...d, isHidden: Boolean(d.isHidden) };
   }
   return {
+    dailyWork: {},
     ticketSequences: {},
     bookings: {},
     tripOps: {},
@@ -3194,6 +3197,68 @@ bookingRouter.post("/admin/push/test", async (req: Request, res: Response) => {
     url: "/admin",
   });
   return res.json({ success: true, ...result });
+});
+
+// Editable daily checklist: separate from bookings, payments and dispatch records.
+function validWorkDate(value:unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10)===value;
+}
+function dailyWorkItems(store:BookingEngineStore,date:string):DailyWorkItem[] {
+  const items:DailyWorkItem[]=[];
+  const trips=new Map<string,Booking[]>();
+  for (const b of Object.values(store.bookings)) {
+    const status=normalizeBookingStatus(b.status,b.paymentReported);
+    if (["completed","cancelled","no_show"].includes(status)) continue;
+    if (b.travelDate===date && (b.type==="limousine" || b.type==="shared_car")) {
+      const key=b.type+"__"+buildTripKey(date,b.routeSelection||"",b.departureTime||"07:00");
+      const list=trips.get(key)||[];list.push(b);trips.set(key,list);
+    }
+    if (date===toVietnamDateYYYYMMDD(Date.now()) || b.travelDate===date) {
+      if(status==="pending_admin_confirmation" || status==="payment_invalid") items.push({id:"proof_"+b.id,title:"Đối chiếu tiền cọc · "+(b.ticketCode||b.id),detail:b.passengerName+" · "+b.passengerPhone+" · Cọc yêu cầu "+getRequiredDeposit(b).toLocaleString("vi-VN")+"đ",time:b.departureTime||"",done:false});
+      if(b.passengerChangeRequest?.status==="pending") items.push({id:"change_"+b.id,title:"Xử lý đổi thông tin vé · "+(b.ticketCode||b.id),detail:b.passengerName,time:"",done:false});
+      if(b.type==="private_charter" && !["quoted","accepted","rejected"].includes(String(b.charterQuoteStatus))) items.push({id:"quote_"+b.id,title:"Gửi báo giá bao xe · "+(b.charterRequestCode||b.id),detail:b.passengerName+" · "+b.passengerPhone,time:"",done:false});
+    }
+  }
+  for (const [key,list] of trips) {
+    const first=list[0], time=first.departureTime||"07:00", route=normalizeRouteLabel(first.routeSelection);
+    const op=first.type==="limousine"?store.tripOps[buildTripKey(date,route,time)]:undefined;
+    if(["departed","cancelled","completed"].includes(String(op?.tripStatus)))continue;
+    const seats=list.reduce((n,b)=>n+Math.max(1,Number(b.seatCount||1)),0);
+    const detail=route+" · "+list.length+" đơn · "+seats+" ghế · "+(first.type==="shared_car"?"Xe ghép":"Limousine");
+    items.push({id:"manifest_"+key,title:"Kiểm tra danh sách khách",detail,time,done:false});
+    items.push({id:"dispatch_"+key,title:"Phân công xe và tài xế",detail,time,done:Boolean(op?.driverName&&op?.vehiclePlate)});
+    items.push({id:"publish_"+key,title:"Công bố thông tin xe cho khách",detail,time,done:Boolean(op?.driverPublished)});
+  }
+  const overrides=store.dailyWork?.[date]||{};
+  const merged=new Map(items.map(x=>[x.id,x]));
+  for (const item of Object.values(overrides)) merged.set(item.id,{...merged.get(item.id),...item});
+  return [...merged.values()].filter(x=>!x.hidden).sort((a,b)=>Number(a.done)-Number(b.done)||(a.time||"99:99").localeCompare(b.time||"99:99")||a.title.localeCompare(b.title));
+}
+bookingRouter.get("/admin/daily-work",async(req:Request,res:Response)=>{
+  if(!await requireAdmin(req,res))return;
+  const date=req.query.date;
+  if(!validWorkDate(date))return res.status(400).json({error:"Ngày không hợp lệ."});
+  res.set("Cache-Control","no-store");return res.json({items:dailyWorkItems(loadStoreFromDisk(),date)});
+});
+bookingRouter.post("/admin/daily-work",async(req:Request,res:Response)=>{
+  const admin=await requireAdmin(req,res);if(!admin)return;
+  const {date,action,item}=req.body||{};
+  if(!validWorkDate(date)||!["save","delete","restore"].includes(action)||!item||typeof item.id!=="string"||item.id.length>350||!item.id)return res.status(400).json({error:"Thông tin công việc không hợp lệ."});
+  try {
+    const items=await withStoreLock(store=>{
+      store.dailyWork ||= {};const bucket=store.dailyWork[date] ||= {};
+      const previous=dailyWorkItems(store,date).find(x=>x.id===item.id)||bucket[item.id];
+      if(action==="restore"){delete bucket[item.id];return dailyWorkItems(store,date);}
+      if(action==="delete"){if(previous?.manual)delete bucket[item.id];else if(previous)bucket[item.id]={...previous,hidden:true};return dailyWorkItems(store,date);}
+      const title=String(item.title||"").trim(),detail=String(item.detail||"").trim(),time=String(item.time||"");
+      if(!title||title.length>200||detail.length>1500||(time&&!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)))throw Object.assign(new Error("Kiểm tra tên, giờ và nội dung công việc."),{statusCode:400});
+      if(!previous&&!item.id.startsWith("manual_"))throw Object.assign(new Error("Không tìm thấy công việc."),{statusCode:404});
+      if(!previous&&Object.keys(bucket).length>=400)throw Object.assign(new Error("Đã đạt giới hạn công việc trong ngày."),{statusCode:400});
+      bucket[item.id]={id:item.id,title,detail,time,done:Boolean(item.done),manual:previous?.manual||item.id.startsWith("manual_"),updatedAt:new Date().toISOString()};
+      return dailyWorkItems(store,date);
+    });
+    return res.json({items});
+  }catch(err:any){return res.status(Number(err?.statusCode)||500).json({error:err?.message||"Không lưu được công việc."});}
 });
 
 bookingRouter.get("/admin/alerts", async (req: Request, res: Response) => {
