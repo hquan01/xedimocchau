@@ -55,6 +55,7 @@ import {
   fetchAdminAuthStatusApi,
   fetchAdminStateApi,
   fetchMyBookingsApi,
+  fetchMemberProfileApi,
 } from "../lib/bookingApi";
 
 const SEED_KEY = "xemc_seed_completed_v1";
@@ -125,65 +126,45 @@ export function useFirebaseSync() {
 
   useEffect(() => {
     let unsubscribeProfile = () => {};
+    let generation = 0;
     const unsubAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      const gen = ++generation;
       unsubscribeProfile();
       if (!firebaseUser) {
         setCurrentUser(null);
+        setBookings([]);
+        setAllBookings([]);
         setAuthReady(true);
         return;
       }
+      const base: User = {
+        id: firebaseUser.uid, email: firebaseUser.email || "", name: firebaseUser.displayName || "Thành viên",
+        phone: firebaseUser.phoneNumber || "", role:"customer", points:0
+      };
+      setCurrentUser(prev => prev?.id === base.id ? prev : base);
+      setAuthReady(true);
+      let hasClaim = false;
       try {
         const token = await firebaseUser.getIdTokenResult();
-        const hasClaim = hasOperatorAccess(token, firebaseUser.email || undefined);
-        if (!hasClaim) {
-          try {
-            await ensureMemberWelcomeBonus(firebaseUser);
-          } catch (error) {
-            console.warn("[Member] Could not create/reconcile welcome reward:", error);
-          }
-        }
-        unsubscribeProfile = onSnapshot(
-          doc(db, "users", firebaseUser.uid),
-          (snap) => {
-            if (snap.exists()) {
-              const profile = snap.data() as User;
-              const isOperator = hasClaim || (profile.role as string) === "operator" || (profile.role as string) === "admin";
-              setCurrentUser({ ...profile, id: firebaseUser.uid, role: isOperator ? "operator" : "customer" });
-            } else {
-              setCurrentUser({
-                id: firebaseUser.uid,
-                email: firebaseUser.email || "",
-                name: firebaseUser.displayName || "Thành viên",
-                phone: firebaseUser.phoneNumber || "",
-                points: 0,
-                role: hasClaim ? "operator" : "customer",
-              });
-            }
-            setAuthReady(true);
-          },
-          (error) => {
-            console.warn("Could not load profile from Firestore (using fallback):", error);
-            setCurrentUser({
-              id: firebaseUser.uid,
-              email: firebaseUser.email || "",
-              name: firebaseUser.displayName || "Thành viên",
-              phone: firebaseUser.phoneNumber || "",
-              points: 0,
-              role: hasClaim ? "operator" : "customer",
-            });
-            setAuthReady(true);
-          }
-        );
-      } catch (error) {
-        console.error("Auth claim lookup failed", error);
-        setCurrentUser(null);
-        setAuthReady(true);
-      }
+        hasClaim = hasOperatorAccess(token, firebaseUser.email || undefined);
+      } catch (error) { console.warn("Auth claim lookup failed", error); }
+      if(gen !== generation) return;
+      const role = hasClaim ? "operator" : "customer";
+      let savedProfile: Partial<User> = {};
+      setCurrentUser(prev => prev?.id === base.id ? {...prev,role} : {...base,role});
+      void fetchMemberProfileApi().then(result => {
+        if(gen !== generation) return;
+        savedProfile = result.profile || {};
+        setCurrentUser(prev=>prev?.id===base.id?{...prev,...savedProfile,id:base.id,email:base.email,role}:prev);
+      }).catch(error=>console.warn("Member profile sync:",error?.message));
+      unsubscribeProfile = onSnapshot(doc(db,"users",firebaseUser.uid), snap => {
+        if(gen !== generation || !snap.exists()) return;
+        const profile = snap.data() as User;
+        setCurrentUser(prev=>({...base,...profile,...savedProfile,id:base.id,email:base.email,role}));
+      }, error=>console.warn("Legacy profile read unavailable",error?.code));
+      if(!hasClaim) void ensureMemberWelcomeBonus(firebaseUser).catch(error=>console.warn("Member reward sync:",error?.code));
     });
-    return () => {
-      unsubAuth();
-      unsubscribeProfile();
-    };
+    return () => { generation++; unsubAuth(); unsubscribeProfile(); };
   }, []);
 
   useEffect(() => {
