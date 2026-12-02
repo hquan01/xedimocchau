@@ -135,6 +135,8 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
     setBookings,
     allBookings,
     setAllBookings,
+    serverSyncError,
+    lastServerSync,
     blockedSeats,
     vehicles,
     tripOps,
@@ -939,6 +941,7 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
             isOperatorAuthenticated ? (
               <>
                 {!embedded && <AdminPasswordSetup />}
+                <div className="px-4 py-2 text-xs border-b bg-white flex flex-wrap items-center gap-3"><span role="status" className={serverSyncError ? "text-red-700 font-bold" : "text-emerald-800 font-bold"}>{serverSyncError ? "Lỗi đồng bộ vé: " + serverSyncError : lastServerSync ? "Đã đồng bộ máy chủ lúc " + lastServerSync : "Đang tải danh sách vé từ máy chủ…"}</span><button type="button" onClick={() => void refreshServerState()} className="px-3 py-1.5 rounded-lg border font-bold text-emerald-800">Đồng bộ ngay</button></div>
                 <OperatorPanel
                   users={users}
                   bookings={allBookings.length > 0 ? allBookings : bookings}
@@ -1461,7 +1464,7 @@ export default function App() {
   if (path === "/legacy") return <ExistingApp />;
   return (
     <Suspense fallback={<div className="min-h-screen grid place-items-center">Đang tải QT Limousine…</div>}>
-      <QTMocChauStandalone role={role} renderPortal={(tab: string, navigate: (tab: string) => void) => <ExistingApp key={tab} embedded portalMode={tab} onNavigatePortal={navigate} onSessionChange={setRole}/>} />
+      <QTMocChauStandalone role={role} onLogout={async () => { try {await logoutAdminApi();} catch {} await signOut(auth); setRole("guest"); }} renderPortal={(tab: string, navigate: (tab: string) => void) => <ExistingApp key={tab} embedded portalMode={tab} onNavigatePortal={navigate} onSessionChange={setRole}/>} />
     </Suspense>
   );
 }
