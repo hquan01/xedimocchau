@@ -154,6 +154,7 @@ interface OperatorPanelProps {
   debts?: DebtRecord[];
   auditLogs?: AdminAuditLogEntry[];
   requestedModuleId?: string | null;
+  requestedTarget?:{moduleId:string;relatedId?:string;kind?:string;nonce:number}|null;
   onAdminSignOut?: () => Promise<void> | void;
   onRefreshServerState?: () => Promise<void> | void;
 }
@@ -214,6 +215,7 @@ export default function OperatorPanel({
   debts = [],
   auditLogs = [],
   requestedModuleId = null,
+  requestedTarget=null,
   onAdminSignOut,
   onRefreshServerState = () => {}
 }: OperatorPanelProps) {
@@ -308,6 +310,9 @@ export default function OperatorPanel({
 
   // Booking filtering states
   const [searchTerm, setSearchTerm] = useState("");
+  const [focusedTrip,setFocusedTrip]=useState<{date:string;time:string;route:string;type?:string}|null>(null);
+  const [pendingOnly,setPendingOnly]=useState(false);
+  const [focusNotice,setFocusNotice]=useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "awaiting_payment" | "pending_admin_confirmation" | "payment_invalid" | "confirmed" | "completed" | "no_show" | "cancelled">("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "limousine" | "shared_car" | "private_charter" | "combo">("all");
   const [dateFilter, setDateFilter] = useState("");
@@ -490,21 +495,21 @@ export default function OperatorPanel({
   }, [lockFrom, lockTo, lockService, lockDate, limousineConfig]);
 
   // Statistics calculation helpers
-  const today = new Date().toISOString().substring(0, 10);
+  const today = new Date(Date.now()+7*3600000).toISOString().substring(0,10);
   
-  const todayBookings = bookings.filter(b => b.travelDate === today && b.status !== "cancelled");
+  const todayBookings = bookings.filter(b => normalizeToISODate(b.travelDate)===today && !["cancelled","completed","no_show"].includes(normalizeBookingStatus(b.status,b.paymentReported)));
   const confirmedTodayCount = todayBookings.length;
   const todayLimousine = todayBookings.filter(b => b.type === "limousine" || b.type === "shared_car");
   const todayCombos = todayBookings.filter(b => b.type === "combo");
 
   // Group limousine by trip for reminder
-  const tripGroups: Record<string, { count: number, time: string, route: string }> = {};
+  const tripGroups: Record<string,{count:number;time:string;route:string;type:string;orders:number;confirmed:number}> = {};
   todayLimousine.forEach(b => {
-    const key = `${b.routeSelection}_${b.departureTime}`;
+    const key = `${b.type}_${b.routeSelection}_${b.departureTime}`;
     if (!tripGroups[key]) {
-      tripGroups[key] = { count: 0, time: b.departureTime || "", route: b.routeSelection || "" };
+      tripGroups[key] = {count:0,time:b.departureTime||"",route:b.routeSelection||"",type:b.type,orders:0,confirmed:0};
     }
-    tripGroups[key].count += (b.seatNumbers?.length || b.seatCount || 1);
+    tripGroups[key].count += Number(b.seatCount||b.seatNumbers?.length||1);tripGroups[key].orders++;if(normalizeBookingStatus(b.status,b.paymentReported)==="confirmed")tripGroups[key].confirmed+=Number(b.seatCount||b.seatNumbers?.length||1);
   });
 
   const totalRevenue = bookings
@@ -553,7 +558,14 @@ export default function OperatorPanel({
     // Old confirmed or unresolved tickets stay in History, never in the active departure list.
     return Number.isFinite(departure) && departure > clockNow;
   };
-  const scopedBookings = bookings.filter(bk => ticketScope === "upcoming" ? isUpcomingTicket(bk) : !isUpcomingTicket(bk));
+  const scopedBookings = bookings.filter(bk => pendingOnly||focusedTrip ? true : ticketScope === "upcoming" ? isUpcomingTicket(bk) : !isUpcomingTicket(bk));
+  const openBooking=(id:string)=>{const b=bookings.find(x=>x.id===id||x.ticketCode===id);setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm(b?.ticketCode||id);setTypeFilter("all");setStatusFilter("all");setDateFilter("");setPendingOnly(false);setFocusedTrip(null);setTicketScope(b&&!isUpcomingTicket(b)?"history":"upcoming");setFocusNotice(b?"Đang mở vé "+(b.ticketCode||b.id):"Chưa tìm thấy vé "+id+". Bấm đồng bộ để kiểm tra.");};
+  const routeKey=(v:string)=>v==="MC_HN"||String(v).startsWith("Mộc Châu")?"MC_HN":"HN_MC";
+  const openTrip=(date:string,time:string,route:string,type?:string)=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setStatusFilter("all");setTypeFilter("all");setDateFilter(date);setPendingOnly(false);setFocusedTrip({date,time,route,type});setFocusNotice("Chi tiết chuyến "+route+" · "+time+" · "+date);};
+  const openPending=(status?:"pending_admin_confirmation"|"payment_invalid")=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setTypeFilter("all");setDateFilter("");setStatusFilter(status||"all");setFocusedTrip(null);setPendingOnly(true);setFocusNotice("Đơn cần xử lý (bao gồm cả vé đã quá giờ chưa đối chiếu)");};
+  const openWork=(id:string)=>{if(id.startsWith("quote_")){setActiveModuleId("charter_quotes");setFocusNotice("");return;}if(/^(proof_|change_)/.test(id)){openBooking(id.replace(/^(proof_|change_)/,""));return;}if(/^(manifest_|dispatch_|publish_)/.test(id)){const [type,date,route,time]=id.replace(/^(manifest_|dispatch_|publish_)/,"").split("__");if(date&&route&&time)openTrip(date,time,route,type);}};
+  useEffect(()=>{if(!requestedTarget)return;const {moduleId,relatedId,kind}=requestedTarget;if(moduleId==="limousine_bookings"&&relatedId){if(kind==="trip_upcoming_24h"){const [date,route,time]=relatedId.split("__");if(date&&route&&time)openTrip(date,time,route);}else openBooking(relatedId);}else setActiveModuleId(moduleId);},[requestedTarget]);
+  const resetFocus=()=>{setFocusedTrip(null);setPendingOnly(false);setFocusNotice("");setSearchTerm("");setDateFilter("");setTypeFilter("all");setStatusFilter("all");};
   // Filtered booking lists
   const filteredBookings = scopedBookings.filter((bk) => {
     const sTerm = searchTerm.toLowerCase();
@@ -573,7 +585,9 @@ export default function OperatorPanel({
     const matchesType = typeFilter === "all" || bk.type === typeFilter;
     const matchesDate = !dateFilter || normalizeToISODate(bk.travelDate) === dateFilter;
 
-    return matchesSearch && matchesStatus && matchesType && matchesDate;
+    const matchesTrip=!focusedTrip||(normalizeToISODate(bk.travelDate)===focusedTrip.date&&bk.departureTime===focusedTrip.time&&routeKey(bk.routeSelection||"")===routeKey(focusedTrip.route)&&(!focusedTrip.type||bk.type===focusedTrip.type));
+    const matchesPending=!pendingOnly||["awaiting_payment","pending_admin_confirmation","payment_invalid"].includes(canonical);
+    return matchesSearch && matchesStatus && matchesType && matchesDate && matchesTrip && matchesPending;
   });
 
   // 1. Sort bookings strictly by Travel Date (Ngày khởi hành) then by Trip (Giờ chạy + Tuyến đường)
@@ -1137,7 +1151,7 @@ export default function OperatorPanel({
                   <div className="p-4 bg-white/5 rounded-2xl border border-white/10 flex flex-col justify-between">
                     <p className="text-white/60 text-[11px] font-medium">Yêu cầu chưa xác nhận</p>
                     <h4 className="text-xl sm:text-2xl font-black text-emerald-300 mt-1 font-mono">
-                      {pendingBookingsCount} đơn mới
+                      <button type="button" className="underline" onClick={()=>openPending()}>{pendingBookingsCount} đơn mới</button>
                     </h4>
                     <div className="w-full bg-white/10 h-1 rounded-full mt-2 overflow-hidden">
                       <div className="bg-emerald-400 h-full w-1/3 rounded-full" />
@@ -1183,8 +1197,8 @@ export default function OperatorPanel({
                     </h4>
                     {Object.keys(tripGroups).length > 0 ? (
                       Object.values(tripGroups).map((trip, idx) => (
-                        <div key={idx} className="bg-white/70 p-3 rounded-xl border border-emerald-100 text-xs text-stone-800 flex justify-between items-center">
-                          <span>Hôm nay có <strong className="text-emerald-700">{trip.count} khách</strong> chuyến <strong className="text-emerald-900">{trip.route}</strong></span>
+                        <div key={idx} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")openTrip(today,trip.time,trip.route,trip.type)}} onClick={()=>openTrip(today,trip.time,trip.route,trip.type)} className="cursor-pointer bg-white/70 p-3 rounded-xl border border-emerald-100 text-xs text-stone-800 flex justify-between items-center">
+                          <span>Hôm nay có <strong className="text-emerald-700">{trip.count} ghế</strong> ({trip.confirmed} xác nhận / {trip.orders} đơn · {trip.type==="shared_car"?"Xe ghép":"Limousine"}) chuyến <strong className="text-emerald-900">{trip.route}</strong></span>
                           <span className="font-mono bg-emerald-600 text-white px-2 py-0.5 rounded-md font-bold">{trip.time}</span>
                         </div>
                       ))
@@ -1208,7 +1222,7 @@ export default function OperatorPanel({
                     )}
                   </div>
                 </div>
-              <DailyWorkPanel />
+              <DailyWorkPanel onOpenWork={openWork}/>
 </div>
 
               {/* Bento view */}
@@ -1331,8 +1345,8 @@ export default function OperatorPanel({
                 </h4>
                 {Object.keys(tripGroups).length > 0 ? (
                   Object.values(tripGroups).map((trip, idx) => (
-                    <div key={idx} className="bg-white/60 p-3 rounded-xl border border-emerald-100 text-xs text-stone-800 flex justify-between items-center">
-                      <span>Hôm nay có <strong className="text-emerald-700">{trip.count} khách</strong> đặt vé chuyến <strong className="text-emerald-900">{trip.route}</strong></span>
+                    <div key={idx} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")openTrip(today,trip.time,trip.route,trip.type)}} onClick={()=>openTrip(today,trip.time,trip.route,trip.type)} className="cursor-pointer bg-white/60 p-3 rounded-xl border border-emerald-100 text-xs text-stone-800 flex justify-between items-center">
+                      <span>Hôm nay có <strong className="text-emerald-700">{trip.count} ghế</strong> ({trip.confirmed} xác nhận / {trip.orders} đơn · {trip.type==="shared_car"?"Xe ghép":"Limousine"}) đặt vé chuyến <strong className="text-emerald-900">{trip.route}</strong></span>
                       <span className="font-mono bg-emerald-600 text-white px-2 py-0.5 rounded-md font-bold">{trip.time}</span>
                     </div>
                   ))
@@ -1357,7 +1371,7 @@ export default function OperatorPanel({
                 )}
               </div>
             </div>
-          <DailyWorkPanel />
+          <DailyWorkPanel onOpenWork={openWork}/>
 </div>
 
           {/* PROFESSIONAL HIGH-TECH ROUTE FILLING STATISTICS BOARD (Bento View) */}
@@ -1441,12 +1455,13 @@ export default function OperatorPanel({
               </button>
             </div>
             <span className="text-[11px] text-stone-500 font-semibold px-2">
-              Chờ đối chiếu cọc: <strong className="text-amber-700">{bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "pending_admin_confirmation").length}</strong> · Cần xử lý TT:{" "}
-              <strong className="text-rose-700">{bookings.filter((b) => normalizeBookingStatus(b.status, b.paymentReported) === "payment_invalid").length}</strong>
+              <button type="button" onClick={()=>openPending("pending_admin_confirmation")} className="font-bold text-amber-800 underline">Chờ đối chiếu cọc: {bookings.filter(b=>normalizeBookingStatus(b.status,b.paymentReported)==="pending_admin_confirmation").length}</button> · <button type="button" onClick={()=>openPending("payment_invalid")} className="font-bold text-rose-700 underline">Cần xử lý TT: {bookings.filter(b=>normalizeBookingStatus(b.status,b.paymentReported)==="payment_invalid").length}</button>
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3"><button type="button" onClick={() => {setTicketScope("upcoming"); setStatusFilter("all"); setDateFilter(""); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "upcoming" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Đơn mới &amp; chưa đi ({bookings.filter(isUpcomingTicket).length})</button><button type="button" onClick={() => {setTicketScope("history"); setStatusFilter("all"); setDateFilter(""); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "history" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Lịch sử ({bookings.filter(b => !isUpcomingTicket(b)).length})</button><span className="text-xs text-stone-500">Chỉ hiện chuyến chưa đến giờ chạy. Vé quá giờ, đã đi, đã hủy hoặc còn cần đối soát được giữ trong Lịch sử.</span></div>
+          <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3"><button type="button" onClick={() => {resetFocus();setTicketScope("upcoming"); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "upcoming" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Đơn mới &amp; chưa đi ({bookings.filter(isUpcomingTicket).length})</button><button type="button" onClick={() => {resetFocus();setTicketScope("history"); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "history" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Lịch sử ({bookings.filter(b => !isUpcomingTicket(b)).length})</button><span className="text-xs text-stone-500">Chỉ hiện chuyến chưa đến giờ chạy. Vé quá giờ, đã đi, đã hủy hoặc còn cần đối soát được giữ trong Lịch sử.</span></div>
+          {focusNotice&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex flex-wrap items-center gap-3 text-xs font-bold text-emerald-950"><span>{focusNotice} · {filteredBookings.length} vé · {filteredBookings.reduce((n,b)=>n+Number(b.seatCount||b.seatNumbers?.length||1),0)} ghế</span><button type="button" onClick={resetFocus} className="underline">Bỏ lọc</button></div>}
+          {focusedTrip&&<div className="rounded-xl border bg-white p-3 text-xs space-y-2"><p className="font-black">Danh sách hành khách chuyến này</p>{filteredBookings.map(b=><div key={b.id} className="border-t pt-2"><b>{b.ticketCode||b.id} · {b.passengerName} · {b.seatCount||b.seatNumbers?.length||1} ghế</b><p>{b.passengerPhone} · Đón: {b.pickupPoint||"Chưa có"} · Trả: {b.dropoffPoint||"Chưa có"}</p><p>{getBookingStatusMeta(b.status,b.paymentReported).label} · Xe: {b.vehiclePlate||"Chưa phân công"} · TX: {b.driverName||"Chưa phân công"}</p><button type="button" onClick={()=>openBooking(b.id)} className="underline text-emerald-800">Mở vé</button></div>)}</div>}
           {bookingsSubView === "operations" ? (
             <TripOperationsPanel
               bookings={scopedBookings}
