@@ -241,16 +241,16 @@ export function useFirebaseSync() {
     let unsubBookings = () => {};
     const onBookingError = (error: Error) => {
       console.warn("Booking listener failed; retaining trusted local history:", error);
-      setAllBookings(isOperatorAuthenticated ? localBookings : []);
-      setBookings(localBookings);
+      setAllBookings(prev => isOperatorAuthenticated ? mergeBookingsPreferServer(localBookings, prev.filter(b => Boolean(b.ticketCode))) : []);
+      setBookings(prev => mergeBookingsPreferServer(localBookings, prev.filter(b => Boolean(b.ticketCode) && (isOperatorAuthenticated || b.userId === currentUser?.id))));
     };
     if (currentUser?.role === "operator" && auth.currentUser) {
       unsubBookings = onSnapshot(
         collection(db, "bookings"),
         (snap) => {
           const rows = snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Booking);
-          setAllBookings(rows);
-          setBookings(rows);
+          setAllBookings(prev => mergeBookingsPreferServer(rows, prev.filter(b => Boolean(b.ticketCode))));
+          setBookings(prev => mergeBookingsPreferServer(rows, prev.filter(b => Boolean(b.ticketCode))));
         },
         onBookingError
       );
@@ -259,8 +259,8 @@ export function useFirebaseSync() {
         query(collection(db, "bookings"), where("userId", "==", currentUser.id)),
         (snap) => {
           const rows = snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Booking);
-          setAllBookings(rows);
-          setBookings(mergeLocalAndCloud(rows));
+          setAllBookings(prev => mergeBookingsPreferServer(rows, prev.filter(b => b.userId === currentUser.id && Boolean(b.ticketCode))));
+          setBookings(prev => mergeBookingsPreferServer(mergeLocalAndCloud(rows), prev.filter(b => b.userId === currentUser.id && Boolean(b.ticketCode))));
         },
         onBookingError
       );
@@ -528,23 +528,42 @@ export function useFirebaseSync() {
   };
 
   useEffect(() => {
-    if (!authReady || !adminSessionAuth.checked) return;
-    if (isOperatorAuthenticated) {
-      void bootstrapSyncAdminApi({
-        bookings: allBookings,
-        drivers,
-        coupons,
-        limousineConfig,
-      })
-        .then((state) => {
+    if (!authReady || !adminSessionAuth.checked || (!isOperatorAuthenticated && !currentUser?.id)) return;
+    let active = true;
+    let busy = false;
+    let seen: Map<string,string> | null = null;
+    const poll = async () => {
+      if (busy || !active) return;
+      busy = true;
+      try {
+        if (isOperatorAuthenticated) {
+          const state = await fetchAdminStateApi();
+          if (!active) return;
           applyAdminServerState(state);
-        })
-        .catch((err) => console.warn("[AdminSync] Bootstrap sync skipped:", err?.message));
-    } else if (auth.currentUser && currentUser) {
-      void refreshServerState();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authReady, adminSessionAuth.checked, adminSessionAuth.authenticated, currentUser?.id, currentUser?.role]);
+          const next = new Map((state.bookings || []).map(b => [b.id, b.status]));
+          if (seen) {
+            const incoming = (state.bookings || []).find(b => !seen!.has(b.id) || (seen!.get(b.id) !== b.status && b.status === "pending_admin_confirmation"));
+            if (incoming) {
+              const notice: AppNotification = { id: "server-booking-" + incoming.id + "-" + incoming.status, title: incoming.paymentReported ? "Khách báo đã chuyển cọc" : "Có khách đặt xe mới", message: `${incoming.ticketCode || incoming.id} · ${incoming.travelDate} ${incoming.departureTime || ""} · ${incoming.passengerName} · ${incoming.seatCount || 1} ghế`, timestamp: new Date().toISOString(), type: "booking_new", isRead: false, deviceId: getDeviceId(), metadata: { bookingId: incoming.id, travelDate: incoming.travelDate, departureTime: incoming.departureTime, customerName: incoming.passengerName, totalPrice: incoming.totalPrice } };
+              setNotifications(prev => [notice, ...prev.filter(n => n.id !== notice.id)].slice(0, 50));
+              if ("Notification" in window && Notification.permission === "granted") { try { new Notification(notice.title, {body: notice.message}); } catch {} }
+            }
+          }
+          seen = next;
+        } else if (auth.currentUser) {
+          const result = await fetchMyBookingsApi();
+          if (!active) return;
+          setReservedCredits(result.reservedCredits || []);
+          setBookings(prev => mergeBookingsPreferServer(prev, result.bookings || []));
+        }
+      } catch (error) { console.warn("[ServerSync] Could not refresh tickets", error); }
+      finally { busy = false; }
+    };
+    void poll();
+    const timer = window.setInterval(poll, 15000);
+    window.addEventListener("focus", poll);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", poll); };
+  }, [authReady, adminSessionAuth.checked, isOperatorAuthenticated, currentUser?.id]);
 
   return {
     currentUser,
