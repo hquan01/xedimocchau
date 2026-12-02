@@ -1955,6 +1955,7 @@ bookingRouter.post("/admin/bookings/confirm-payment", async (req: Request, res: 
     }
 
     await sendMemberBookingPush(result.bookings.filter(b=>result.allocation.confirmedIds.includes(b.id)),"Vé đã được xác nhận","Nhà xe đã xác nhận tiền cọc. Mở tài khoản để kiểm tra vé.");
+    if(result.allocation.confirmedIds.length)await sendAdminWebPush({title:"Đã xác nhận cọc",message:"Đã xác nhận "+result.allocation.confirmedIds.length+" vé. Mở Quản lý để đối soát.",url:"/admin"});
     return res.json({
       success: true,
       ...result,
@@ -2193,6 +2194,7 @@ bookingRouter.post("/admin/bookings/process-cancel", async (req: Request, res: R
     });
 
     await sendMemberBookingPush([updated],"Cập nhật hủy hoặc đổi vé","Mở tài khoản để xem tình trạng vé mới nhất.");
+    await sendAdminWebPush({title:"Đã cập nhật hủy/đổi vé",message:"Mở Quản lý để kiểm tra thay đổi hành trình.",url:"/admin",tag:"cancel-"+updated.id});
     void mirrorBookingToFirestore(updated);
     return res.json({ success: true, booking: updated });
   } catch (err: any) {
@@ -2261,6 +2263,7 @@ bookingRouter.post("/admin/bookings/approve-passenger-change", async (req: Reque
       return bk;
     });
 
+    await sendMemberBookingPush([updated],"Yêu cầu đổi thông tin đã được xử lý","Mở vé để kiểm tra kết quả duyệt.");
     void mirrorBookingToFirestore(updated);
     return res.json({ success: true, booking: updated });
   } catch (err: any) {
@@ -2364,7 +2367,7 @@ bookingRouter.post("/admin/trips/config", async (req: Request, res: Response) =>
           bk.driverPublished = driverPublished;
           return bk;
         });
-        return {tripOp:nextOp,updatedBookings};
+        return {tripOp:nextOp,updatedBookings,notifyPublished:driverPublished&&!previous?.driverPublished,notifyAdmin:driverPublished!==Boolean(previous?.driverPublished)};
       }
 
       const vehicle = vehicleId ? store.vehicles[vehicleId] : undefined;
@@ -2426,14 +2429,17 @@ bookingRouter.post("/admin/trips/config", async (req: Request, res: Response) =>
         updatedBookings.push(bk);
       }
 
-      return { tripOp: nextOp, updatedBookings };
+      const changedAssignment=existingOp?.driverId!==nextOp.driverId||existingOp?.vehicleId!==nextOp.vehicleId;
+      return {tripOp:nextOp,updatedBookings,notifyPublished:nextOp.driverPublished&&(!existingOp?.driverPublished||changedAssignment),notifyAdmin:changedAssignment||existingOp?.driverPublished!==nextOp.driverPublished||existingOp?.tripStatus!==nextOp.tripStatus};
     });
 
     for (const bk of result.updatedBookings) {
       void mirrorBookingToFirestore(bk);
     }
 
-    return res.json({ success: true, ...result });
+    if(result.notifyPublished)await sendMemberBookingPush(result.updatedBookings.filter(b=>b.driverPublished&&!["cancelled","completed","no_show"].includes(normalizeBookingStatus(b.status,b.paymentReported))),"Thông tin xe và tài xế đã được công bố","Mở vé trong tài khoản để xem thông tin xe và tài xế.");
+    if(result.notifyAdmin)await sendAdminWebPush({title:"Đã cập nhật điều phối chuyến",message:"Thông tin điều phối đã được lưu. Mở Quản lý để kiểm tra.",url:"/admin",tag:"dispatch-"+result.tripOp.tripKey});
+    return res.json({success:true,tripOp:result.tripOp,updatedBookings:result.updatedBookings});
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Lỗi cấu hình chuyến xe." });
   }
