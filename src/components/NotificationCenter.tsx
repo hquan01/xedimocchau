@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import type { AdminAlertItem, AppNotification } from "../types";
-import { fetchAdminAlertsApi, testAdminPushApi } from "../lib/bookingApi";
+import { fetchAdminAlertsApi, testAdminPushApi, updateAdminAlertStateApi } from "../lib/bookingApi";
 import { enableAdminWebPush, getCurrentPushEndpoint } from "../lib/webPushClient";
 
 interface NotificationCenterProps {
@@ -24,7 +24,7 @@ interface NotificationCenterProps {
   onDeleteNotification: (id: string) => void;
   onDeleteAll: () => void;
   onRequestPermission?: () => void;
-  onOpenAdminModule?: (moduleId: string) => void;
+  onOpenAdminModule?: (moduleId: string, relatedId?:string, kind?:string) => void;
 }
 
 export default function NotificationCenter({
@@ -63,7 +63,8 @@ export default function NotificationCenter({
     return () => clearInterval(timer);
   }, [refreshAlerts]);
 
-  const unreadCount = notifications.filter((n) => !n.isRead).length + alerts.length;
+  const unreadCount = notifications.filter(n=>!n.isRead).length+alerts.filter(a=>!a.isRead).length;
+  const updateAlerts=async(ids:string[],action:'read'|'delete')=>{try{if(ids.length)await updateAdminAlertStateApi(ids,action);setAlerts(prev=>action==='delete'?prev.filter(a=>!ids.includes(a.id)):prev.map(a=>ids.includes(a.id)?{...a,isRead:true}:a));}catch(e:any){setPushMsg(e?.message||'Không lưu được trạng thái thông báo.');}};
 
   const handleToggleWebPush = async () => {
     setPushMsg("");
@@ -185,18 +186,18 @@ export default function NotificationCenter({
                   <span>{pushEndpoint ? "Gửi thử Web Push" : "Bật Web Push (điện thoại)"}</span>
                 </button>
 
-                {notifications.length > 0 && (
+                {(notifications.length > 0 || alerts.length>0) && (
                   <>
                     <button
                       type="button"
-                      onClick={onMarkAllAsRead}
+                      onClick={()=>{onMarkAllAsRead();void updateAlerts(alerts.map(a=>a.id),'read')}}
                       className="text-[11px] font-bold text-emerald-700 hover:bg-emerald-50 px-2 py-1 rounded-lg cursor-pointer"
                     >
                       Đọc hết
                     </button>
                     <button
                       type="button"
-                      onClick={onDeleteAll}
+                      onClick={()=>{onDeleteAll();void updateAlerts(alerts.map(a=>a.id),'delete')}}
                       className="text-[11px] font-bold text-red-600 hover:bg-red-50 px-2 py-1 rounded-lg ml-auto cursor-pointer"
                     >
                       Xóa tin cũ
@@ -214,15 +215,7 @@ export default function NotificationCenter({
               <div className="max-h-[60vh] overflow-y-auto divide-y divide-stone-100">
                 {/* 6 Server Operational Alerts */}
                 {alerts.map((al) => (
-                  <button
-                    key={al.id}
-                    type="button"
-                    onClick={() => {
-                      setIsOpen(false);
-                      if (onOpenAdminModule && al.targetModule) {
-                        onOpenAdminModule(al.targetModule);
-                      }
-                    }}
+                  <div key={al.id} className="flex flex-col"><button type="button" onClick={()=>{void updateAlerts([al.id],'read');setIsOpen(false);if(al.targetModule)onOpenAdminModule?.(al.targetModule,al.relatedId,al.type);}}
                     className={`w-full text-left p-4 hover:bg-stone-50 transition-colors flex gap-3 cursor-pointer ${
                       al.severity === "urgent" ? "bg-red-50/40" : al.severity === "warning" ? "bg-amber-50/30" : ""
                     }`}
@@ -247,14 +240,14 @@ export default function NotificationCenter({
                       </div>
                       <p className="text-xs text-stone-600 mt-0.5 leading-snug">{al.message}</p>
                     </div>
-                  </button>
+                  </button><div className="flex justify-end gap-3 px-4 pb-2 text-xs"><button type="button" disabled={al.isRead} className="text-emerald-800 disabled:text-stone-400" onClick={()=>void updateAlerts([al.id],'read')}>{al.isRead?'Đã đọc':'Đánh dấu đã đọc'}</button><button type="button" className="text-red-700" onClick={()=>void updateAlerts([al.id],'delete')}>Xóa</button></div></div>
                 ))}
 
                 {/* Firestore Live Notifications */}
                 {notifications.map((n) => (
                   <div
                     key={n.id}
-                    onClick={() => onMarkAsRead(n.id)}
+                    onClick={() => {onMarkAsRead(n.id);if(n.metadata?.bookingId){setIsOpen(false);onOpenAdminModule?.('limousine_bookings',n.metadata.bookingId,'booking_new')}}}
                     className={`p-4 transition-all cursor-pointer hover:bg-stone-50 relative group ${
                       !n.isRead ? "bg-emerald-50/30" : ""
                     }`}
