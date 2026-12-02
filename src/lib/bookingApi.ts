@@ -15,6 +15,7 @@ import type {
   PushSubscriptionRecord,
   ReservedDepositCredit,
   TripOperationConfig,
+  User,
   VehicleItem,
 } from "../types";
 import type { EndpointSelection, EndpointSurchargeResult } from "./surcharge";
@@ -86,11 +87,12 @@ async function apiJson<T>(
       ...(options.headers || {}),
     },
   });
-  const data = (await resp.json().catch(() => ({}))) as T & { error?: string };
+  const data = (await resp.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (resp.ok && data === null) throw new Error("Máy chủ trả về dữ liệu không hợp lệ. Vui lòng thử lại.");
   if (!resp.ok) {
     throw new Error(data?.error || `Lỗi máy chủ (${resp.status})`);
   }
-  return data;
+  return data as T;
 }
 
 export interface TripAvailabilityItem {
@@ -230,6 +232,9 @@ export function submitPaymentProofApi(payload: {
     body: JSON.stringify({ ...payload, lookupToken: fallbackToken, lookupTokens: Object.fromEntries(payload.bookingIds.map(id => [id, getGuestLookupToken(id)]).filter(([, token]) => Boolean(token))) }),
   });
 }
+
+export function fetchMemberProfileApi(): Promise<{profile: Partial<User>}> { return apiJson("/api/members/me", {}, "firebase"); }
+export function saveMemberProfileApi(profile: Partial<User>): Promise<{profile: Partial<User>}> { return apiJson("/api/members/me", {method:"POST",body:JSON.stringify(profile)}, "firebase"); }
 
 export function fetchMyBookingsApi(): Promise<{
   bookings: Booking[];
