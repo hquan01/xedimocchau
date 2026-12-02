@@ -64,9 +64,12 @@ import { isOwnerEmail } from "./lib/simpleAuth";
 import { logoutAdminApi } from "./lib/bookingApi";
 
 function ExistingApp() {
+  const portalPath = window.location.pathname.replace(/\/+$/, "");
+  const isDedicatedPortal = /^\/(admin|member)(\/|$)/.test(portalPath);
   const [activeTab, setActiveTab] = useState<string>(() => {
     const pathname = window.location.pathname;
     if (pathname === "/admin" || pathname.startsWith("/admin/")) return "operator";
+    if (pathname === "/member" || pathname.startsWith("/member/")) return "member";
     const qs = new URLSearchParams(window.location.search);
     if (qs.has("bai-viet")) return "guide";
     if (qs.get("dat-xe") === "1") return "limousine";
@@ -189,7 +192,7 @@ function ExistingApp() {
     setActivePaymentBooking(bk);
     setActivePaymentRelated(related);
   };
-  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isAuthOpen, setIsAuthOpen] = useState(portalPath === "/member" && !auth.currentUser);
   const [selectedCategoryItem, setSelectedCategoryItem] = useState<any | null>(null);
 
   // Quick search synchronization states
@@ -641,7 +644,7 @@ function ExistingApp() {
     localStorage.removeItem("mock_admin_session");
     localStorage.removeItem("xedimocchau_current_user");
     setCurrentUser(null);
-    if (window.location.pathname.startsWith("/admin")) {
+    if (isDedicatedPortal) {
       window.location.assign("/");
       return;
     }
@@ -735,7 +738,7 @@ function ExistingApp() {
   return (
     <div className="min-h-screen bg-stone-50 flex flex-col justify-between selection:bg-[#1b4332] selection:text-white pb-24 lg:pb-0" id="app_root">
       {/* Platform Header */}
-      <Header
+      {isDedicatedPortal ? <div className="bg-[#064E3B] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3"><a href="/" className="font-black text-lg">QT Limousine · {portalPath.startsWith("/admin") ? "Quản trị" : "Hội viên"}</a><div className="flex gap-2 flex-wrap"><a href="/" className="rounded-xl px-3 py-2 bg-white/10 text-sm font-bold">Trang chủ mới</a>{(currentUser || isOperatorAuthenticated) && <button type="button" onClick={handleSignOut} className="rounded-xl px-3 py-2 bg-white/10 text-sm font-bold">Đăng xuất</button>}</div></div> : <Header
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         bookingCount={bookings.filter(b => b.status !== "cancelled" && b.status !== "no_show" && b.status !== "payment_invalid").length}
@@ -743,7 +746,7 @@ function ExistingApp() {
         currentUser={currentUser}
         onOpenAuth={() => setIsAuthOpen(true)}
         onSignOut={handleSignOut}
-      />
+      />}
 
       {/* Hero Banner only shown on home tabs */}
       {(activeTab === "combo" || (activeTab === "limousine" && !limousineSearch)) ? (
@@ -758,10 +761,10 @@ function ExistingApp() {
       ) : null}
 
       {/* Every detail/service page can return to the new Explore homepage. */}
-      {!['explore', 'trip', 'community', 'services'].includes(activeTab) && (
+      {!isDedicatedPortal && !['explore', 'trip', 'community', 'services'].includes(activeTab) && (
         <nav aria-label="Quay về trang chủ" className="bg-white border-b border-emerald-100 px-3 py-2">
           <div className="max-w-7xl mx-auto">
-            <button type="button" onClick={() => { setSelectedCategoryItem(null); setActiveTab('explore'); window.scrollTo({top:0,behavior:'smooth'}); }}
+            <button type="button" onClick={() => { window.location.assign('/'); }}
               className="inline-flex items-center gap-2 text-sm font-bold text-emerald-800 rounded-xl px-3 py-2 min-h-[44px] hover:bg-emerald-50">
               <ArrowLeft className="w-4 h-4"/><House className="w-4 h-4"/> Quay lại trang chủ
             </button>
@@ -913,6 +916,7 @@ function ExistingApp() {
 
           {activeTab === "trust_check" && <TrustCheckView />}
 
+          {activeTab === "member" && !currentUser && <section className="max-w-lg mx-auto my-12 rounded-3xl border bg-white p-8 text-center space-y-4"><h1 className="text-2xl font-black text-emerald-900">Tài khoản hội viên QT Limousine</h1><p className="text-stone-600">Đăng nhập để chỉnh sửa hồ sơ và xem các vé gắn với tài khoản của bạn.</p><button type="button" className="rounded-xl bg-emerald-800 text-white px-5 py-3 font-bold" onClick={() => setIsAuthOpen(true)}>Đăng nhập / Đăng ký</button><a href="/" className="block text-emerald-800 font-bold">Về trang chủ để tra cứu vé khách</a></section>}
           {activeTab === "member" && currentUser && (
             <CustomerDashboard
               currentUser={currentUser}
@@ -1104,11 +1108,11 @@ function ExistingApp() {
       </main>
 
       {/* Platform Footer */}
-      <Footer 
+      {!isDedicatedPortal && <Footer 
         setActiveTab={setActiveTab} 
         onSelectService={handleSelectService}
         onOpenMotorbike={() => setIsMotorbikeOpen(true)}
-      />
+      />}
 
       {/* Modal - Live Auth registration and logins */}
       <Suspense fallback={null}>
@@ -1170,12 +1174,12 @@ function ExistingApp() {
       <Suspense fallback={null}><AIChatWidget hideLauncher onOpenLimousine={openLimousineBooking} onOpenAIPlanner={() => setActiveTab("ai")} /></Suspense>
 
       {/* Mobile Fixed Bottom Navigation Bar */}
-      <BottomNavigation
+      {!isDedicatedPortal && <BottomNavigation
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         openBookingList={() => setIsBookingListOpen(true)}
         bookingCount={bookings.filter(b => b.status !== "cancelled" && b.status !== "no_show" && b.status !== "payment_invalid").length}
-      />
+      />}
 
       {(isOperatorAuthenticated || isOwnerEmail(currentUser?.email)) && (
         <NotificationCenter 
@@ -1437,7 +1441,7 @@ const QTMocChauStandalone = lazy(() => import("./standalone/QTMocChauStandalone"
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
   // Keep the established, server-authenticated operator portal and the previous site reachable.
-  if (path === "/admin" || path.startsWith("/admin/") || path === "/legacy") {
+  if (path === "/admin" || path.startsWith("/admin/") || path === "/member" || path === "/legacy") {
     return <ExistingApp />;
   }
   // QT Limousine is the public-facing homepage; legacy booking/admin APIs remain shared.
