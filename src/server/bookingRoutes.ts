@@ -114,6 +114,7 @@ interface BookingEngineStore {
   memberWallets: Record<string,MemberWallet>;
   pushScheduleSent:Record<string,string>;
   adminAlertState:Record<string,{read?:boolean;hidden?:boolean;at:string}>;
+  serviceRequests:Record<string,ServiceOrder>;
   ticketSequences: Record<string, number>; // keyed by YYYYMMDD in VN time
   bookings: Record<string, Booking>;
   tripOps: Record<string, TripOperationConfig>;
@@ -148,6 +149,7 @@ function createInitialStore(): BookingEngineStore {
     memberWallets:{},
     pushScheduleSent:{},
     adminAlertState:{},
+    serviceRequests:{},
     ticketSequences: {},
     bookings: {},
     tripOps: {},
@@ -404,7 +406,7 @@ function backupWithoutCredentials(store:BookingEngineStore) {
 }
 bookingRouter.use(async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    if (process.env.VERCEL && /^\/(bookings|trips|locations|cron|members|admin|push)(\/|$)/.test(_req.path)) {
+    if (process.env.VERCEL && /^\/(bookings|trips|locations|cron|members|admin|push|services)(\/|$)/.test(_req.path)) {
       const snapshot = await loadEncryptedGitHubStore();
       requestAuthRecords.set(_req,snapshot.adminAuth);
       storeCache = snapshot;
@@ -1875,6 +1877,60 @@ bookingRouter.post("/bookings/request-passenger-change", async (req: Request, re
 // 2. ADMIN ENDPOINTS (Bearer Token Verified Against OWNER_EMAILS / Custom Claim)
 // =========================================================================
 
+interface ServiceOrder {id:string;kind:"taxi"|"motorbike"|"other";serviceName?:string;customerName:string;customerPhone:string;customerUid:string;status:"pending"|"contacted"|"confirmed"|"completed"|"cancelled";createdAt:string;travelDate?:string;departureTime?:string;pickupPoint?:string;dropoffPoint?:string;seats?:number;bikeType?:string;quantity?:number;startDate?:string;endDate?:string;deliveryLocation?:string;notes?:string;quotedPrice?:number;ticketCode?:string;confirmedAt?:string}
+const serviceStatuses=["pending","contacted","confirmed","completed","cancelled"];
+function serviceDate(v:unknown):v is string{return typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;}
+function publicServiceOrder(o:ServiceOrder){const {customerUid,...rest}=o;return rest;}
+bookingRouter.post("/services/request",async(req,res)=>{
+  const input=req.body||{},kind=input.kind;
+  const str=(key:string,max=500)=>typeof input[key]==="string"?input[key].trim().slice(0,max):"";
+  const customerName=str("customerName",100),customerPhone=normalizePhoneKey(str("customerPhone",40));
+  if(!["taxi","motorbike","other"].includes(kind)||customerName.length<2||!isValidVnPhone(customerPhone))return res.status(400).json({error:"Kiểm tra tên khách, SĐT và dịch vụ."});
+  if(kind==="taxi"&&(!serviceDate(input.travelDate)||!str("pickupPoint")||!str("dropoffPoint")||![4,7,9,16].includes(Number(input.seats))))return res.status(400).json({error:"Nhập ngày sử dụng, điểm đón, điểm đến và loại xe."});
+  if(kind==="motorbike"&&(!serviceDate(input.startDate)||!serviceDate(input.endDate)||input.endDate<input.startDate||!str("deliveryLocation")||!Number.isInteger(Number(input.quantity))||Number(input.quantity)<1||Number(input.quantity)>20))return res.status(400).json({error:"Nhập ngày nhận/trả, số lượng và nơi giao xe."});
+  if(kind==="other"&&(!str("serviceName",120)||!serviceDate(input.travelDate)))return res.status(400).json({error:"Nhập dịch vụ và ngày sử dụng."});
+  const user=await verifyBearerUser(req);
+  try{
+    const order=await withStoreLock(s=>{
+      const id="DV-"+randomBytes(8).toString("hex").toUpperCase();
+      const o:ServiceOrder={id,kind,serviceName:str("serviceName",120),customerName,customerPhone,customerUid:user?.uid||resolveVerifiedGuestOwner(s,customerPhone),status:"pending",createdAt:new Date().toISOString(),notes:str("notes",1500),quotedPrice:0};
+      if(kind==="taxi"){Object.assign(o,{travelDate:input.travelDate,departureTime:str("departureTime",5),pickupPoint:str("pickupPoint"),dropoffPoint:str("dropoffPoint"),seats:Number(input.seats)});}
+      else if(kind==="motorbike"){Object.assign(o,{startDate:input.startDate,endDate:input.endDate,bikeType:str("bikeType",60),quantity:Number(input.quantity),deliveryLocation:str("deliveryLocation")});}
+      else Object.assign(o,{travelDate:input.travelDate,quantity:Math.max(1,Math.min(100,Number(input.quantity)||1))});
+      s.serviceRequests[id]=o;return o;
+    });
+    await sendAdminWebPush({title:"Yêu cầu dịch vụ mới",message:"Mã "+order.id+" cần xử lý.",url:"/admin",tag:"service-"+order.id});
+    if(order.customerUid)await sendOwnerPush("member:"+order.customerUid,{title:"Đã tiếp nhận yêu cầu dịch vụ",message:"Mở Hội viên để theo dõi báo giá.",url:"/member",tag:"service-"+order.id});
+    return res.status(201).json({order:publicServiceOrder(order)});
+  }catch(e:any){return res.status(503).json({error:e?.message||"Không lưu được yêu cầu dịch vụ."});}
+});
+bookingRouter.get("/admin/services",async(req,res)=>{if(!await requireAdmin(req,res))return;return res.json({orders:Object.values(loadStoreFromDisk().serviceRequests).sort((a,b)=>b.createdAt.localeCompare(a.createdAt))});});
+bookingRouter.get("/members/services",async(req,res)=>{const user=await verifyBearerUser(req);if(!user)return res.status(401).json({error:"Đăng nhập hội viên."});return res.json({orders:Object.values(loadStoreFromDisk().serviceRequests).filter(o=>o.customerUid===user.uid).map(publicServiceOrder)});});
+bookingRouter.post("/services/lookup",async(req,res)=>{
+  const code=typeof req.body?.code==="string"?req.body.code.trim().toUpperCase():"",phone=normalizePhoneKey(typeof req.body?.phone==="string"?req.body.phone:"");
+  if(!code&&!isValidVnPhone(phone))return res.status(400).json({error:"Nhập mã dịch vụ hoặc SĐT."});
+  const found=Object.values(loadStoreFromDisk().serviceRequests).filter(o=>(!code||o.id===code||o.ticketCode===code)&&(!phone||o.customerPhone===phone));
+  // Full ticket details require both identifiers; one identifier only shows status.
+  return res.json({orders:found.slice(0,20).map(o=>code&&isValidVnPhone(phone)?publicServiceOrder(o):{id:code?o.id:"••••"+o.id.slice(-4),kind:o.kind,serviceName:o.serviceName,status:o.status,ticketCode:code?o.ticketCode:undefined})});
+});
+bookingRouter.post("/admin/services/status",async(req,res)=>{
+  const admin=await requireAdmin(req,res);if(!admin)return;
+  const {id,status,quotedPrice}=req.body||{};
+  if(typeof id!=="string"||!serviceStatuses.includes(status)||quotedPrice!==undefined&&(!Number.isSafeInteger(quotedPrice)||quotedPrice<0||quotedPrice>100000000))return res.status(400).json({error:"Trạng thái hoặc báo giá không hợp lệ."});
+  try{
+    const order=await withStoreLock(s=>{
+      const o=s.serviceRequests[id];if(!o)throw Object.assign(new Error("Không tìm thấy đơn dịch vụ máy chủ."),{statusCode:404});
+      if(o.status==="cancelled"||o.status==="completed")throw Object.assign(new Error("Đơn đã kết thúc."),{statusCode:409});
+      if(quotedPrice!==undefined)o.quotedPrice=quotedPrice;
+      if(status==="confirmed"){if(!o.quotedPrice||o.quotedPrice<=0)throw Object.assign(new Error("Nhập giá tiền đã thống nhất với khách trước khi xác nhận."),{statusCode:400});o.ticketCode||="DVV-"+randomBytes(8).toString("hex").toUpperCase();o.confirmedAt||=new Date().toISOString();}
+      if(status==="completed"&&!o.ticketCode)throw Object.assign(new Error("Xác nhận đơn trước khi hoàn thành."),{statusCode:400});
+      o.status=status;return o;
+    });
+    if(order.customerUid)await sendOwnerPush("member:"+order.customerUid,{title:status==="confirmed"?"Đơn dịch vụ đã xác nhận":"Đơn dịch vụ đã cập nhật",message:"Mở Hội viên để xem vé, giá và lịch sử dụng.",url:"/member",tag:"service-"+order.id});
+    return res.json({order});
+  }catch(e:any){return res.status(Number(e?.statusCode)||500).json({error:e?.message||"Không cập nhật được đơn."});}
+});
+
 bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
   res.set("Cache-Control", "no-store");
   const admin = await requireAdmin(req, res);
@@ -2724,6 +2780,7 @@ bookingRouter.post("/admin/members/verify-phone",async(req:Request,res:Response)
       if(matches.some(b=>b.userId&&b.userId!==uid))throw Object.assign(new Error("Có vé đã gắn với tài khoản khác. Không tự động chuyển quyền sở hữu."),{statusCode:409});
       let linked=0;
       for(const b of matches){if(!b.userId){b.userId=uid;linked++;}}
+      for(const o of Object.values(store.serviceRequests||{})){if(o.customerPhone===key&&!o.customerUid)o.customerUid=uid;}
       store.verifiedMemberPhones ||= {};
       store.verifiedMemberPhones[uid]={phone:key,verifiedAt:new Date().toISOString(),verifiedBy:admin.email||admin.uid};
       appendAuditLog(store,{actor:admin.email||admin.uid,action:"Xác minh SĐT thủ công và liên kết "+linked+" vé",target:uid,status:"success"});
@@ -3476,6 +3533,7 @@ function validWorkDate(value:unknown): value is string {
 }
 function dailyWorkItems(store:BookingEngineStore,date:string):DailyWorkItem[] {
   const items:DailyWorkItem[]=[];
+  for(const o of Object.values(store.serviceRequests||{}))if(o.status==="pending"&&(date===toVietnamDateYYYYMMDD(Date.now())||date===o.travelDate||date===o.startDate))items.push({id:"service_"+o.id,title:"Xử lý đơn dịch vụ "+o.id,detail:o.customerName+" · "+o.customerPhone+" · "+(o.serviceName||o.kind),time:o.departureTime||"",done:false});
   const trips=new Map<string,Booking[]>();
   for (const b of Object.values(store.bookings)) {
     const status=normalizeBookingStatus(b.status,b.paymentReported);
@@ -3514,7 +3572,7 @@ bookingRouter.get("/admin/daily-work",async(req:Request,res:Response)=>{
 bookingRouter.post("/admin/daily-work",async(req:Request,res:Response)=>{
   const admin=await requireAdmin(req,res);if(!admin)return;
   const {date,action,item}=req.body||{};
-  if(!validWorkDate(date)||!["save","delete","restore"].includes(action)||!item||typeof item.id!=="string"||item.id.length>350||!/^(manual_|proof_|change_|quote_|manifest_|dispatch_|publish_)/.test(item.id))return res.status(400).json({error:"Thông tin công việc không hợp lệ."});
+  if(!validWorkDate(date)||!["save","delete","restore"].includes(action)||!item||typeof item.id!=="string"||item.id.length>350||!/^(manual_|proof_|change_|quote_|manifest_|dispatch_|publish_|service_)/.test(item.id))return res.status(400).json({error:"Thông tin công việc không hợp lệ."});
   try {
     const items=await withStoreLock(store=>{
       store.dailyWork ||= {};const bucket=store.dailyWork[date] ||= {};
@@ -3542,6 +3600,7 @@ bookingRouter.get("/admin/alerts", async (req: Request, res: Response) => {
   const sevenDaysVn = toVietnamDateYYYYMMDD(nowMs + 7 * 24 * 3600_000);
 
   const alerts: AdminAlertItem[] = [];
+  for(const o of Object.values(store.serviceRequests||{}))if(o.status==="pending")alerts.push({id:"alert_service_"+o.id,type:"booking_new",severity:"info",title:"Yêu cầu dịch vụ "+o.id,message:o.customerName+" · "+(o.serviceName||o.kind),timestamp:o.createdAt,relatedId:o.id,targetModule:"service_orders"});
 
   for (const bk of Object.values(store.bookings)) {
     const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
