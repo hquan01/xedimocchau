@@ -233,6 +233,8 @@ export interface User {
   role: 'customer' | 'operator';
   points: number; // Available credit; 1 point = 1,000 VND, discounts start on second order
   phoneVerifiedAt?: string | null;
+  walletReady?:boolean;
+  walletPoints?:number|null;
   locked?:boolean;
   deletionRequestedAt?:string|null;
   passwordResetAt?:string;
