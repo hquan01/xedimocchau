@@ -536,7 +536,7 @@ function downloadStory916PNG(plan, daysLeftLabel) {
   a.click();
 }
 
-export default function QTMocChauDemo({role = 'guest', renderPortal = (_tab: string, _navigate: (tab: string) => void) => null as React.ReactNode} = {}) {
+export default function QTMocChauDemo({role = 'guest', onLogout = async () => {}, renderPortal = (_tab: string, _navigate: (tab: string) => void) => null as React.ReactNode} = {}) {
   const TODAY = useMemo(() => getTodayStr(), []);
   const saved = useMemo(() => {
     try {
@@ -1149,7 +1149,7 @@ export default function QTMocChauDemo({role = 'guest', renderPortal = (_tab: str
 
   // Guest ticket lookup is always verified against the booking server, never browser-only demo data.
   useEffect(() => {
-    const codeQ = guestCodeLookup.trim().toUpperCase();
+    const codeQ = guestCodeLookup.trim().replace(/\s+/g,'').toUpperCase();
     const phoneQ = guestPhoneLookup.trim();
     setGuestLookupTickets([]);
     setGuestLookupError('');
@@ -1389,15 +1389,10 @@ export default function QTMocChauDemo({role = 'guest', renderPortal = (_tab: str
           </nav>
 
           <div className="flex items-center gap-1.5">
-            {(adminUnlocked || activeCustomer) && (
+            {role !== 'guest' && (
               <button
                 type="button"
-                onClick={() => {
-                  setAdminUnlocked(false);
-                  setCurrentMemberPhone(null);
-                  switchTab('home');
-                  showToast('info', 'Đã đăng xuất khỏi hệ thống.');
-                }}
+                onClick={async () => { try {await onLogout(); switchTab('home'); showToast('info', 'Đã đăng xuất khỏi hệ thống.');} catch (err) {showToast('error', err?.message || 'Không đăng xuất được.');} }}
                 className="min-h-[36px] px-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-extrabold text-[11px] inline-flex items-center gap-1"
               >
                 <LogOut className="w-3.5 h-3.5" />
