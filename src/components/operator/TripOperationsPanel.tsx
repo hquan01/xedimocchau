@@ -55,6 +55,7 @@ interface TripOperationsPanelProps {
   limousineConfig: LimousineConfig;
   onRefreshServerState: () => Promise<void> | void;
   defaultDate?: string;
+  initialTrip?:{date:string;time:string;route:string}|null;
 }
 
 function normalizeRouteCanon(route?: string): string {
@@ -78,11 +79,11 @@ export default function TripOperationsPanel({
   tripOps,
   limousineConfig,
   onRefreshServerState,
-  defaultDate,
+  defaultDate,initialTrip,
 }: TripOperationsPanelProps) {
-  const [selectedDate, setSelectedDate] = useState<string>(defaultDate || getVietnamToday());
-  const [selectedRoute, setSelectedRoute] = useState<string>("Hà Nội ➔ Mộc Châu");
-  const [selectedTime, setSelectedTime] = useState<string>("07:00");
+  const [selectedDate, setSelectedDate] = useState<string>(initialTrip?.date||defaultDate || getVietnamToday());
+  const [selectedRoute, setSelectedRoute] = useState<string>(initialTrip?normalizeRouteCanon(initialTrip.route):"Hà Nội ➔ Mộc Châu");
+  const [selectedTime, setSelectedTime] = useState<string>(initialTrip?.time||"07:00");
   const [toast, setToast] = useState<string>("");
   const [copiedKey, setCopiedKey] = useState<string>("");
   const [busyAction, setBusyAction] = useState<boolean>(false);
