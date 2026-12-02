@@ -33,7 +33,7 @@ const normalizePhone = (s: string) => {
 export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: AuthModalProps) {
   const [mode, setMode] = useState<Mode>('login');
   const [method, setMethod] = useState<LoginMethod>('email');
-  const phoneReady = true; // Device-local SĐT alias; Firebase verifies all passwords.
+  const phoneReady = true; // Local phone alias; email remains available on all devices.
   const [email, setEmail] = useState('');
   const [emailFieldReady, setEmailFieldReady] = useState(false);
   const [password, setPassword] = useState('');
@@ -88,14 +88,12 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
       const token = await getIdTokenResult(account, true);
       isAdmin = hasOperatorAccess(token, account.email);
     } catch {
-      isAdmin = hasOperatorAccess(undefined, account.email);
+      isAdmin = false;
     }
 
     let profile: User;
     try {
-      const { profile: resProfile } = await ensureMemberWelcomeBonus(account, {
-        preferredName, preferredPhone, isAdmin
-      });
+      const { profile: resProfile } = await Promise.race([ensureMemberWelcomeBonus(account, {preferredName, preferredPhone, isAdmin}), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Hồ sơ Firestore phản hồi chậm')), 4500))]);
       profile = resProfile;
     } catch (e) {
       console.warn('[Auth] Firestore profile sync skipped (quota/offline fallback used):', e);
@@ -104,8 +102,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
         email: account.email || '',
         name: preferredName || account.displayName || account.email || 'Thành viên',
         phone: preferredPhone || account.phoneNumber || '',
-        points: 10,
-        welcomeBonusGranted: true,
+        points: 0,
         role: isAdmin ? 'operator' : 'customer'
       };
     }
@@ -154,7 +151,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
         if (password.length < 8) throw new Error('Mật khẩu cần ít nhất 8 ký tự.');
         
         const result = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-        await updateProfile(result.user, { displayName: name.trim() });
+        await updateProfile(result.user, { displayName: name.trim() }).catch(e=>console.warn('Không cập nhật được tên Firebase:', e?.code));
         rememberPhoneEmail(phone.trim(), cleanEmail);
 
         try {
@@ -167,7 +164,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
       } else {
         const result = await signInWithEmailAndPassword(auth, cleanEmail, password);
         try {
-          const snap = await getDoc(doc(db, 'users', result.user.uid));
+          const snap = await Promise.race([getDoc(doc(db, 'users', result.user.uid)), new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('Firestore timeout')),2500))]);
           const savedPhone = snap.data()?.phone;
           if (typeof savedPhone === 'string' && normalizePhone(savedPhone)) {
             rememberPhoneEmail(savedPhone, cleanEmail);
@@ -300,9 +297,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
                 required 
                 type="email"
                 name="mc-member-email"
-                autoComplete="off"
-                readOnly={!emailFieldReady}
-                onFocus={() => setEmailFieldReady(true)}
+                autoComplete="email"
                 inputMode="email"
                 value={email} 
                 onChange={e => setEmail(e.target.value)} 
@@ -320,9 +315,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
                 minLength={mode === 'register' ? 8 : 1} 
                 type="password"
                 name="mc-member-password"
-                autoComplete="new-password"
-                readOnly={!passwordFieldReady}
-                onFocus={() => setPasswordFieldReady(true)}
+                autoComplete={mode === "register" ? "new-password" : "current-password"}
                 value={password} 
                 onChange={e => setPassword(e.target.value)} 
                 className="mt-1 w-full p-3 border border-stone-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" 
@@ -370,7 +363,7 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
 
         <p className="mt-3 text-[11px] text-stone-500 leading-relaxed text-center">
           <ShieldCheck className="w-3.5 h-3.5 inline mr-1 text-emerald-700"/>
-          Xác thực an toàn qua Firebase Auth. Hỗ trợ Đăng nhập Google, Email và SĐT.
+          Đăng nhập Email hoặc Google trên mọi thiết bị. Đăng nhập bằng SĐT khả dụng khi số đã được liên kết trên thiết bị này.
         </p>
       </div>
     </div>
