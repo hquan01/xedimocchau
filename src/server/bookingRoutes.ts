@@ -26,9 +26,9 @@ import type {
   TripOperationConfig,
   VehicleItem,
 } from "../types";
-import { DEFAULT_LIMOUSINE_CONFIG, INITIAL_VEHICLES } from "../data/config";
+import { DEFAULT_LIMOUSINE_CONFIG, DEFAULT_SHARED_CAR_CONFIG, INITIAL_VEHICLES } from "../data/config";
 import { INITIAL_DRIVERS } from "../data/drivers";
-import { resolveLimousinePrice } from "../lib/pricing";
+import { resolveLimousinePrice, resolveSharedCarPrice } from "../lib/pricing";
 import {
   appendStatusHistory,
   formatTicketCode,
@@ -222,11 +222,12 @@ export async function withStoreLock<T>(
     for (let attempt = 0; attempt < 3; attempt += 1) {
       // Refresh the durable snapshot before every mutation so separate Vercel
       // instances do not allocate the same ticket sequence from stale memory.
-      const store = process.env.VERCEL ? await loadEncryptedGitHubStore() : loadStoreFromDisk();
+      const snapshot = process.env.VERCEL ? await readEncryptedGitHubStore() : null;
+      const store = snapshot ? snapshot.store : loadStoreFromDisk();
       const result = await fn(store);
       try {
         if (process.env.VERCEL) {
-          await saveEncryptedGitHubStore(store);
+          await saveEncryptedGitHubStore(store, snapshot?.sha);
         } else {
           saveStoreToDisk(store);
         }
@@ -247,7 +248,7 @@ export async function withStoreLock<T>(
 
 
 const GITHUB_STORE_FILE = "github-data/bookings/booking-engine.enc.json";
-let githubStoreSha: string | null = null;
+
 
 function getGitHubStoreConfig() {
   const token = process.env.GITHUB_DATA_TOKEN?.trim();
@@ -304,7 +305,7 @@ function decryptBookingStore(payloadText: string, key: Buffer): BookingEngineSto
 
 async function githubStoreRequest(method: "GET" | "PUT", body?: unknown) {
   const cfg = getGitHubStoreConfig();
-  const url = `https://api.github.com/repos/${cfg.repo}/contents/${GITHUB_STORE_FILE}`;
+  const url = `https://api.github.com/repos/${cfg.repo}/contents/${GITHUB_STORE_FILE}${method === "GET" ? `?ref=${encodeURIComponent(cfg.branch)}` : ""}`;
   const response = await fetch(url, {
     method,
     headers: {
@@ -314,34 +315,32 @@ async function githubStoreRequest(method: "GET" | "PUT", body?: unknown) {
       "Content-Type": "application/json",
       "User-Agent": "QT-Limousine-Booking-Engine",
     },
+    signal: AbortSignal.timeout(12000),
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   return { response, cfg };
 }
 
-async function loadEncryptedGitHubStore(): Promise<BookingEngineStore> {
+async function readEncryptedGitHubStore(): Promise<{ store: BookingEngineStore; sha?: string }> {
   const { response, cfg } = await githubStoreRequest("GET");
   if (response.status === 404) {
-    githubStoreSha = null;
-    return createInitialStore();
+    const branchResponse = await fetch(`https://api.github.com/repos/${cfg.repo}/branches/${encodeURIComponent(cfg.branch)}`, {
+      headers: { Authorization: `Bearer ${cfg.token}`, Accept: "application/vnd.github+json", "User-Agent": "QT-Limousine-Booking-Engine" },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!branchResponse.ok) throw new Error(`Không truy cập được kho dữ liệu đặt vé (GitHub ${branchResponse.status}).`);
+    return { store: createInitialStore() };
   }
   if (!response.ok) throw new Error(`Không đọc được kho dữ liệu đặt vé (GitHub ${response.status}).`);
   const file = await response.json() as { content?: string; sha?: string };
   if (!file.content || !file.sha) throw new Error("Kho dữ liệu đặt vé trả về tệp rỗng.");
-  githubStoreSha = file.sha;
-  const encryptedText = Buffer.from(file.content.replace(/\\s/g, ""), "base64").toString("utf8");
-  return decryptBookingStore(encryptedText, cfg.key);
+  return { store: decryptBookingStore(Buffer.from(file.content, "base64").toString("utf8"), cfg.key), sha: file.sha };
 }
-
-async function saveEncryptedGitHubStore(store: BookingEngineStore): Promise<void> {
-  const { response: current, cfg } = await githubStoreRequest("GET");
-  let sha: string | undefined;
-  if (current.ok) {
-    const file = await current.json() as { sha?: string };
-    sha = file.sha;
-  } else if (current.status !== 404) {
-    throw new Error(`Không kiểm tra được phiên bản dữ liệu đặt vé (GitHub ${current.status}).`);
-  }
+async function loadEncryptedGitHubStore(): Promise<BookingEngineStore> {
+  return (await readEncryptedGitHubStore()).store;
+}
+async function saveEncryptedGitHubStore(store: BookingEngineStore, sha?: string): Promise<void> {
+  const cfg = getGitHubStoreConfig();
   const content = Buffer.from(encryptBookingStore(store, cfg.key), "utf8").toString("base64");
   const { response } = await githubStoreRequest("PUT", {
     message: "chore(data): save encrypted booking engine state",
@@ -350,19 +349,17 @@ async function saveEncryptedGitHubStore(store: BookingEngineStore): Promise<void
     ...(sha ? { sha } : {}),
   });
   if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    const error: any = new Error(`Không lưu được dữ liệu đặt vé an toàn (GitHub ${response.status}). ${detail.slice(0, 180)}`);
+    const error: any = new Error(`Không lưu được dữ liệu đặt vé an toàn (GitHub ${response.status}).`);
     if (response.status === 409 || response.status === 422) error.code = "GITHUB_STORE_CONFLICT";
     throw error;
   }
-  const saved = await response.json() as { content?: { sha?: string } };
-  githubStoreSha = saved.content?.sha || null;
+
 }
 
 
 bookingRouter.use(async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    if (process.env.VERCEL && !storeCache) {
+    if (process.env.VERCEL && (/^\/(bookings|trips|locations|cron)(\/|$)/.test(_req.path) || /^\/admin\/(?!auth(?:\/|$)|push(?:\/|$))/.test(_req.path))) {
       storeCache = await loadEncryptedGitHubStore();
     }
     next();
@@ -514,6 +511,7 @@ async function requireAdmin(req: Request, res: Response): Promise<VerifiedAuthUs
 
 export function normalizeRouteLabel(route?: string): string {
   const raw = String(route || "Hà Nội ➔ Mộc Châu").trim();
+  if (raw === "MC_HN") return "Mộc Châu ➔ Hà Nội";
   if (raw.includes("Mộc Châu") && raw.indexOf("Mộc Châu") < raw.indexOf("Hà Nội")) {
     return "Mộc Châu ➔ Hà Nội";
   }
@@ -1203,14 +1201,63 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
   }
 });
 
+// Shared-car inventory is separate from limousine seats.
+bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response) => {
+  try {
+    const { passengerName, passengerPhone, travelDate, departureTime, routeSelection, seatCount, pickupPoint, dropoffPoint, notes } = req.body || {};
+    const name = String(passengerName || "").trim();
+    const phone = normalizePhoneKey(String(passengerPhone || ""));
+    const date = String(travelDate || "");
+    const time = String(departureTime || "");
+    const seats = Number(seatCount);
+    const pickup = String(pickupPoint || "").trim();
+    const dropoff = String(dropoffPoint || "").trim();
+    const route = normalizeRouteLabel(routeSelection);
+    if (!name || !isValidVnPhone(phone) || !pickup || !dropoff || !Number.isInteger(seats) || seats < 1 || seats > 6 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+        !Number.isFinite(Date.parse(date + "T" + time + ":00+07:00")) || Date.parse(date + "T" + time + ":00+07:00") <= Date.now()) {
+      return res.status(400).json({ error: "Vui lòng kiểm tra họ tên, số điện thoại, địa chỉ, số ghế (1–6) và thời gian khởi hành." });
+    }
+    const authUser = await verifyBearerUser(req);
+    const booking = await withStoreLock((store) => {
+      const now = Date.now();
+      const occupied = Object.values(store.bookings).filter(b =>
+        b.type === "shared_car" && b.travelDate === date && b.departureTime === time &&
+        normalizeRouteLabel(b.routeSelection) === route &&
+        (isHoldingSeats(b, now) || ["confirmed", "completed"].includes(normalizeBookingStatus(b.status, b.paymentReported)))
+      ).reduce((sum, b) => sum + Number(b.seatCount || 1), 0);
+      if (occupied + seats > 6) throw Object.assign(new Error("Khung giờ xe ghép không còn đủ chỗ. Vui lòng chọn giờ khác."), { statusCode: 409 });
+      const totalPrice = resolveSharedCarPrice(date, DEFAULT_SHARED_CAR_CONFIG) * seats;
+      const id = `sh_${now}_${randomBytes(4).toString("hex")}`;
+      const booking: Booking = {
+        id, ticketCode: generateNextTicketCode(store, now), type: "shared_car",
+        userId: authUser?.uid || "", bookingDate: new Date(now).toISOString(),
+        travelDate: date, departureTime: time, routeSelection: route, passengerName: name,
+        passengerPhone: phone, passengerEmail: "", pickupPoint: pickup, dropoffPoint: dropoff,
+        totalPrice, baseFareAmount: totalPrice, requiredDepositAmount: Math.round(totalPrice * 0.5),
+        depositAmount: 0, seatCount: seats, seatNumbers: Array.from({ length: seats }, (_, i) => `G${i+1}`),
+        status: "awaiting_payment", legType: "single", notes: String(notes || "").trim(),
+        lookupToken: randomBytes(16).toString("hex"), holdExpiresAt: new Date(now + HOLD_DURATION_MS).toISOString()
+      };
+      store.bookings[id] = booking;
+      return booking;
+    });
+    void sendAdminWebPush({ title: `Đơn xe ghép mới ${booking.ticketCode}`, message: `${booking.travelDate} ${booking.departureTime} · ${booking.seatCount} ghế`, tag: `booking-new-${booking.id}`, url: "/admin", metadata: { bookingId: booking.id, ticketCode: booking.ticketCode } });
+    return res.status(201).json({ success: true, bookings: [maskUnpublishedDriverInfo(booking)], combinedDepositRequired: booking.requiredDepositAmount, holdExpiresAt: booking.holdExpiresAt });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không thể tạo vé xe ghép." });
+  }
+});
+
 bookingRouter.post("/bookings/submit-proof", async (req: Request, res: Response) => {
   try {
     const authUser = await verifyBearerUser(req);
-    const { bookingIds, paymentProofUrl, paymentProofNote, lookupToken } = req.body as {
+    const { bookingIds, paymentProofUrl, paymentProofNote, lookupToken, lookupTokens } = req.body as {
       bookingIds?: string[];
       paymentProofUrl?: string;
       paymentProofNote?: string;
       lookupToken?: string;
+      lookupTokens?: Record<string, string>;
     };
 
     if (!Array.isArray(bookingIds) || bookingIds.length === 0) {
@@ -1233,7 +1280,8 @@ bookingRouter.post("/bookings/submit-proof", async (req: Request, res: Response)
         const authorized =
           authUser?.isAdmin ||
           (authUser?.uid && bk.userId === authUser.uid) ||
-          (lookupToken && bk.lookupToken === lookupToken);
+          (lookupToken && bk.lookupToken === lookupToken) ||
+          (lookupTokens?.[id] && bk.lookupToken === lookupTokens[id]);
         if (!authorized) {
           throw Object.assign(new Error("Bạn không có quyền gửi chứng từ cho vé này."), {
             statusCode: 403,
@@ -1472,6 +1520,7 @@ bookingRouter.post("/bookings/lookup", async (req: Request, res: Response) => {
     if (lookupToken && bk.lookupToken === lookupToken) return true;
     const codeMatch =
       (bk.ticketCode && bk.ticketCode.toUpperCase() === codeUpper) ||
+      (bk.charterRequestCode && bk.charterRequestCode.toUpperCase() === codeUpper) ||
       bk.id.toUpperCase() === codeUpper;
     const phoneMatch = normalizePhoneKey(bk.passengerPhone) === phoneKey;
     return codeMatch && phoneMatch;
