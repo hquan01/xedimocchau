@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { auth } from '../firebase';
+import {ServiceLookup,ServiceRequestForm} from '../components/ServiceOrderPanel';
+import type {ServiceKind} from '../lib/serviceRequests';
 import { onAuthStateChanged } from 'firebase/auth';
 import { fetchMemberWalletApi, fetchMemberCouponsApi, type MemberWalletView, fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
 import {
@@ -556,6 +558,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   useEffect(() => { const sync = () => setActiveTab(tabFromPath()); window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
   const [exploreSubTab, setExploreSubTab] = useState('services'); // services | plan | trust
   const [serviceCat, setServiceCat] = useState('Nổi bật');
+  const [serviceRequest,setServiceRequest]=useState<{name:string;kind:ServiceKind}|null>(null);
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const [adminSection, setAdminSection] = useState('overview');
   const [currentMemberPhone, setCurrentMemberPhone] = useState(null);
@@ -2075,8 +2078,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                           <a href={BRAND.zaloLink} target="_blank" rel="noreferrer" className="flex-1 min-h-[36px] rounded-xl bg-[#064E3B] text-white font-extrabold inline-flex items-center justify-center">
                             Tư vấn Zalo
                           </a>
-                          <button type="button" onClick={() => switchTab('booking')} className="min-h-[36px] px-3 rounded-xl border border-stone-300 font-bold">
-                            Đặt xe kèm
+                          <button type="button" onClick={()=>setServiceRequest({name:ec.name,kind:/xe máy/i.test(ec.name)?'motorbike':/thuê xe du lịch/i.test(ec.name)?'taxi':'other'})} className="min-h-[36px] px-3 rounded-xl border border-stone-300 font-bold">
+                            Đặt dịch vụ
                           </button>
                         </div>
                       </div>
@@ -2543,8 +2546,10 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {/* =============================================================== */}
       {/* TAB 4: VÉ & TÀI KHOẢN (ĐĂNG NHẬP CHUNG ADMIN/HỘI VIÊN + TRA 1/2)*/}
       {/* =============================================================== */}
+      {serviceRequest&&<ServiceRequestForm name={serviceRequest.name} kind={serviceRequest.kind} onClose={()=>setServiceRequest(null)}/>}
       {activeTab === 'account' && (
         <main className="max-w-5xl mx-auto px-3 sm:px-5 pt-3 space-y-4 text-xs">
+          <ServiceLookup/>
           {!activeCustomer ? (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               {/* ĐĂNG NHẬP / ĐĂNG KÝ / QUÊN MK */}
