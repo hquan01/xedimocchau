@@ -488,6 +488,7 @@ export function useFirebaseSync() {
     setVehicles(state.vehicles || INITIAL_VEHICLES);
     setTripOps(state.tripOps || {});
     setCustomerNotes(state.customerNotes || {});
+    if(Array.isArray(state.coupons))setCoupons(state.coupons);
     if(Array.isArray(state.members)){serverMembersRef.current=state.members;setUsers(prev=>{const map=new Map(prev.map(u=>[u.id,u]));for(const member of state.members!)map.set(member.id,{points:0,...map.get(member.id),...member});return [...map.values()];});}
     setReservedCredits(state.reservedCredits || []);
     if (state.drivers?.length) setDrivers(state.drivers);
