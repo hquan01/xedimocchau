@@ -79,6 +79,7 @@ async function apiJson<T>(
   const headers = await getAuthHeaders(requireMode);
   const resp = await fetch(url, {
     ...options,
+    cache: "no-store",
     credentials: "include",
     headers: {
       ...headers,
@@ -113,6 +114,7 @@ export interface TripAvailabilityResponse {
   date: string;
   route: string;
   trips: TripAvailabilityItem[];
+  unitFare?: number;
   mocChauZones: MocChauZoneConfig;
   staticQrUrl: string;
 }
@@ -122,8 +124,8 @@ export interface SurchargeApiResponse extends EndpointSurchargeResult {
   geocodedAddress?: string;
 }
 
-export function fetchTripAvailability(date: string, route: string): Promise<TripAvailabilityResponse> {
-  const q = new URLSearchParams({ date, route });
+export function fetchTripAvailability(date: string, route: string, service = "limousine"): Promise<TripAvailabilityResponse> {
+  const q = new URLSearchParams({ date, route, service });
   return apiJson<TripAvailabilityResponse>(`/api/trips/availability?${q.toString()}`);
 }
 
