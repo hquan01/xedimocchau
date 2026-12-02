@@ -2,6 +2,10 @@ import {
   fetchVapidPublicKeyApi,
   subscribeAdminPushApi,
   unsubscribeAdminPushApi,
+  fetchPushSubscriptionsApi,
+  fetchMemberPushSubscriptionsApi,
+  subscribeMemberPushApi,
+  unsubscribeMemberPushApi,
 } from "./bookingApi";
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -47,7 +51,7 @@ export async function getCurrentPushEndpoint(): Promise<string | null> {
   }
 }
 
-export async function enableAdminWebPush(deviceLabel?: string): Promise<{
+async function enableWebPush(deviceLabel: string | undefined, owner: "admin" | "member"): Promise<{
   endpoint: string;
 }> {
   if (!isWebPushSupported()) {
@@ -72,10 +76,19 @@ export async function enableAdminWebPush(deviceLabel?: string): Promise<{
 
   const { publicKey } = await fetchVapidPublicKeyApi();
   let subscription = await reg.pushManager.getSubscription();
+  const serverKey=urlBase64ToUint8Array(publicKey);
+  if(subscription){
+    const old=subscription.options.applicationServerKey;
+    const sameKey=old&&new Uint8Array(old).length===serverKey.length&&new Uint8Array(old).every((v,i)=>v===serverKey[i]);
+    const own=await (owner==="admin"?fetchPushSubscriptionsApi():fetchMemberPushSubscriptionsApi());
+    if(!sameKey||!own.subscriptions.some(s=>s.endpoint===subscription!.endpoint)){
+      await subscription.unsubscribe();subscription=null;
+    }
+  }
   if (!subscription) {
     subscription = await reg.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey),
+      applicationServerKey: serverKey,
     });
   }
 
@@ -86,9 +99,9 @@ export async function enableAdminWebPush(deviceLabel?: string): Promise<{
 
   const defaultLabel =
     deviceLabel?.trim() ||
-    `${/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "Điện thoại" : "Máy tính"} Admin`;
+    `${/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "Điện thoại" : "Máy tính"} ${owner==="admin"?"Admin":"Hội viên"}`;
 
-  await subscribeAdminPushApi({
+  await (owner==="admin"?subscribeAdminPushApi:subscribeMemberPushApi)({
     subscription: {
       endpoint: json.endpoint,
       keys: {
@@ -102,13 +115,15 @@ export async function enableAdminWebPush(deviceLabel?: string): Promise<{
   return { endpoint: json.endpoint };
 }
 
-export async function disableCurrentDeviceWebPush(): Promise<void> {
+export function enableAdminWebPush(deviceLabel?:string){return enableWebPush(deviceLabel,"admin");}
+export function enableMemberWebPush(deviceLabel?:string){return enableWebPush(deviceLabel,"member");}
+export async function disableCurrentDeviceWebPush(owner:"admin"|"member"="admin"): Promise<void> {
   if (!isWebPushSupported()) return;
   const reg = await navigator.serviceWorker.getRegistration();
   const sub = await reg?.pushManager.getSubscription();
   if (sub) {
     const endpoint = sub.endpoint;
-    await sub.unsubscribe().catch(() => {});
-    await unsubscribeAdminPushApi(endpoint).catch(() => {});
+    await (owner==="admin"?unsubscribeAdminPushApi(endpoint):unsubscribeMemberPushApi(endpoint));
+    await sub.unsubscribe();
   }
 }
