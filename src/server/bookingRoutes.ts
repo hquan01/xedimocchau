@@ -1550,7 +1550,8 @@ bookingRouter.post("/bookings/lookup", async (req: Request, res: Response) => {
     phone?: string;
     lookupToken?: string;
   };
-  const codeUpper = String(ticketCode || "").trim().toUpperCase();
+  res.set("Cache-Control", "no-store");
+  const codeUpper = String(ticketCode || "").trim().replace(/\s+/g, "").toUpperCase();
   const phoneKey = normalizePhoneKey(phone);
 
   if (!codeUpper && !lookupToken) {
@@ -1686,6 +1687,7 @@ bookingRouter.post("/bookings/request-passenger-change", async (req: Request, re
 // =========================================================================
 
 bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
+  res.set("Cache-Control", "no-store");
   const admin = await requireAdmin(req, res);
   if (!admin) return;
   const store = loadStoreFromDisk();
@@ -2951,13 +2953,14 @@ bookingRouter.delete("/admin/debts/:id", async (req: Request, res: Response) => 
 // 4. ADMIN SECURITY AUTH, PUSH NOTIFICATIONS, ALERTS, AUDIT & BACKUPS
 // =========================================================================
 
-bookingRouter.get("/admin/auth/status", (req: Request, res: Response) => {
+bookingRouter.get("/admin/auth/status", async (req: Request, res: Response) => {
   res.set("Cache-Control", "no-store");
   const cookieSession = verifyAdminCookieSession(req, res);
+  const user = cookieSession ? null : await verifyBearerUser(req);
   return res.json({
     passwordConfigured: isAdminPasswordConfigured(),
-    authenticated: Boolean(cookieSession),
-    email: cookieSession?.email || null,
+    authenticated: Boolean(cookieSession || user?.isAdmin),
+    email: cookieSession?.email || (user?.isAdmin ? user.email : null),
     persistentDays: 30,
   });
 });
