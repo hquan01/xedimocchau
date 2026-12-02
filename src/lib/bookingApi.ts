@@ -243,6 +243,7 @@ export function fetchMyBookingsApi(): Promise<{
   return apiJson(`/api/bookings/my`, {}, "firebase");
 }
 
+export interface TicketLookupPreview {key:string;displayCode:string;type:string;status:string;charterQuoteStatus?:string}
 export async function lookupBookingsApi(payload: {
   ticketCode?: string;
   phone?: string;
@@ -250,8 +251,10 @@ export async function lookupBookingsApi(payload: {
 }): Promise<{
   bookings: Booking[];
   reservedCredits: ReservedDepositCredit[];
+  lookupLimited?:boolean;
+  previews?:TicketLookupPreview[];
 }> {
-  const result = await apiJson<{ bookings: Booking[]; reservedCredits: ReservedDepositCredit[] }>("/api/bookings/lookup", {
+  const result = await apiJson<{ bookings: Booking[]; reservedCredits: ReservedDepositCredit[]; lookupLimited?:boolean; previews?:TicketLookupPreview[] }>("/api/bookings/lookup", {
     method: "POST",
     body: JSON.stringify(payload),
   });
