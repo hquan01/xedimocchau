@@ -242,12 +242,12 @@ export function clearLoginFailures(ipKey: string): void {
   loginFailures.delete(ipKey);
 }
 
-export function signAdminSessionToken(email = "admin@xedimocchau.com"): string {
+export function signAdminSessionToken(email = "admin@xedimocchau.com", epoch = getCurrentSessionEpoch()): string {
   const now = Date.now();
   const payload: AdminSessionPayload = {
     sub: "admin",
     email,
-    epoch: getCurrentSessionEpoch(),
+    epoch,
     iat: now,
     exp: now + ADMIN_SESSION_TTL_MS,
   };
@@ -256,7 +256,7 @@ export function signAdminSessionToken(email = "admin@xedimocchau.com"): string {
   return `${encoded}.${sig}`;
 }
 
-export function verifyAdminSessionToken(token: string): AdminSessionPayload | null {
+export function verifyAdminSessionToken(token: string, epoch = getCurrentSessionEpoch()): AdminSessionPayload | null {
   if (!token || typeof token !== "string") return null;
   const parts = token.split(".");
   if (parts.length !== 2) return null;
@@ -272,7 +272,7 @@ export function verifyAdminSessionToken(token: string): AdminSessionPayload | nu
     const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as AdminSessionPayload;
     if (payload.sub !== "admin") return null;
     if (typeof payload.exp !== "number" || Date.now() > payload.exp) return null;
-    if (payload.epoch !== getCurrentSessionEpoch()) return null; // Revoked by password change!
+    if (payload.epoch !== epoch) return null; // Revoked by password change!
     return payload;
   } catch {
     return null;
@@ -341,13 +341,14 @@ export function clearAdminSessionCookie(req: Request, res: Response): void {
  */
 export function verifyAdminCookieSession(
   req: Request,
-  res?: Response
+  res?: Response,
+  epoch = getCurrentSessionEpoch()
 ): AdminSessionPayload | null {
   const cookies = parseCookies(req);
   const token = cookies[ADMIN_SESSION_COOKIE];
   if (!token) return null;
 
-  const payload = verifyAdminSessionToken(token);
+  const payload = verifyAdminSessionToken(token, epoch);
   if (!payload) return null;
 
   // CSRF defense on cookie-authenticated mutations
@@ -371,7 +372,7 @@ export function verifyAdminCookieSession(
 
   // Sliding renewal so owner stays signed in persistently across days/weeks
   if (res && Date.now() - payload.iat > RENEW_THRESHOLD_MS) {
-    const fresh = signAdminSessionToken(payload.email);
+    const fresh = signAdminSessionToken(payload.email, epoch);
     setAdminSessionCookie(req, res, fresh);
   }
 
