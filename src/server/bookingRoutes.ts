@@ -124,6 +124,7 @@ interface BookingEngineStore {
   memberAccountStates:Record<string,{locked?:boolean;deletionRequestedAt?:string;passwordResetAt?:string}>;
   reservedCredits: Record<string, ReservedDepositCredit>;
   coupons: Record<string, Coupon>;
+  couponsManaged?:boolean;
   limousineConfig: LimousineConfig;
   usedTransactionCodes: Record<string, string[]>; // normalized txCode -> bookingIds
   transactions: FinancialTransaction[];
@@ -1078,25 +1079,8 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
         }
       }
 
-      // 2. Validate Coupon (if present)
-      let appliedCoupon: Coupon | undefined;
-      if (couponCode?.trim()) {
-        const codeUpper = couponCode.trim().toUpperCase();
-        appliedCoupon = Object.values(store.coupons).find(
-          (c) => c.code.toUpperCase() === codeUpper && c.isActive !== false
-        );
-        if (appliedCoupon) {
-          const todayVN = toVietnamDateYYYYMMDD(nowMs);
-          if (appliedCoupon.validFrom && todayVN < appliedCoupon.validFrom) appliedCoupon = undefined;
-          if (appliedCoupon?.validUntil && todayVN > appliedCoupon.validUntil) appliedCoupon = undefined;
-          if (
-            appliedCoupon?.usageLimit &&
-            Number(appliedCoupon.usageCount || 0) >= appliedCoupon.usageLimit
-          ) {
-            appliedCoupon = undefined;
-          }
-        }
-      }
+      // Validate published offer, verified account and prior use on the server.
+      const appliedCoupon=selectMemberCoupon(store,authUser,couponCode);
 
       // 3. Validate Reserved 6-month Deposit Credit (only if matching authenticated user or matching phone)
       let creditToConsume: ReservedDepositCredit | undefined;
@@ -1133,7 +1117,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
         const unitFare = resolveLimousinePrice(leg.payload.travelDate, store.limousineConfig, "standard");
         const baseFareAmount = unitFare * leg.seatCount;
         const couponDiscount = appliedCoupon
-          ? Math.round((baseFareAmount * appliedCoupon.discountPercentage) / 100)
+          ? Math.min(baseFareAmount-1,Math.round((baseFareAmount * appliedCoupon.discountPercentage) / 100))
           : 0;
         const walletVoucher=!appliedWalletVoucher?getBookingWalletVoucher(store,authUser,walletVoucherCode,baseFareAmount):undefined;
         const pointsDiscount=walletVoucher?.value||0;
@@ -1302,8 +1286,12 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
       if (occupied + seats > 6) throw Object.assign(new Error("Khung giờ xe ghép không còn đủ chỗ. Vui lòng chọn giờ khác."), { statusCode: 409 });
       const baseFareAmount=resolveSharedCarPrice(date, DEFAULT_SHARED_CAR_CONFIG)*seats;
       if(authUser)ensureNewWallet(store,authUser);
+      if(req.body?.walletVoucherCode&&req.body?.couponCode)throw Object.assign(new Error("Chỉ áp dụng một voucher hoặc mã ưu đãi cho mỗi đơn."),{statusCode:400});
+      const appliedCoupon=selectMemberCoupon(store,authUser,req.body?.couponCode);
       const walletVoucher=getBookingWalletVoucher(store,authUser,req.body?.walletVoucherCode,baseFareAmount);
-      const totalPrice=baseFareAmount-(walletVoucher?.value||0);
+      const discount=walletVoucher?.value||Math.min(baseFareAmount-1,Math.round(baseFareAmount*(appliedCoupon?.discountPercentage||0)/100));
+      const totalPrice=baseFareAmount-discount;
+      if(appliedCoupon)appliedCoupon.usageCount=Number(appliedCoupon.usageCount||0)+1;
       const id = `sh_${now}_${randomBytes(4).toString("hex")}`;
       if(walletVoucher){walletVoucher.status="used";walletVoucher.bookingId=id;}
       const booking: Booking = {
@@ -1311,7 +1299,7 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
         userId: authUser?.uid || resolveVerifiedGuestOwner(store,phone), bookingDate: new Date(now).toISOString(),
         travelDate: date, departureTime: time, routeSelection: route, passengerName: name,
         passengerPhone: phone, passengerEmail: "", pickupPoint: pickup, dropoffPoint: dropoff,
-        totalPrice, baseFareAmount, discountAmount:walletVoucher?.value||0,couponCode:walletVoucher?.code, requiredDepositAmount: Math.round(totalPrice * 0.5),
+        totalPrice, baseFareAmount, discountAmount:discount,couponCode:walletVoucher?.code||appliedCoupon?.code,couponId:appliedCoupon?.id, requiredDepositAmount: Math.round(totalPrice * 0.5),
         depositAmount: 0, seatCount: seats, seatNumbers: Array.from({ length: seats }, (_, i) => `G${i+1}`),
         status: "awaiting_payment", legType: "single", notes: String(notes || "").trim(),
         lookupToken: randomBytes(16).toString("hex"), holdExpiresAt: new Date(now + HOLD_DURATION_MS).toISOString()
@@ -1483,6 +1471,48 @@ function getBookingWalletVoucher(store:BookingEngineStore,user:VerifiedAuthUser|
   if(v.value>=fare)throw Object.assign(new Error("Giá vé phải lớn hơn mệnh giá voucher."),{statusCode:400});
   return v;
 }
+function couponMember(store:BookingEngineStore,user:VerifiedAuthUser):User {
+  const w=store.memberWallets[user.uid];
+  return {...store.memberProfiles[user.uid],id:user.uid,role:"customer",points:w?Math.max(0,walletBalance(w)):0,rewardedBookingIds:w?Object.keys(w.bookingAwards):[],usedCoupons:Object.values(store.bookings).filter(b=>b.userId===user.uid&&b.couponCode).map(b=>b.couponCode!)} as User;
+}
+function selectMemberCoupon(store:BookingEngineStore,user:VerifiedAuthUser|null,raw:unknown):Coupon|undefined {
+  if(!raw)return undefined;
+  if(typeof raw!=="string"||!user||user.isAdmin)throw Object.assign(new Error("Đăng nhập hội viên để dùng mã ưu đãi."),{statusCode:401});
+  const coupon=Object.values(store.coupons).find(c=>c.code.toUpperCase()===raw.trim().toUpperCase());
+  if(!coupon)throw Object.assign(new Error("Mã ưu đãi không tồn tại hoặc chưa đồng bộ."),{statusCode:400});
+  const decision=couponDecision(coupon,couponMember(store,user));
+  if(!decision.eligible||!Number.isFinite(coupon.discountPercentage)||coupon.discountPercentage<=0||coupon.discountPercentage>100)throw Object.assign(new Error(decision.eligible?"Mức giảm không hợp lệ.":decision.reason),{statusCode:400});
+  return coupon;
+}
+bookingRouter.get("/members/coupons",async(req,res)=>{
+  const user=await verifyBearerUser(req);if(!user||user.isAdmin)return res.status(401).json({error:"Đăng nhập hội viên."});
+  const s=loadStoreFromDisk(),member=couponMember(s,user);
+  res.set("Cache-Control","no-store");
+  return res.json({coupons:Object.values(s.coupons).filter(c=>couponDecision(c,member).eligible).map(({assignedUserIds,...c})=>c)});
+});
+bookingRouter.post("/admin/coupons",async(req,res)=>{
+  const admin=await requireAdmin(req,res);if(!admin)return;
+  const incoming=req.body?.coupons;
+  if(!Array.isArray(incoming)||incoming.length>500)return res.status(400).json({error:"Danh sách ưu đãi không hợp lệ."});
+  try{
+    const coupons=await withStoreLock(s=>{
+      const next:Record<string,Coupon>={},codes=new Set<string>();
+      for(const v of incoming){
+        if(!v||typeof v.id!=="string"||!/^[A-Za-z0-9_-]{1,100}$/.test(v.id)||!Number.isFinite(v.discountPercentage)||v.discountPercentage<=0||v.discountPercentage>100||typeof v.code!=="string"||!/^[A-Z0-9_-]{3,30}$/.test(v.code.toUpperCase())||v.code.startsWith("QTPOINT-")||codes.has(v.code.toUpperCase()))throw Object.assign(new Error("Mã ưu đãi trùng hoặc không hợp lệ."),{statusCode:400});
+        const prior=s.coupons[v.id];
+        if(prior?.usageCount&&prior.code!==v.code)throw Object.assign(new Error("Không đổi mã đã được sử dụng."),{statusCode:409});
+        const code=v.code.toUpperCase();codes.add(code);
+        next[v.id]={id:v.id,code,discountPercentage:v.discountPercentage,title:String(v.title||code).slice(0,90),isActive:v.isActive!==false,isPublished:v.isPublished===true,audience:v.audience,validFrom:v.validFrom,validUntil:v.validUntil,birthdayWindow:v.birthdayWindow,minAge:v.minAge,maxAge:v.maxAge,assignedUserIds:Array.isArray(v.assignedUserIds)?v.assignedUserIds.filter((id:unknown)=>typeof id==="string").slice(0,10000):undefined,usageLimit:v.usageLimit,usageCount:Math.max(0,Number(prior?.usageCount||0),Object.values(s.bookings).filter(b=>b.couponId===v.id).length)};
+      }
+      // Retain the historical counter for an offer that has been used, even if hidden.
+      for(const prior of Object.values(s.coupons))if(!next[prior.id]&&prior.usageCount)next[prior.id]={...prior,isActive:false,isPublished:false};
+      s.coupons=next;s.couponsManaged=true;
+      return Object.values(next);
+    });
+    return res.json({coupons});
+  }catch(e:any){return res.status(Number(e?.statusCode)||500).json({error:e?.message||"Không lưu được ưu đãi."});}
+});
+
 bookingRouter.get("/members/wallet",async(req,res)=>{
   const user=await verifyBearerUser(req);if(!user||user.isAdmin)return res.status(401).json({error:"Đăng nhập hội viên."});
   try{
@@ -1857,6 +1887,7 @@ bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
     drivers: Object.values(store.drivers),
     customerNotes: store.customerNotes,
     members:Object.entries(store.memberProfiles).filter(([,p])=>p.role!=="operator").map(([id,p])=>({id,name:p.name||"Thành viên",phone:p.phone||"",email:p.email||"",role:"customer",walletReady:Boolean(store.memberWallets[id]),walletPoints:store.memberWallets[id]?walletSummary(store.memberWallets[id]).points:null,...store.memberAccountStates?.[id],deletionRequestedAt:store.memberAccountStates?.[id]?.deletionRequestedAt||null,phoneVerifiedAt:store.verifiedMemberPhones[id]?.verifiedAt||null})),
+    coupons:store.couponsManaged||Object.keys(store.coupons).length?Object.values(store.coupons):undefined,
     reservedCredits: Object.values(store.reservedCredits),
     limousineConfig: store.limousineConfig,
     transactions: store.transactions,
@@ -1900,7 +1931,7 @@ bookingRouter.post("/admin/bootstrap-sync", async (req: Request, res: Response) 
         }
       }
     }
-    if (Array.isArray(coupons)) {
+    if (Array.isArray(coupons) && !store.couponsManaged) {
       for (const c of coupons) {
         if (c?.id) store.coupons[c.id] = c;
       }
