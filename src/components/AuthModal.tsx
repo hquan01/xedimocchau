@@ -10,6 +10,7 @@ import { auth, db } from '../firebase';
 import {getEmailForPhone,hasOperatorAccess,normalizeVietnamPhone,rememberPhoneEmail} from '../lib/simpleAuth';
 import { User } from '../types';
 import { ensureMemberWelcomeBonus } from '../lib/memberWelcomeBonus';
+import { fetchMemberProfileApi, saveMemberProfileApi } from '../lib/bookingApi';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -107,7 +108,16 @@ export default function AuthModal({ isOpen, onClose, onLoginSuccess, users }: Au
       };
     }
 
-    onLoginSuccess({ ...profile, role: isAdmin ? 'operator' : 'customer' });
+    try {
+      const saved = await Promise.race([fetchMemberProfileApi(), new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error('profile timeout')),4000))]);
+      profile = {...profile,...saved.profile};
+      if (preferredName || preferredPhone) {
+        const updates = {...(preferredName ? {name:preferredName} : {}), ...(preferredPhone ? {phone:preferredPhone} : {})};
+        profile = {...profile,...updates};
+        void saveMemberProfileApi(updates).catch(err=>console.warn('Member profile save:',err?.message));
+      }
+    } catch (err) { console.warn('Member profile read:',err); }
+    onLoginSuccess({ ...profile, id: account.uid, email: account.email || '', role: isAdmin ? 'operator' : 'customer' });
     onClose();
   };
 
