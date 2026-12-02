@@ -550,7 +550,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   // Navigation & Auth
   const tabFromPath = () => /^\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : /^\/member(?:\/|$)/.test(window.location.pathname) ? 'member' : window.location.hash === '#account' ? 'account' : window.location.hash === '#booking' ? 'booking' : window.location.hash === '#explore' ? 'explore' : 'home';
   const [activeTab, setActiveTab] = useState(tabFromPath);
-  useEffect(() => { if(role === 'admin' && activeTab === 'member') {setActiveTab('admin');window.history.replaceState({},'', '/admin');} }, [role,activeTab]);
+  useEffect(() => { if((role === 'admin' || ownerLoginHint) && activeTab === 'member') {setActiveTab('admin');window.history.replaceState({},'', '/admin');} }, [role,ownerLoginHint,activeTab]);
   useEffect(() => { const sync = () => setActiveTab(tabFromPath()); window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
   const [exploreSubTab, setExploreSubTab] = useState('services'); // services | plan | trust
   const [serviceCat, setServiceCat] = useState('Nổi bật');
