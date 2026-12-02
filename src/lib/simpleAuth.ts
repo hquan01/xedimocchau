@@ -53,15 +53,13 @@ export function isOwnerEmail(email: string | null | undefined): boolean {
 export function isVerifiedOwnerToken(token?: IdTokenResult | null, directEmail?: string | null): boolean {
   if (!token && !directEmail) return false;
   const tokenEmail = String(token?.claims?.email || '').trim().toLowerCase();
-  const rawEmail = String(directEmail || '').trim().toLowerCase();
-  return isOwnerEmail(tokenEmail) || isOwnerEmail(rawEmail);
+  return token?.claims?.email_verified === true && isOwnerEmail(tokenEmail);
 }
 
 export function hasOperatorAccess(token?: IdTokenResult | null, directEmail?: string | null): boolean {
   if (token?.claims?.admin === true || token?.claims?.operator === true) return true;
   const tokenEmail = String(token?.claims?.email || '').trim().toLowerCase();
-  const rawEmail = String(directEmail || '').trim().toLowerCase();
-  return isOwnerEmail(tokenEmail) || isOwnerEmail(rawEmail);
+  return token?.claims?.email_verified === true && isOwnerEmail(tokenEmail);
 }
 
 
