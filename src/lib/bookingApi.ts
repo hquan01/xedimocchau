@@ -279,6 +279,7 @@ export function requestPassengerChangeApi(payload: {
 }
 
 export interface AdminServerState {
+  members?: Array<Pick<User,"id"|"name"|"phone"|"email"|"role"|"phoneVerifiedAt">>;
   bookings: Booking[];
   tripOps: Record<string, TripOperationConfig>;
   vehicles: VehicleItem[];
