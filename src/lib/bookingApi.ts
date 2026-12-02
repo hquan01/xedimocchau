@@ -794,3 +794,7 @@ export function importBackupJsonApi(payload: unknown): Promise<{
     true
   );
 }
+
+export interface DailyWorkItem {id:string;title:string;detail:string;time:string;done:boolean;manual?:boolean;updatedAt?:string}
+export function fetchDailyWorkApi(date:string){return apiJson<{items:DailyWorkItem[]}>("/api/admin/daily-work?date="+encodeURIComponent(date),{},true);}
+export function saveDailyWorkApi(date:string,action:"save"|"delete"|"restore",item:Partial<DailyWorkItem>){return apiJson<{items:DailyWorkItem[]}>("/api/admin/daily-work",{method:"POST",body:JSON.stringify({date,action,item})},true);}
