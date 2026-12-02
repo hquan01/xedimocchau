@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { createServerBooking, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
+import { createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
 import {
   Phone,
   MessageCircle,
@@ -72,7 +72,7 @@ const SHARED_24H_TIMES = [
   '00:00', '01:00', '02:00', '03:00', '04:00', '05:00',
   '06:00', '07:00', '08:00', '09:00', '10:00', '11:00',
   '12:00', '13:00', '14:00', '15:00', '16:00', '17:00',
-  '18:00', '19:00', '20:00', '21:00', '22:00', '23:00', '24:00',
+  '18:00', '19:00', '20:00', '21:00', '22:00', '23:00',
 ];
 
 const HN_DISTRICTS = [
@@ -577,7 +577,7 @@ export default function QTMocChauDemo() {
   const [tripOverrides, setTripOverrides] = useState(saved?.tripOverrides || {});
   const [offlineLocks, setOfflineLocks] = useState(saved?.offlineLocks || {});
   // Never seed a live booking system with a fictional demo ticket.
-  const [tickets, setTickets] = useState([]);
+  const [tickets, setTickets] = useState(() => Array.isArray(saved?.tickets) ? saved.tickets.filter(t => t.serverBookingId && t.ticketCode && t.passengerPhone).map(t => ({...t, status: t.status, history: t.history || []})) : []);
   const [customers, setCustomers] = useState([]);
   const [promos, setPromos] = useState([]);
   const [ecosystem, setEcosystem] = useState(saved?.ecosystem || INITIAL_ECOSYSTEM);
@@ -725,7 +725,7 @@ export default function QTMocChauDemo() {
     try {
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ pricing, holidays, tripOverrides, offlineLocks, tickets, customers, promos, ecosystem, trustPartners, plan })
+        JSON.stringify({ pricing, holidays, tripOverrides, offlineLocks, tickets: tickets.filter(t => t.serverBookingId).slice(0, 75), promos, ecosystem, trustPartners, plan })
       );
     } catch {
       // ignore
@@ -828,7 +828,7 @@ export default function QTMocChauDemo() {
     return times.map((time) => {
       const id = `${svc}-${dir}-${dateStr}-${time}`;
       const ov = tripOverrides[id] || {};
-      const cap = ov.capacity ?? (svc === 'shared' ? 7 : 11);
+      const cap = ov.capacity ?? (svc === 'shared' ? 6 : 11);
       const locked = ov.locked ?? false;
       const offline = Number(offlineLocks[id]) || 0;
       const booked = tickets
@@ -936,6 +936,28 @@ export default function QTMocChauDemo() {
     address: address.trim() || 'Trung tâm thị trấn Mộc Châu',
   });
 
+  const toServerTicket = (b) => ({
+          id: b.id, serverBookingId: b.id, ticketCode: b.ticketCode || b.charterRequestCode || b.id,
+          charterRequestCode: b.charterRequestCode, charterVehicle: b.charterVehicle, charterQuoteStatus: b.charterQuoteStatus, charterQuoteAmount: b.charterQuoteAmount, charterQuoteMessage: b.charterQuoteMessage,
+          legType: b.legType === 'outbound' ? 'Chiều đi' : b.legType === 'return' ? 'Chiều về' : 'Một chiều',
+          serviceType: b.type === 'shared_car' ? 'shared' : b.type === 'private_charter' ? 'charter' : 'limousine',
+          tripId: `${b.type === 'shared_car' ? 'shared' : 'limousine'}-${String(b.routeSelection).startsWith('Mộc Châu') || b.routeSelection === 'MC_HN' ? 'MC_HN' : 'HN_MC'}-${b.travelDate}-${b.departureTime}`, direction: b.routeSelection,
+          routeLabel: b.type === 'private_charter' ? 'Bao xe riêng · Theo lộ trình khách yêu cầu' : (b.routeSelection === 'MC_HN' || String(b.routeSelection).startsWith('Mộc Châu')) ? 'Mộc Châu → Hà Nội' : 'Hà Nội → Mộc Châu',
+          date: b.travelDate, time: b.departureTime || '', seats: b.seatCount || 1,
+          passengerName: b.passengerName, passengerPhone: b.passengerPhone,
+          pickupLabel: b.pickupPoint, dropoffLabel: b.dropoffPoint,
+          baseFareTotal: b.baseFareAmount || b.totalPrice, surchargeTotal: (b.pickupSurcharge || 0) + (b.dropoffSurcharge || 0),
+          promoDiscount: b.discountAmount || 0, finalTotal: b.totalPrice || b.charterQuoteAmount || 0,
+          depositRequired: b.requiredDepositAmount || Math.round((b.totalPrice || 0) * 0.5),
+          depositPaid: b.depositAmount || 0,
+          status: b.status === 'confirmed' || b.status === 'success' ? TICKET_STATUSES.CONFIRMED
+            : b.status === 'completed' ? TICKET_STATUSES.COMPLETED
+            : b.status === 'cancelled' ? TICKET_STATUSES.CANCELLED
+            : b.status === 'payment_invalid' ? TICKET_STATUSES.PAYMENT_INVALID
+            : b.status === 'pending_admin_confirmation' ? TICKET_STATUSES.PENDING_ADMIN : TICKET_STATUSES.PENDING_PAYMENT,
+          note: b.notes || '', holdExpiresAt: b.holdExpiresAt, history: (b.statusHistory || []).map(h => ({at: h.at, text: h.note || h.status})),
+        });
+
   const handleSubmitBooking = async (e) => {
     e.preventDefault();
     if (Number(captchaInput) !== captcha.a + captcha.b) {
@@ -957,19 +979,34 @@ export default function QTMocChauDemo() {
           dropoffPoint: charterDropoff.trim(), notes: passengerNote.trim(),
         });
         const requestCode = result.booking.charterRequestCode || result.booking.id;
+        setTickets(prev => [toServerTicket(result.booking), ...prev.filter(t => t.id !== result.booking.id)]);
         resetTransientInputs(false);
         setRecentCharterRequestCode(requestCode);
         setGuestCodeLookup(requestCode);
         setGuestPhoneLookup(passengerPhone.trim());
+        setActiveTab('account');
         showToast('success', 'Đã gửi yêu cầu báo giá bao xe. Chưa tạo vé và chưa thu tiền.');
       } catch (error) { showToast('error', error?.message || 'Chưa gửi được yêu cầu báo giá. Vui lòng thử lại.'); }
       return;
     }
     if (serviceType === 'shared') {
-      const details = `YÊU CẦU ĐẶT XE GHÉP 24/24\\nHọ tên: ${passengerName.trim()}\\nSĐT: ${passengerPhone.trim()}\\nNgày đi: ${outDate} - ${outTime}\\nChiều: ${outDirection === 'HN_MC' ? 'Hà Nội → Mộc Châu' : 'Mộc Châu → Hà Nội'}\\nSố ghế: ${outSeats}\\nĐiểm đón: ${outDirection === 'HN_MC' ? outHnAddress || outHnDistrict : outMcAddress}\\nGhi chú: ${passengerNote.trim()}`;
-      try { await navigator.clipboard.writeText(details); } catch { /* clipboard may be unavailable */ }
-      window.open(BRAND.zaloLink, '_blank', 'noopener,noreferrer');
-      showToast('info', 'Đã mở Zalo QT Limousine. Nội dung yêu cầu đã được sao chép để gửi tư vấn; xe ghép chưa nhận đặt chỗ tự động.');
+      if (isRoundTrip) { showToast('error', 'Vui lòng đặt từng chiều xe ghép riêng.'); return; }
+      if (!outHnAddress.trim() || !outMcAddress.trim()) { showToast('error', 'Vui lòng nhập địa chỉ đón/trả tại Hà Nội và Mộc Châu.'); return; }
+      try {
+        const response = await createSharedBookingApi({
+          passengerName: passengerName.trim(), passengerPhone: passengerPhone.trim(),
+          travelDate: outDate, departureTime: outTime, routeSelection: outDirection, seatCount: Number(outSeats),
+          pickupPoint: outDirection === 'HN_MC' ? outHnAddress.trim() : outMcAddress.trim(),
+          dropoffPoint: outDirection === 'HN_MC' ? outMcAddress.trim() : outHnAddress.trim(), notes: passengerNote.trim()
+        });
+        const created = (response.bookings || []).map(toServerTicket);
+        if (!created.length) throw new Error('Máy chủ chưa trả về mã vé.');
+        setTickets(prev => [...created, ...prev.filter(t => !created.some(b => b.id === t.id))]);
+        resetTransientInputs(false);
+        const codes = created.map(t => t.ticketCode);
+        setRecentTicketCodes(codes); setPaymentModalTickets(created); setPaymentModalCodes(codes);
+        showToast('success', 'Đã tạo vé xe ghép. Vui lòng chuyển khoản cọc 50%.');
+      } catch (error) { showToast('error', error?.message || 'Chưa tạo được vé xe ghép.'); }
       return;
     }
     if (selectedVoucher) {
@@ -1021,33 +1058,7 @@ export default function QTMocChauDemo() {
     };
     try {
       const response = await createServerBooking(payload);
-      const created = (response.bookings || []).map((booking) => ({
-        id: booking.id,
-        serverBookingId: booking.id,
-        ticketCode: booking.ticketCode,
-        legType: booking.legType === 'outbound' ? 'Chiều đi' : booking.legType === 'return' ? 'Chiều về' : 'Một chiều',
-        serviceType: 'limousine',
-        tripId: `limousine-${booking.routeSelection}-${booking.travelDate}-${booking.departureTime}`,
-        direction: booking.routeSelection,
-        routeLabel: booking.routeSelection === 'HN_MC' ? 'Hà Nội → Mộc Châu' : 'Mộc Châu → Hà Nội',
-        date: booking.travelDate,
-        time: booking.departureTime,
-        seats: booking.seatCount,
-        passengerName: booking.passengerName,
-        passengerPhone: booking.passengerPhone,
-        pickupLabel: booking.pickupPoint,
-        dropoffLabel: booking.dropoffPoint,
-        baseFareTotal: booking.baseFareAmount || booking.totalPrice,
-        surchargeTotal: Number(booking.pickupSurcharge || 0) + Number(booking.dropoffSurcharge || 0),
-        promoDiscount: booking.discountAmount || 0,
-        finalTotal: booking.totalPrice,
-        depositRequired: booking.requiredDepositAmount,
-        depositPaid: booking.depositAmount || 0,
-        status: TICKET_STATUSES.PENDING_PAYMENT,
-        holdExpiresAt: booking.holdExpiresAt,
-        note: booking.notes || passengerNote.trim(),
-        history: [{ at: 'Vừa xong', text: 'Đã tạo vé trên hệ thống máy chủ — giữ chỗ 10 phút' }],
-      }));
+      const created = (response.bookings || []).map(toServerTicket);
       if (!created.length) throw new Error('Máy chủ chưa trả về mã vé.');
       setTickets((prev) => [...created, ...prev]);
       resetTransientInputs(false);
@@ -1062,7 +1073,7 @@ export default function QTMocChauDemo() {
   };
 
   const confirmBillSent = async (codes) => {
-    const selectedTickets = tickets.filter((ticket) => codes.includes(ticket.ticketCode));
+    const selectedTickets = [...paymentModalTickets, ...tickets].filter((ticket, index, list) => codes.includes(ticket.ticketCode) && list.findIndex(t => t.ticketCode === ticket.ticketCode) === index);
     const bookingIds = selectedTickets.map((ticket) => ticket.serverBookingId || ticket.id).filter(Boolean);
     if (!bookingIds.length || bookingIds.length !== selectedTickets.length) {
       showToast('error', 'Không tìm thấy mã đặt vé trên máy chủ. Vui lòng liên hệ QT Limousine.');
@@ -1119,28 +1130,9 @@ export default function QTMocChauDemo() {
       try {
         const result = await lookupBookingsApi({ ticketCode: codeQ, phone: phoneQ });
         if (!active) return;
-        const rows = (result.bookings || []).map((b) => ({
-          id: b.id, serverBookingId: b.id, ticketCode: b.ticketCode || b.charterRequestCode || b.id,
-          charterRequestCode: b.charterRequestCode, charterVehicle: b.charterVehicle, charterQuoteStatus: b.charterQuoteStatus, charterQuoteAmount: b.charterQuoteAmount, charterQuoteMessage: b.charterQuoteMessage,
-          legType: b.legType === 'outbound' ? 'Chiều đi' : b.legType === 'return' ? 'Chiều về' : 'Một chiều',
-          serviceType: b.type === 'shared_car' ? 'shared' : b.type === 'private_charter' ? 'charter' : 'limousine',
-          tripId: b.id, direction: b.routeSelection || 'HN_MC',
-          routeLabel: b.type === 'private_charter' ? 'Bao xe riêng · Theo lộ trình khách yêu cầu' : b.routeSelection === 'MC_HN' ? 'Mộc Châu → Hà Nội' : 'Hà Nội → Mộc Châu',
-          date: b.travelDate, time: b.departureTime || '', seats: b.seatCount || 1,
-          passengerName: b.passengerName, passengerPhone: b.passengerPhone,
-          pickupLabel: b.pickupPoint, dropoffLabel: b.dropoffPoint,
-          baseFareTotal: b.baseFareAmount || b.totalPrice, surchargeTotal: (b.pickupSurcharge || 0) + (b.dropoffSurcharge || 0),
-          promoDiscount: b.discountAmount || 0, finalTotal: b.totalPrice || b.charterQuoteAmount || 0,
-          depositRequired: b.requiredDepositAmount || Math.round((b.totalPrice || 0) * 0.5),
-          depositPaid: b.depositAmount || 0,
-          status: b.status === 'confirmed' || b.status === 'success' ? TICKET_STATUSES.CONFIRMED
-            : b.status === 'completed' ? TICKET_STATUSES.COMPLETED
-            : b.status === 'cancelled' ? TICKET_STATUSES.CANCELLED
-            : b.status === 'payment_invalid' ? TICKET_STATUSES.PAYMENT_INVALID
-            : b.status === 'pending_admin_confirmation' ? TICKET_STATUSES.PENDING_ADMIN : TICKET_STATUSES.PENDING_PAYMENT,
-          note: b.notes || '', history: [],
-        }));
+        const rows = (result.bookings || []).map(toServerTicket);
         setGuestLookupTickets(rows);
+        setTickets(prev => [...rows, ...prev.filter(t => !rows.some(b => b.id === t.id))]);
       } catch (error) {
         if (active) showToast('error', error?.message || 'Không tra cứu được vé. Vui lòng kiểm tra lại mã vé hoặc số điện thoại.');
       } finally {
@@ -1149,6 +1141,26 @@ export default function QTMocChauDemo() {
     }, 350);
     return () => { active = false; window.clearTimeout(handle); };
   }, [guestCodeLookup, guestPhoneLookup]);
+  // Refresh this browser's existing tickets via code + phone; never query by phone alone.
+  useEffect(() => {
+    if (activeTab !== 'account') return;
+    let live = true;
+    const refresh = async () => {
+      const candidates = tickets.filter(t => t.serverBookingId && t.ticketCode && t.passengerPhone).slice(0, 10);
+      const results = await Promise.allSettled(candidates.map(t => lookupBookingsApi({ticketCode: t.ticketCode, phone: t.passengerPhone})));
+      if (!live) return;
+      const fresh = results.flatMap(r => r.status === 'fulfilled' ? (r.value.bookings || []).map(toServerTicket) : []);
+      if (!fresh.length) return;
+      const confirmed = fresh.find(b => b.status === TICKET_STATUSES.CONFIRMED && candidates.some(t => t.id === b.id && t.status !== b.status));
+      if (confirmed) showToast('success', 'Vé ' + confirmed.ticketCode + ' đã được nhà xe xác nhận!');
+      setTickets(prev => prev.map(t => fresh.find(b => b.id === t.id) || t));
+      setGuestLookupTickets(prev => prev.map(t => fresh.find(b => b.id === t.id) || t));
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30000);
+    return () => { live = false; window.clearInterval(timer); };
+  }, [activeTab, tickets.map(t => t.id + ':' + t.status + ':' + (t.charterQuoteStatus || '')).join('|')]);
+
   const guestLookupResult = useMemo(() => ({
     list: guestLookupTickets,
     phoneOnly: false,
@@ -1211,7 +1223,7 @@ export default function QTMocChauDemo() {
         <div className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
           <div>
             <span className="text-stone-500 block">Tổng tiền vé</span>
-            <strong className="text-sm text-stone-900">{isCharterRequest && t.charterQuoteStatus !== 'quoted' ? 'Đang chờ báo giá' : formatVND(t.finalTotal)}</strong>
+            <strong className="text-sm text-stone-900">{isCharterRequest && t.charterQuoteStatus !== 'quoted' ? 'Đang chờ báo giá' : formatVND(t.charterQuoteAmount || t.finalTotal)}</strong>
           </div>
           <div>
             <span className="text-[#064E3B] block font-bold">Tiền cọc (50%)</span>
@@ -2504,103 +2516,17 @@ export default function QTMocChauDemo() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               {/* ĐĂNG NHẬP / ĐĂNG KÝ / QUÊN MK */}
               <div className="lg:col-span-5 bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[{ id: 'login', l: 'Đăng nhập' }, { id: 'register', l: 'Đăng ký' }, { id: 'forgot', l: 'Quên MK' }].map((m) => (
-                    <button key={m.id} type="button" onClick={() => setAuthMode(m.id)} className={`min-h-[36px] rounded-xl font-black border ${authMode === m.id ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-[#FAFAF7] border-stone-200'}`}>
-                      {m.l}
-                    </button>
-                  ))}
-                </div>
-
-                {authMode === 'login' && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const clean = authPhone.replace(/\D/g, '');
-                      const pass = authPass.trim();
-                      if (clean === BRAND.adminPhone.replace(/\D/g, '')) {
-                        // Admin sign-in is handled by the existing server-authenticated operator portal.
-                        window.location.assign('/admin');
-                        return;
-                      }
-                      const found = customers.find((c) => c.phone.replace(/\D/g, '') === clean && c.password === pass);
-                      if (!found) return showToast('error', 'SĐT hoặc mật khẩu chưa đúng.');
-                      setCurrentMemberPhone(found.phone);
-                      resetTransientInputs(false);
-                      showToast('success', `Chào mừng ${found.name}!`);
-                    }}
-                    className="space-y-2.5"
-                  >
-                    <p className="text-[11px] text-stone-500">Đăng nhập hội viên bằng SĐT & mật khẩu. Đăng nhập Admin sẽ được bật sau khi kết nối xác thực máy chủ an toàn.</p>
-                    <input type="tel" placeholder="Số điện thoại..." value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
-                    <input type="password" placeholder="Mật khẩu..." value={authPass} onChange={(e) => setAuthPass(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
-                    <button type="submit" className="w-full min-h-[42px] rounded-2xl bg-[#064E3B] text-white font-black">Đăng nhập</button>
-                  </form>
-                )}
-
-                {authMode === 'register' && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const clean = authPhone.replace(/\D/g, '');
-                      if (!authName.trim() || clean.length < 9 || authPass.trim().length < 4) return showToast('error', 'Nhập đủ Họ tên, SĐT (≥ 9 số) và Mật khẩu (≥ 4 ký tự).');
-                      if (clean === BRAND.adminPhone || customers.some((c) => c.phone.replace(/\D/g, '') === clean)) return showToast('error', 'SĐT này đã tồn tại.');
-                      const nc = {
-                        name: authName.trim(),
-                        phone: clean,
-                        password: authPass.trim(),
-                        points: 10,
-                        confirmedTicketsCount: 0,
-                        completedTripsCount: 0,
-                        totalPaid: 0,
-                        vouchers: [],
-                        pointHistory: [{ at: 'Vừa xong', reason: 'Quà chào mừng Hội viên mới', delta: 10 }],
-                      };
-                      setCustomers((p) => [nc, ...p]);
-                      setCurrentMemberPhone(clean);
-                      resetTransientInputs(false);
-                      showToast('success', 'Đăng ký Hội viên thành công! Tặng +10 điểm.');
-                    }}
-                    className="space-y-2.5"
-                  >
-                    <input type="text" placeholder="Họ và tên..." value={authName} onChange={(e) => setAuthName(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
-                    <input type="tel" placeholder="Số điện thoại..." value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
-                    <input type="password" placeholder="Tạo mật khẩu..." value={authPass} onChange={(e) => setAuthPass(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
-                    <button type="submit" className="w-full min-h-[42px] rounded-2xl bg-[#064E3B] text-white font-black">Đăng ký Hội viên (+10 điểm)</button>
-                  </form>
-                )}
-
-                {authMode === 'forgot' && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const clean = authPhone.replace(/\D/g, '');
-                      const found = customers.find((c) => c.phone.replace(/\D/g, '') === clean);
-                      if (!found) return showToast('error', 'Không tìm thấy tài khoản với SĐT này.');
-                      const v = forgotVerify.trim().toLowerCase();
-                      const ok = (v.length >= 2 && found.name.toLowerCase().includes(v)) || tickets.some((t) => t.passengerPhone.replace(/\D/g, '') === clean && t.ticketCode.toLowerCase() === v);
-                      if (!ok) return showToast('error', 'Họ tên hoặc Mã vé xác minh chưa khớp.');
-                      if (forgotNewPass.trim().length < 4) return showToast('error', 'Mật khẩu mới tối thiểu 4 ký tự.');
-                      setCustomers((p) => p.map((c) => (c.phone === found.phone ? { ...c, password: forgotNewPass.trim() } : c)));
-                      setCurrentMemberPhone(found.phone);
-                      resetTransientInputs(false);
-                      showToast('success', 'Đã đặt lại mật khẩu & đăng nhập!');
-                    }}
-                    className="space-y-2.5"
-                  >
-                    <input type="tel" placeholder="SĐT đã đăng ký..." value={authPhone} onChange={(e) => setAuthPhone(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
-                    <input type="text" placeholder="Họ tên đăng ký hoặc Mã vé đã đặt..." value={forgotVerify} onChange={(e) => setForgotVerify(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
-                    <input type="password" placeholder="Mật khẩu mới..." value={forgotNewPass} onChange={(e) => setForgotNewPass(e.target.value)} className="w-full min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7]" />
-                    <button type="submit" className="w-full min-h-[42px] rounded-2xl bg-[#064E3B] text-white font-black">Đặt lại mật khẩu</button>
-                  </form>
-                )}
+                <h2 className="text-lg font-black text-[#064E3B]">Hội viên QT Limousine</h2>
+                <p className="text-stone-600 leading-relaxed">Đăng nhập hoặc đăng ký tài khoản chính thức để quản lý hồ sơ, chỉnh sửa thông tin liên hệ và xem lịch sử vé.</p>
+                <a href="/member" className="block text-center min-h-[44px] py-3 rounded-xl bg-[#064E3B] text-white font-black">Đăng nhập / Đăng ký hội viên</a>
+                <a href="/admin" className="block text-center py-3 rounded-xl border border-emerald-200 text-[#064E3B] font-bold">Trang quản lý nhà xe</a>
               </div>
 
               {/* TRA CỨU VÉ 1 TRONG 2 (MÃ VÉ HOẶC SĐT) */}
               <div className="lg:col-span-7 bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
                 <div>
                   <h2 className="text-sm font-black text-[#064E3B]">Tra cứu vé điện tử (Không cần đăng nhập)</h2>
-                  <p className="text-[11px] text-stone-500">Chỉ cần nhập <strong>Mã đặt vé</strong> HOẶC <strong>Số điện thoại</strong> (1 trong 2). Tra bằng SĐT sẽ tự ẩn số nhà để bảo mật.</p>
+                  <p className="text-[11px] text-stone-500">Nhập <strong>mã vé hoặc mã yêu cầu</strong> và <strong>số điện thoại đặt vé</strong> để bảo mật thông tin.</p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <input type="text" placeholder="Mã vé / mã yêu cầu (VD: QT... hoặc YC...)..." value={guestCodeLookup} onChange={(e) => setGuestCodeLookup(e.target.value.toUpperCase())} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] uppercase font-bold" />
@@ -2616,6 +2542,7 @@ export default function QTMocChauDemo() {
                   </div>
                 )}
               </div>
+              {tickets.length > 0 && <section className="lg:col-span-12 space-y-3"><h2 className="text-base font-black text-[#064E3B]">Lịch sử vé trên thiết bị này</h2><p className="text-stone-500">Đăng nhập hội viên để xem lịch sử theo tài khoản. Trạng thái vé được đồng bộ khi mở trang.</p>{[...tickets].sort((a,b) => (b.date + ' ' + b.time).localeCompare(a.date + ' ' + a.time)).map(t => renderTicketCard(t, {hideAddress:false}))}</section>}
             </div>
           ) : (
             /* TRANG HỘI VIÊN CÁ NHÂN NÂNG CẤP */
