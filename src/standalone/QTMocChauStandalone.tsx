@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
+import { auth } from '../firebase';
+import { onAuthStateChanged } from 'firebase/auth';
+import { fetchMemberWalletApi, type MemberWalletView, fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
 import {
   Phone,
   MessageCircle,
@@ -692,6 +694,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState('');
   const [selectedVoucher, setSelectedVoucher] = useState('');
+  const [memberWallet,setMemberWallet]=useState<MemberWalletView|null>(null);
+  const [walletRefresh,setWalletRefresh]=useState(0);
+  useEffect(()=>{let live=true;const unsub=onAuthStateChanged(auth,user=>{setMemberWallet(null);setSelectedVoucher('');if(user&&activeTab==='booking')void fetchMemberWalletApi().then(w=>{if(live&&auth.currentUser?.uid===user.uid)setMemberWallet(w)}).catch(()=>{});});return()=>{live=false;unsub()}},[activeTab,walletRefresh]);
   const [captcha, setCaptcha] = useState(() => randomCaptcha());
   const [captchaInput, setCaptchaInput] = useState('');
 
@@ -888,8 +893,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       ? Math.round((grossTotal * activePromoObj.value) / 100)
       : activePromoObj.value
     : 0;
-  const voucherObj = activeCustomer?.vouchers?.find((v) => !v.used && v.code === selectedVoucher);
-  const voucherCut = voucherObj ? voucherObj.discount : 0;
+  const voucherObj = memberWallet?.vouchers.find(v=>v.status==='available'&&v.code===selectedVoucher);
+  const voucherCut = voucherObj?.value||0;
   const finalTotal = Math.max(0, grossTotal - promoCut - voucherCut);
   const deposit50 = Math.round(finalTotal * 0.5);
   const remaining50 = Math.max(0, finalTotal - deposit50);
@@ -1025,9 +1030,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           passengerName: passengerName.trim(), passengerPhone: passengerPhone.trim(),
           travelDate: outDate, departureTime: outTime, routeSelection: outDirection, seatCount: Number(outSeats),
           pickupPoint: outDirection === 'HN_MC' ? outHnAddress.trim() : outMcAddress.trim(),
-          dropoffPoint: outDirection === 'HN_MC' ? outMcAddress.trim() : outHnAddress.trim(), notes: passengerNote.trim()
+          dropoffPoint: outDirection === 'HN_MC' ? outMcAddress.trim() : outHnAddress.trim(), notes: passengerNote.trim(), walletVoucherCode:selectedVoucher||undefined
         });
-        setTripRefresh(n => n + 1);
+        setTripRefresh(n => n + 1);setWalletRefresh(n=>n+1);
         const created = (response.bookings || []).map(toServerTicket);
         if (!created.length) throw new Error('Máy chủ chưa trả về mã vé.');
         setTickets(prev => [...created, ...prev.filter(t => !created.some(b => b.id === t.id))]);
@@ -1038,10 +1043,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       } catch (error) { setBookingError(error?.message || 'Chưa tạo được vé xe ghép.'); showToast('error', error?.message || 'Chưa tạo được vé xe ghép.'); } finally { submitLock.current = false; setBookingBusy(false); }
       return;
     }
-    if (selectedVoucher) {
-      showToast('error', 'Voucher hội viên chưa được đồng bộ với máy chủ đặt vé. Vui lòng bỏ chọn voucher trước khi đặt vé.');
-      return;
-    }
+    if (selectedVoucher && (!voucherObj || appliedPromo.trim())) {showToast('error','Chọn một voucher hợp lệ hoặc một mã ưu đãi, không dùng đồng thời.');return;}
     const selOut = outTrips.find((t) => t.time === outTime);
     if (!selOut || selOut.locked || selOut.remaining < outSeats || isPastSlot(outDate, selOut.time)) {
       showToast('error', 'Khung giờ chiều đi đã qua, bị khóa hoặc không đủ ghế trống.');
@@ -1066,6 +1068,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       passengerPhone: passengerPhone.trim(),
       notes: passengerNote.trim(),
       couponCode: appliedPromo.trim() || undefined,
+      walletVoucherCode:selectedVoucher||undefined,
       outbound: {
         travelDate: outDate,
         departureTime: selOut.time,
@@ -1088,7 +1091,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     submitLock.current = true; setBookingBusy(true);
       try {
       const response = await createServerBooking(payload);
-      setTripRefresh(n => n + 1);
+      setTripRefresh(n => n + 1);setWalletRefresh(n=>n+1);
       const created = (response.bookings || []).map(toServerTicket);
       if (!created.length) throw new Error('Máy chủ chưa trả về mã vé.');
       setTickets((prev) => [...created, ...prev]);
@@ -1934,9 +1937,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                           </button>
                         </div>
                         <select value={selectedVoucher} onChange={(e) => setSelectedVoucher(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7] font-bold">
-                          <option value="">{activeCustomer ? '-- Chọn Voucher Hội viên --' : '-- Đăng nhập để dùng Voucher --'}</option>
-                          {(activeCustomer?.vouchers || []).filter((v) => !v.used).map((v) => (
-                            <option key={v.code} value={v.code}>{v.code} (-{formatVND(v.discount)})</option>
+                          <option value="">{memberWallet?.ready ? '-- Chọn Voucher Hội viên --' : '-- Đăng nhập / đối soát ví để dùng Voucher --'}</option>
+                          {(memberWallet?.vouchers || []).filter(v=>v.status==='available').map((v) => (
+                            <option key={v.code} value={v.code}>{v.code} (-{formatVND(v.value)})</option>
                           ))}
                         </select>
                       </div>
