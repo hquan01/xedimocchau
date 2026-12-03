@@ -284,7 +284,7 @@ async function verifyBearerUser(req: Request): Promise<VerifiedAuthUser | null> 
   const adminSvc = getFirebaseAdminServices();
   if (adminSvc) {
     try {
-      const decoded = await adminSvc.auth.verifyIdToken(idToken);
+      const decoded = await adminSvc.auth.verifyIdToken(idToken, true);
       const email = String(decoded.email || "").trim().toLowerCase();
       const isAdmin =
         decoded.admin === true ||
@@ -1574,6 +1574,71 @@ bookingRouter.post("/admin/bookings/confirm-payment", async (req: Request, res: 
     return res.status(Number(err?.statusCode) || 500).json({
       error: err?.message || "Lỗi xác nhận thanh toán.",
     });
+  }
+});
+
+// Administrative removal requires server-side authorization and never removes paid tickets.
+bookingRouter.post("/admin/bookings/remove-unpaid", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const id = req.body?.bookingId;
+    const action = req.body?.action;
+    if (typeof id !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(id) || !["cancel", "delete"].includes(action)) return res.status(400).json({error:"Yêu cầu không hợp lệ."});
+    const svc = getFirebaseAdminServices();
+    if (!svc) return res.status(503).json({error:"Máy chủ chưa cấu hình quyền quản lý Firebase."});
+    const ref = svc.db.collection("bookings").doc(id);
+    await withStoreLock(async store => {
+      const local = store.bookings[id];
+      const updated = await svc.db.runTransaction(async tx => {
+        const snap = await tx.get(ref);
+        const remote = snap.data() as Booking | undefined;
+        const bk = remote || local;
+        if (!bk) throw Object.assign(new Error("Không tìm thấy vé."), {statusCode:404});
+        for (const item of [remote, local]) {
+          if (!item) continue;
+          const status = normalizeBookingStatus(item.status, item.paymentReported);
+          if (!["awaiting_payment","payment_invalid","cancelled","expired"].includes(status) || item.paymentReported || Number(item.depositAmount || 0) > 0 || Number(item.actualAmountReceived || 0) > 0) {
+            throw Object.assign(new Error("Vé có thanh toán hoặc cần đối soát; hãy xử lý theo chính sách hủy/bảo lưu."), {statusCode:409});
+          }
+        }
+        if (action === "delete") { tx.delete(ref); return null; }
+        const next: Booking = {...bk, status:"cancelled", statusHistory:appendStatusHistory(bk.statusHistory,{status:"cancelled",at:new Date().toISOString(),by:admin.email || admin.uid,note:"Admin hủy đơn chưa thanh toán"})};
+        tx.set(ref, next, {merge:true});
+        return next;
+      });
+      if (updated) store.bookings[id] = updated;
+      else delete store.bookings[id];
+    });
+    return res.json({success:true});
+  } catch (err:any) {
+    return res.status(Number(err?.statusCode)||500).json({error:err?.message||"Không xử lý được đơn."});
+  }
+});
+
+bookingRouter.post("/admin/members/delete", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const uid = req.body?.uid;
+    if (typeof uid !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(uid) || uid === admin.uid) return res.status(400).json({error:"Tài khoản không hợp lệ."});
+    const svc = getFirebaseAdminServices();
+    if (!svc) return res.status(503).json({error:"Máy chủ chưa cấu hình quyền quản lý Firebase."});
+    const profile = svc.db.collection("users").doc(uid);
+    const data = (await profile.get()).data();
+    const identity = await svc.auth.getUser(uid).catch((err:any) => {if(err?.code==="auth/user-not-found") return null; throw err;});
+    if (["admin","operator"].includes(String(data?.role)) || identity?.customClaims?.admin || identity?.customClaims?.operator || [data?.email,identity?.email].some(e=>OWNER_EMAILS.includes(String(e||"").toLowerCase()))) return res.status(403).json({error:"Không được xóa tài khoản quản trị."});
+    if (identity) {
+      await svc.auth.updateUser(uid,{disabled:true});
+      await svc.auth.revokeRefreshTokens(uid);
+      await svc.auth.deleteUser(uid);
+    }
+    const aliases = await svc.db.collection("phone_login_aliases").where("uid","==",uid).get();
+    for (const alias of aliases.docs) await svc.db.runTransaction(async tx=>{const current=await tx.get(alias.ref); if(current.data()?.uid===uid) tx.delete(alias.ref);});
+    await profile.delete();
+    return res.json({success:true});
+  } catch(err:any) {
+    return res.status(500).json({error:"Chưa xóa hoàn toàn tài khoản. Vui lòng thử lại hoặc kiểm tra cấu hình máy chủ."});
   }
 });
 
