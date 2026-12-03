@@ -46,6 +46,10 @@
     {
       "path": "/api/cron/member-reminders",
       "schedule": "0 17 * * *"
+    },
+    {
+      "path": "/api/cron/cms-migration",
+      "schedule": "0 9 * * *"
     }
   ]
 }
