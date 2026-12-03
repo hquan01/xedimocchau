@@ -492,13 +492,54 @@ async function readPublicCms(kind:string){
  }while(token);
  return {groups};
 }
+// A separate public-content archive uses the existing data repository.
+// No booking, member, or private data is included. Never archive a failed read.
+type PublicCmsArchive={data:any,at:number};
+async function publicCmsArchiveRequest(kind:string,method:"GET"|"PUT",body?:any){
+ if(kind!=="site"&&kind!=="community")throw Error("Unknown CMS resource");
+ const cfg=getGitHubStoreConfig();
+ const url="https://api.github.com/repos/"+cfg.repo+"/contents/github-data/public-cms/"+kind+".json"+(method==="GET"?"?ref="+encodeURIComponent(cfg.branch):"");
+ return fetch(url,{method,headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"QT-Public-CMS"},signal:AbortSignal.timeout(6500),...(body?{body:JSON.stringify(body)}:{})});
+}
+async function getPublicCmsArchive(kind:string):Promise<{entry:PublicCmsArchive,sha:string}|null>{
+ const r=await publicCmsArchiveRequest(kind,"GET");
+ if(r.status===404)return null;
+ if(!r.ok)throw Error("Public CMS archive HTTP "+r.status);
+ const file=await r.json(),entry=JSON.parse(Buffer.from(file.content,"base64").toString("utf8"));
+ if(!file.sha||!Number.isFinite(entry.at)||!entry.data||(kind==="site"?!Object.prototype.hasOwnProperty.call(entry.data,"content"):!Array.isArray(entry.data.groups)))throw Error("Invalid CMS archive");
+ return {entry,sha:file.sha};
+}
+async function savePublicCmsArchive(kind:string,data:any,existing:{entry:PublicCmsArchive,sha:string}|null){
+ // Do not overwrite a previous site configuration with an absent document.
+ if(kind==="site"&&!data.content&&existing?.entry.data.content)return;
+ if(existing&&JSON.stringify(existing.entry.data)===JSON.stringify(data))return;
+ const entry={data,at:Date.now()},serialized=JSON.stringify(entry);
+ if(Buffer.byteLength(serialized)>850000)throw Error("Public CMS archive too large");
+ const cfg=getGitHubStoreConfig();
+ const r=await publicCmsArchiveRequest(kind,"PUT",{message:"chore(data): archive published "+kind+" content",branch:cfg.branch,content:Buffer.from(serialized).toString("base64"),...(existing?{sha:existing.sha}:{})});
+ // A simultaneous archive write wins; never force or overwrite the new revision.
+ if(!r.ok&&r.status!==409&&r.status!==422)throw Error("Public CMS archive write HTTP "+r.status);
+}
+async function readPublicCmsWithArchive(kind:string){
+ let archived:{entry:PublicCmsArchive,sha:string}|null=null,archiveReadable=false;
+ if(process.env.VERCEL){try{archived=await getPublicCmsArchive(kind);archiveReadable=true;}catch(e){console.warn("Public CMS archive read unavailable",kind,(e as Error).message);}}
+ try{
+  const data=await readPublicCms(kind);
+  if(archiveReadable){try{await savePublicCmsArchive(kind,data,archived);}catch(e){console.warn("Public CMS archive write unavailable",kind,(e as Error).message);}}
+  return data;
+ }catch(e){
+  console.warn("Public CMS legacy read unavailable",kind,(e as Error).message);
+  if(archived)return {...archived.entry.data,stale:true};
+  throw e;
+ }
+}
 async function servePublicCms(kind:string,res:Response){
  const hit=publicCmsCache.get(kind);
  const send=(data:any)=>res.set("Cache-Control","public, max-age=60, s-maxage=600, stale-while-revalidate=3600, stale-if-error=86400").json(data);
  const fail=()=>hit?res.set("Cache-Control","public, max-age=60, s-maxage=60").json({...hit.data,stale:true}):res.status(503).set("Cache-Control","no-store").json({error:"Nguồn nội dung tạm thời chưa sẵn sàng."});
  if(hit&&Date.now()-hit.at<600000)return send(hit.data);
  if((publicCmsCooldown.get(kind)||0)>Date.now())return fail();
- try{let p=publicCmsPending.get(kind);if(!p){p=readPublicCms(kind);publicCmsPending.set(kind,p);}const data=await p;publicCmsCache.set(kind,{data,at:Date.now()});return send(data);}
+ try{let p=publicCmsPending.get(kind);if(!p){p=readPublicCmsWithArchive(kind);publicCmsPending.set(kind,p);}const data=await p;publicCmsCache.set(kind,{data,at:Date.now()});if(data.stale)return res.set("Cache-Control","public, max-age=60, s-maxage=600").json(data);return send(data);}
  catch(e){console.warn("Public CMS read failed",kind,(e as Error).message);publicCmsCooldown.set(kind,Date.now()+300000);return fail();}
  finally{publicCmsPending.delete(kind);}
 }
