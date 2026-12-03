@@ -8,12 +8,19 @@ import {communityLink} from "../lib/communityLink";
 export default function CommunityReview({onHome,onMap}:{onHome:()=>void;onMap:()=>void}){
  const [groups,setGroups]=useState<ZaloGroup[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(""),[term,setTerm]=useState(""),[topic,setTopic]=useState("all"),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
+  let alive=true,confirmed=false,inFlight=false,hasData=false;
   setLoading(true);setError("");
-  const unsubscribe=onSnapshot(query(collection(db,"zalo_groups"),where("isActive","==",true)),snapshot=>{
-    setGroups(snapshot.docs.map(d=>({...d.data(),id:d.id} as ZaloGroup)).filter(g=>g.isActive===true&&!g.isDeleted&&typeof g.name==="string"&&communityLink(g.zaloUrl)).sort((a,b)=>(a.order||0)-(b.order||0)));
-    setLoading(false);setError("");
-  },()=>{setGroups([]);setLoading(false);setError("Chưa tải được nhóm cộng đồng. Vui lòng thử lại.");});
-  return unsubscribe;
+  const valid=(rows:ZaloGroup[])=>rows.filter(g=>g.isActive===true&&!g.isDeleted&&typeof g.name==="string"&&communityLink(g.zaloUrl)).sort((a,b)=>(a.order||0)-(b.order||0));
+  const apply=(rows:ZaloGroup[])=>{if(!alive)return;const next=valid(rows);hasData=true;setGroups(next);setLoading(false);setError("");try{sessionStorage.setItem("qt-public-community-v1",JSON.stringify(next))}catch{}};
+  try{const cached=JSON.parse(sessionStorage.getItem("qt-public-community-v1")||"null");if(Array.isArray(cached))apply(cached)}catch{}
+  const fallback=async()=>{if(!alive||inFlight)return;inFlight=true;try{const r=await fetch("/api/community/groups",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("Unavailable");const j=await r.json();if(!Array.isArray(j.groups))throw Error("Invalid response");if(!confirmed)apply(j.groups)}catch{if(alive&&!confirmed){setLoading(false);if(!hasData)setError("Chưa tải được nhóm cộng đồng. Vui lòng thử lại.")}}finally{inFlight=false}};
+  const unsubscribe=onSnapshot(query(collection(db,"zalo_groups"),where("isActive","==",true)),{includeMetadataChanges:true},snapshot=>{
+    if(!alive)return;if(snapshot.metadata.fromCache){if(snapshot.size&&!confirmed)apply(snapshot.docs.map(d=>({...d.data(),id:d.id} as ZaloGroup)));return;}
+    confirmed=true;apply(snapshot.docs.map(d=>({...d.data(),id:d.id} as ZaloGroup)));
+  },()=>{confirmed=false;void fallback()});
+  const timer=window.setTimeout(()=>{if(!confirmed)void fallback()},1000);
+  const retry=window.setInterval(()=>{if(!confirmed)void fallback()},15000);
+  return()=>{alive=false;unsubscribe();window.clearTimeout(timer);window.clearInterval(retry)};
  },[attempt]);
  const topics=useMemo(()=>[...new Set(groups.map(g=>g.topic).filter(Boolean))], [groups]);
  const normalize=(v:string)=>v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").toLowerCase();
