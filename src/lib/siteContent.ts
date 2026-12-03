@@ -1,9 +1,6 @@
-import {doc, getDoc, getDocFromServer, setDoc, serverTimestamp} from 'firebase/firestore';
-import {getStorage, ref, uploadBytesResumable, getDownloadURL} from 'firebase/storage';
-import {auth, db} from '../firebase';
-import {hasOperatorAccess} from './simpleAuth';
 import {useEffect,useState} from 'react';
-import {cachedPublic,loadPublic} from './publicContentCache';
+import {cachedPublic,loadPublic,rememberPublic} from './publicContentCache';
+import {fetchAdminCmsApi,saveAdminCmsApi,uploadCmsImageApi} from './bookingApi';
 
 export interface HomeTile {id:string; title:string; subtitle:string; icon:string; target:string; visible:boolean}
 export interface HeroSlide {id:string; imageUrl:string; title:string; description:string; target:string; visible:boolean; ctaLabel?:string; advertising?:boolean}
@@ -86,17 +83,17 @@ function mergePublicSite(raw:Partial<SiteContent>):SiteContent{
 }
 export function useSiteContent(admin=false){
  const [content,setContent]=useState<SiteContent>(()=>{const raw=cachedPublic("site")?.data?.content;return !admin&&raw?mergePublicSite(raw):defaultSiteContent});
- const [ready,setReady]=useState(false),[error,setError]=useState("");
+ const [ready,setReady]=useState(false),[error,setError]=useState(""),[revision,setRevision]=useState(""),[readOnly,setReadOnly]=useState(false);
  useEffect(()=>{
   let alive=true;
   const load=async()=>{try{
-   if(admin){const s=await deadline(getDocFromServer(doc(db,"site_content","public")),12000,"Không đọc được cấu hình từ máy chủ.");if(!alive)return;setContent(s.exists()?mergePublicSite(s.data() as Partial<SiteContent>):defaultSiteContent);setReady(true);setError("");return;}
+   if(admin){const s=await deadline(fetchAdminCmsApi("site"),30000,"Không đọc được cấu hình từ máy chủ.");if(!alive)return;setContent(s.content?mergePublicSite(s.content):defaultSiteContent);setRevision(s.revision);setReadOnly(Boolean(s.readOnly));setReady(true);setError("");return;}
    const r=await loadPublic("site");if(!alive)return;setContent(r.data.content?mergePublicSite(r.data.content):defaultSiteContent);setReady(true);setError(r.stale?"Đang sử dụng nội dung đã lưu gần nhất.":"");
   }catch{if(!alive)return;setError("Chưa đọc được cấu hình đã xuất bản.");setReady(false);}};
   void load();window.addEventListener("site-content-published",load);
   return()=>{alive=false;window.removeEventListener("site-content-published",load)};
  },[admin]);
- return {content,error,ready};
+ return {content,error,ready,revision,readOnly};
 }
 
 /** Legacy inline photos are migrated to individual image documents on publication.
@@ -110,32 +107,15 @@ const embeddedImage = (url:string) =>
 const safeImageSource = (url:string) => url.startsWith('/') ||
   /^https:\/\//i.test(url) || embeddedImage(url);
 
-async function requireContentEditor(){
-  const user=auth.currentUser;
-  if(!user)throw new Error('Vui lòng đăng nhập tài khoản quản trị.');
-  const token=await user.getIdTokenResult(true);
-  if(hasOperatorAccess(token))return user;
-  // Firestore rules also allow operators granted through their users/{uid}
-  // document; they may not have a custom claim in Firebase Storage yet.
-  const ownProfile=await getDoc(doc(db,'users',user.uid));
-  const role=ownProfile.data()?.role;
-  if(role==='operator'||role==='admin')return user;
-  throw new Error('Tài khoản chưa được cấp quyền quản trị Firebase.');
-}
-
-// When Storage is unavailable, put each compressed photo in its own public
-// config document, rather than filling the single site-content document.
 async function persistCompactImage(data:string):Promise<string>{
   if(!embeddedImage(data))throw new Error('Ảnh nén không hợp lệ hoặc quá lớn.');
-  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
-  const id='cms_image_'+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
-  const imageRef=doc(db,'configs',id);
-  await deadline(setDoc(imageRef,{image:data}),20000,'Không lưu được ảnh vào kho dự phòng. Kiểm tra mạng rồi thử lại.');
-  return '/api/site-media/'+id;
+  const saved=await deadline(uploadCmsImageApi(data),30000,'Không xác nhận được ảnh trên máy chủ.');
+  if(!/^\/api\/site-media\/cms_image_[a-f0-9]{64}$/.test(saved.url))throw Error('Liên kết ảnh không hợp lệ.');
+  return saved.url;
 }
 
-export async function publishSiteContent(content:SiteContent){
-  const user=await requireContentEditor();
+export async function publishSiteContent(content:SiteContent,revision:string){
+  if(!revision)throw Error("Chưa tải được phiên bản dữ liệu.");
   const allImages=[content.logoUrl,content.heroImageUrl,
     ...(content.socialImageUrl?[content.socialImageUrl]:[]),...content.stories.map(x=>x.imageUrl),
     ...(content.heroSlides||[]).map(x=>x.imageUrl)];
@@ -158,8 +138,9 @@ export async function publishSiteContent(content:SiteContent){
   for(const slide of content.heroSlides||[])next.heroSlides!.push({...slide,imageUrl:await externalize(slide.imageUrl)});
   const bytes=new TextEncoder().encode(JSON.stringify(next)).byteLength;
   if(bytes>PUBLISHED_CONFIG_MAX_BYTES)throw new Error('Nội dung văn bản vượt giới hạn lưu trữ. Vui lòng rút gọn nội dung.');
-  await deadline(setDoc(doc(db,'site_content','public'),{...next,linkVersion:2,updatedAt:serverTimestamp(),updatedBy:user.uid}),20000,'Chưa xác nhận lưu thành công.');
-  window.dispatchEvent(new Event('site-content-published'));
+  const saved=await deadline(saveAdminCmsApi('site',{content:{...next,linkVersion:2},revision}),30000,'Chưa xác nhận lưu thành công.');
+  rememberPublic('site',{content:saved.content});
+  return saved;
 }
 
 // Every image stage is bounded. A rejected Storage request or a hanging
@@ -204,32 +185,6 @@ async function makeCompactImage(file:File):Promise<string>{
   }finally{URL.revokeObjectURL(objectUrl)}
 }
 
-async function storeImageWithDeadline(file:File,compact:string):Promise<string>{
-  const safeName=file.name.replace(/[^a-zA-Z0-9._-]/g,'_').slice(-70);
-  const storagePath=`site-media/${Date.now()}-${Math.random().toString(36).slice(2,8)}-${safeName}`;
-  const location=ref(getStorage(),storagePath);
-  const uploadFile=file.size<=5*1024*1024 ? file : await (async()=>{
-    const blob=await(await fetch(compact)).blob();
-    return new File([blob],safeName+'.webp',{type:'image/webp'});
-  })();
-  const task=uploadBytesResumable(location,uploadFile,{contentType:uploadFile.type});
-  await new Promise<void>((resolve,reject)=>{
-    let finished=false;
-    const settle=(error?:Error)=>{
-      if(finished)return;
-      finished=true;
-      clearTimeout(timer);
-      if(error)reject(error);else resolve();
-    };
-    const timer=setTimeout(()=>{
-      task.cancel();
-      settle(new Error('Firebase Storage không phản hồi trong thời gian cho phép.'));
-    },STORAGE_UPLOAD_TIMEOUT_MS);
-    task.on('state_changed',undefined,error=>settle(error),()=>settle());
-  });
-  return deadline(getDownloadURL(location),STORAGE_URL_TIMEOUT_MS,'Không thể lấy liên kết ảnh từ Storage.');
-}
-
 /**
  * Returns a usable URL even if Firebase Storage rejects or stalls.
  * The callback is a local preview only; publishing is still an explicit action.
@@ -244,16 +199,5 @@ export async function uploadSiteImage(file:File,onLocalPreview?:(dataUrl:string)
   const compact=await makeCompactImage(file);
   onLocalPreview?.(compact);
 
-  if(!auth.currentUser){
-    // The publish button checks Firebase editor permissions and reports errors.
-    return compact;
-  }
-  try{
-    return await storeImageWithDeadline(file,compact);
-  }catch(error){
-    // Store the compressed fallback independently; never grow the page document.
-    console.warn('Firebase Storage unavailable; saving a separate compressed photo.',error);
-    await requireContentEditor();
-    return persistCompactImage(compact);
-  }
+  return persistCompactImage(compact);
 }
