@@ -16,10 +16,10 @@ export default function HomeBanner({onTarget}:{onTarget:(target:string)=>void}){
  const available=slides.filter(s=>!failed.includes(s.imageUrl));
  const total=available.length,s=available[index%Math.max(total,1)];
  useEffect(()=>{setIndex(0);setFailed([])},[slides]);
- useEffect(()=>{if(total<2||paused||interacting||reduced||hidden)return;const id=window.setInterval(()=>setIndex(i=>(i+1)%total),7000);return()=>window.clearInterval(id)},[total,paused,interacting,reduced,hidden]);
- const move=(offset:number)=>{setIndex(i=>(i+offset+total)%total);setPaused(true)};
+ useEffect(()=>{if(total<2||paused||interacting||reduced||hidden)return;const id=window.setInterval(()=>setIndex(i=>(i+1)%total),5000);return()=>window.clearInterval(id)},[total,paused,interacting,reduced,hidden]);
+ const move=(offset:number)=>{setIndex(i=>(i+offset+total)%total)};
  if(!s)return null;
- return <section aria-label="Banner quảng bá" aria-roledescription="carousel" className="overflow-hidden rounded-[22px] bg-white border border-emerald-900/10 shadow-sm" onMouseEnter={()=>setInteracting(true)} onMouseLeave={()=>setInteracting(false)} onFocus={()=>setInteracting(true)} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node))setInteracting(false)}}>
+ return <section aria-label="Banner quảng bá" aria-roledescription="carousel" className="overflow-hidden rounded-[22px] bg-white border border-emerald-900/10 shadow-sm" onFocus={e=>{if(e.target.matches(":focus-visible"))setInteracting(true)}} onBlur={()=>setInteracting(false)}>
  <div className="relative bg-[#e6eee5]">
   <button type="button" aria-label={s.title+" – "+(s.ctaLabel||"Xem chi tiết")} onTouchStart={e=>{start.current={x:e.touches[0].clientX,y:e.touches[0].clientY};swiped.current=false}} onTouchEnd={e=>{const a=start.current;if(!a)return;const b=e.changedTouches[0],dx=b.clientX-a.x,dy=b.clientY-a.y;start.current=null;if(total>1&&Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5){swiped.current=true;move(dx<0?1:-1)}}} onClick={()=>{if(swiped.current){swiped.current=false;return}onTarget(s.target)}} className="relative block w-full aspect-[16/9] sm:aspect-[2.8/1] overflow-hidden touch-pan-y">
    <img key={s.imageUrl} src={publicImage(s.imageUrl)} alt={s.title} width={1280} height={720} className="w-full h-full object-contain" fetchPriority={index===0?"high":"auto"} decoding="async" onError={()=>setFailed(v=>[...v,s.imageUrl])}/>
@@ -32,7 +32,7 @@ export default function HomeBanner({onTarget}:{onTarget:(target:string)=>void}){
   <button type="button" onClick={()=>onTarget(s.target)} className="shrink-0 flex items-center justify-center gap-1 rounded-xl bg-[#064E3B] text-white font-bold text-xs min-h-[44px] px-3 max-w-[44%]"><span className="line-clamp-2">{s.ctaLabel||"Xem ngay"}</span><ArrowRight size={14} className="shrink-0"/></button>
  </div>
  {total>1&&<div className="flex items-center justify-center gap-1 px-2 pb-2">
-  {available.map((slide,i)=><button type="button" key={slide.id} aria-label={"Banner "+(i+1)+": "+slide.title} aria-current={i===index%total?"true":undefined} onClick={()=>{setIndex(i);setPaused(true)}} className="w-8 h-7 flex items-center justify-center"><span className={"block rounded-full h-1.5 "+(i===index%total?"w-5 bg-emerald-800":"w-2 bg-stone-300")}/></button>)}
+  {available.map((slide,i)=><button type="button" key={slide.id} aria-label={"Banner "+(i+1)+": "+slide.title} aria-current={i===index%total?"true":undefined} onClick={()=>{setIndex(i)}} className="w-8 h-7 flex items-center justify-center"><span className={"block rounded-full h-1.5 "+(i===index%total?"w-5 bg-emerald-800":"w-2 bg-stone-300")}/></button>)}
   {!reduced&&<button type="button" aria-label={paused?"Tự động chuyển banner":"Tạm dừng chuyển banner"} onClick={()=>setPaused(v=>!v)} className="ml-1 w-9 h-9 rounded-full text-emerald-900 flex items-center justify-center">{paused?<Play size={14}/>:<Pause size={14}/>}</button>}
  </div>}
  </section>
