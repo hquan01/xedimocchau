@@ -13,13 +13,13 @@ export default function CommunityReview({onHome,onMap}:{onHome:()=>void;onMap:()
   const valid=(rows:ZaloGroup[])=>rows.filter(g=>g.isActive===true&&!g.isDeleted&&typeof g.name==="string"&&communityLink(g.zaloUrl)).sort((a,b)=>(a.order||0)-(b.order||0));
   const apply=(rows:ZaloGroup[])=>{if(!alive)return;const next=valid(rows);hasData=true;setGroups(next);setLoading(false);setError("");try{sessionStorage.setItem("qt-public-community-v1",JSON.stringify(next))}catch{}};
   try{const cached=JSON.parse(sessionStorage.getItem("qt-public-community-v1")||"null");if(Array.isArray(cached))apply(cached)}catch{}
-  const fallback=async()=>{if(!alive||inFlight)return;inFlight=true;try{const r=await fetch("/api/community/groups",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("Unavailable");const j=await r.json();if(!Array.isArray(j.groups))throw Error("Invalid response");if(!confirmed)apply(j.groups)}catch{if(alive&&!confirmed){setLoading(false);if(!hasData)setError("Chưa tải được nhóm cộng đồng. Vui lòng thử lại.")}}finally{inFlight=false}};
+  const fallback=async()=>{if(!alive||inFlight)return;inFlight=true;try{const r=await fetch("/api/community/groups",{cache:"no-store",signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error("Unavailable");const j=await r.json();if(!Array.isArray(j.groups))throw Error("Invalid response");confirmed=true;apply(j.groups)}catch{if(alive&&!confirmed){setLoading(false);if(!hasData)setError("Chưa tải được nhóm cộng đồng. Vui lòng thử lại.")}}finally{inFlight=false}};
   const unsubscribe=onSnapshot(query(collection(db,"zalo_groups"),where("isActive","==",true)),{includeMetadataChanges:true},snapshot=>{
     if(!alive)return;if(snapshot.metadata.fromCache){if(snapshot.size&&!confirmed)apply(snapshot.docs.map(d=>({...d.data(),id:d.id} as ZaloGroup)));return;}
-    confirmed=true;apply(snapshot.docs.map(d=>({...d.data(),id:d.id} as ZaloGroup)));
+    if(!confirmed)apply(snapshot.docs.map(d=>({...d.data(),id:d.id} as ZaloGroup)));void fallback();
   },()=>{confirmed=false;void fallback()});
   const timer=window.setTimeout(()=>{if(!confirmed)void fallback()},1000);
-  const retry=window.setInterval(()=>{if(!confirmed)void fallback()},15000);
+  const retry=window.setInterval(()=>{void fallback()},60000);
   return()=>{alive=false;unsubscribe();window.clearTimeout(timer);window.clearInterval(retry)};
  },[attempt]);
  const topics=useMemo(()=>[...new Set(groups.map(g=>g.topic).filter(Boolean))], [groups]);
