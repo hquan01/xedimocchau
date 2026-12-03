@@ -5,11 +5,11 @@ import {hasOperatorAccess} from './simpleAuth';
 import {useEffect,useState} from 'react';
 
 export interface HomeTile {id:string; title:string; subtitle:string; icon:string; target:string; visible:boolean}
-export interface HeroSlide {id:string; imageUrl:string; title:string; description:string; target:string; visible:boolean}
+export interface HeroSlide {id:string; imageUrl:string; title:string; description:string; target:string; visible:boolean; ctaLabel?:string; advertising?:boolean}
 export interface FeaturedStory {id:string; title:string; description:string; imageUrl:string; label:string; target:string; visible:boolean}
 export interface AttractionTicket {id:string; name:string; adultPrice:string; childPrice:string; note:string; sourceUrl:string; visible:boolean}
 export interface SiteContent {
-  siteName:string; tagline:string; logoUrl:string; heroImageUrl:string; heroTitle:string; heroDescription:string; heroTarget?:string; linkVersion?:number;
+  siteName:string; tagline:string; logoUrl:string; heroImageUrl:string; heroTitle:string; heroDescription:string; heroTarget?:string; heroVisible?:boolean; heroCtaLabel?:string; heroAdvertising?:boolean; linkVersion?:number;
   hotline:string; zaloUrl:string; messengerUrl:string;
   tiles:HomeTile[]; stories:FeaturedStory[]; heroSlides?:HeroSlide[]; attractionTickets?:AttractionTicket[];
   featuredMode?:'hybrid'|'automatic'|'manual';
@@ -22,7 +22,7 @@ export interface SiteContent {
 export const defaultSiteContent: SiteContent = {
   siteName:'MỘC CHÂU TRAVEL', tagline:'Cẩm nang & Dịch vụ du lịch Mộc Châu',
   logoUrl:'/brand-xedimocchau-header.png',heroImageUrl:'/mocchau-hero-v5.jpg',
-  heroTitle:'Khám phá Mộc Châu',heroDescription:'Thiên nhiên Tây Bắc · Mùa hoa · Những trải nghiệm đáng nhớ',heroTarget:'article:guide-1',linkVersion:2,
+  heroTitle:'Khám phá Mộc Châu',heroDescription:'Thiên nhiên Tây Bắc · Mùa hoa · Những trải nghiệm đáng nhớ',heroTarget:'article:guide-1',heroVisible:true,heroCtaLabel:'Khám phá',heroAdvertising:false,linkVersion:2,
   hotline:'0971050324',zaloUrl:'https://zalo.me/0971050324',messengerUrl:'https://m.me/1277673239073987',
   featuredMode:'hybrid',featuredPinTarget:'',featuredPinUntil:'',
   featuredTrendingDays:30,

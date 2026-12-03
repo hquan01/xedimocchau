@@ -1,6 +1,8 @@
 import React, {useEffect,useState} from 'react';
 import {Save,ImagePlus,Plus,Trash2,ArrowUp,ArrowDown,Eye,EyeOff} from 'lucide-react';
 import type {GuideArticle} from '../../types';
+import {NEW_TRAVEL_GUIDES} from '../../data/travelGuides';
+import {externalBannerUrl,validBannerTarget} from '../../lib/publicMedia';
 import {getContentMetrics, type MetricsSnapshot, EMPTY_METRICS, trendingScore} from '../../lib/growthMetrics';
 import {validTikTokVideos, VERIFIED_TIKTOK_PROFILE} from '../TikTokShowcase';
 import {SiteContent,HomeTile,FeaturedStory,HeroSlide,AttractionTicket,useSiteContent,publishSiteContent,uploadSiteImage} from '../../lib/siteContent';
@@ -59,17 +61,21 @@ function ArticleTargetSelect({value,onChange,articles,label}:{
     ['moc_chau_today','Thời tiết & Mùa hoa'],
     ['services','Dịch vụ du lịch'],
     ['community','Cộng đồng'],
-    ['limousine','Đặt xe QT Limousine']
+    ['limousine','Đặt xe QT Limousine'],
+    ['map','Bản đồ du lịch'],['review','Review & cộng đồng'],['booking','Đặt vé'],['shared','Xe ghép'],['charter','Bao xe riêng'],['account','Tra cứu vé & tài khoản']
   ];
   const hasArticle=value.startsWith('article:') && !articles.some(a=>a.id===value.slice(8));
   const knownOption=options.some(x=>x[0]===value)||articles.some(a=>'article:'+a.id===value);
+  const [external,setExternal]=useState(value.startsWith("https://"));
+  useEffect(()=>{if(value.startsWith("https://"))setExternal(true)},[value]);
   return <label className="block text-xs font-bold text-stone-700">
     {label}
-    <select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}
+    <select aria-label={label} value={external?"__external":value} onChange={e=>{if(e.target.value==="__external"){setExternal(true);if(!externalBannerUrl(value))onChange("");}else{setExternal(false);onChange(e.target.value)}}}
       className="w-full mt-1 rounded-xl border border-stone-200 bg-white p-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300">
       <option value="">Chọn bài viết hoặc trang cần mở...</option>
+      <option value="__external">Liên kết quảng cáo bên ngoài (HTTPS)</option>
       {hasArticle&&<option value={value}>Bài đã chọn không còn tồn tại</option>}
-      {!knownOption&&value&&!hasArticle&&<option value={value}>Trang hiện tại: {value}</option>}
+      {!external&&!knownOption&&value&&!hasArticle&&<option value={value}>Trang hiện tại: {value}</option>}
       <optgroup label="MỞ TRỰC TIẾP BÀI VIẾT">
         {articles.map(a=><option value={`article:${a.id}`} key={a.id}>{a.title}</option>)}
       </optgroup>
@@ -77,11 +83,13 @@ function ArticleTargetSelect({value,onChange,articles,label}:{
         {options.map(([target,name])=><option value={target} key={target}>{name}</option>)}
       </optgroup>
     </select>
-    {hasArticle&&<span className="block mt-1 text-red-700">Bài viết liên kết đã bị xóa. Hãy chọn bài khác.</span>}
+    {external&&<input aria-label="Link quảng cáo HTTPS" type="url" placeholder="https://..." className="w-full mt-2 rounded-xl border p-3 text-sm" value={value} onChange={e=>onChange(e.target.value)}/>}
+    {hasArticle&&!external&&<span className="block mt-1 text-red-700">Bài viết liên kết đã bị xóa. Hãy chọn bài khác.</span>}
   </label>;
 }
 
-export default function SiteContentStudio({articles}: {articles:GuideArticle[]}){
+export default function SiteContentStudio({articles:sourceArticles}: {articles:GuideArticle[]}){
+  const articles=Array.from(new Map([...NEW_TRAVEL_GUIDES,...sourceArticles].map(a=>[a.id,a])).values());
   const {content:server,error:loadError}=useSiteContent();
   const [draft,setDraft]=useState<SiteContent>(server);
   const [editorSection,setEditorSection]=useState<'identity'|'slides'|'tiles'|'stories'|'growth'|'tiktok'|'tickets'|'contacts'>('identity');
@@ -112,6 +120,8 @@ export default function SiteContentStudio({articles}: {articles:GuideArticle[]})
   const move=(key:'tiles'|'stories'|'heroSlides',i:number,offset:number)=>{const copy=[...(draft[key]||[])];const k=i+offset;if(k<0||k>=copy.length)return;[copy[i],copy[k]]=[copy[k],copy[i]];edit({[key]:copy})};
   const publish=async()=>{setPublishing(true);setMessage('');try{
     const targets=[draft.heroTarget,...(draft.heroSlides||[]).map(x=>x.target),...draft.stories.map(x=>x.target)].filter(Boolean) as string[];
+    const activeBanners=[...(draft.heroVisible!==false?[{target:draft.heroTarget||'guide',imageUrl:draft.heroImageUrl}]:[]),...(draft.heroSlides||[]).filter(x=>x.visible)];
+    if(activeBanners.some(b=>!b.imageUrl||!validBannerTarget(b.target)))throw new Error('Banner đang bật cần có ảnh và trang đích hoặc link HTTPS hợp lệ.');
     const invalid=targets.find(target=>target.startsWith('article:')&&!articles.some(a=>a.id===target.slice(8)));
     if(invalid)throw new Error('Một banner liên kết đến bài viết không tồn tại. Hãy chọn lại bài viết trước khi xuất bản.');
     const videoLinks=draft.tiktokVideoLinks||[];
@@ -145,7 +155,9 @@ export default function SiteContentStudio({articles}: {articles:GuideArticle[]})
     <section className="space-y-3"><h3 className="font-extrabold">Nhận diện & banner</h3>
       {[['siteName','Tên thương hiệu'],['tagline','Mô tả thương hiệu'],['heroTitle','Tiêu đề banner'],['heroDescription','Mô tả banner']].map(([k,label])=><label key={k} className="block text-xs font-bold">{label}<input className={`${inputClass} mt-1`} value={(draft as any)[k]} onChange={e=>edit({[k]:e.target.value})}/></label>)}
       {([['logoUrl','Logo'],['heroImageUrl','Banner chính']] as const).map(([k,label])=><div key={k} className="rounded-xl bg-stone-50 p-3 space-y-2"><p className="font-bold text-xs">{label}</p><img alt={label} src={draft[k]} className="w-full max-h-44 object-contain rounded-xl"/><input aria-label={`URL ảnh ${label}`} value={draft[k].startsWith('data:')?'(Ảnh đã tải từ thiết bị – nhấn Xuất bản)':draft[k]} readOnly={draft[k].startsWith('data:')} className={inputClass} onChange={e=>edit({[k]:e.target.value})}/><Uploader onFile={url=>edit({[k]:url})}/></div>)}
-      <ArticleTargetSelect label="Khi bấm banner chính, mở bài viết" value={draft.heroTarget||'article:guide-1'} onChange={target=>edit({heroTarget:target})} articles={articles}/>
+      <ArticleTargetSelect label="Khi bấm banner chính, mở" value={draft.heroTarget??'article:guide-1'} onChange={target=>edit({heroTarget:target})} articles={articles}/>
+      <div className="flex flex-wrap gap-4 text-sm"><label><input type="checkbox" checked={draft.heroVisible!==false} onChange={e=>edit({heroVisible:e.target.checked})}/> Bật banner chính</label><label><input type="checkbox" checked={draft.heroAdvertising===true} onChange={e=>edit({heroAdvertising:e.target.checked})}/> Gắn nhãn quảng cáo</label></div>
+      <label className="block text-xs font-bold">Chữ nút hành động<input maxLength={35} className={inputClass} value={draft.heroCtaLabel||""} placeholder="Ví dụ: Đặt ngay" onChange={e=>edit({heroCtaLabel:e.target.value})}/></label>
       <p className="text-xs text-stone-600">Khách bấm vào hình banner chính sẽ mở trực tiếp bài viết bạn chọn.</p>
     </section>
     )}
@@ -153,7 +165,7 @@ export default function SiteContentStudio({articles}: {articles:GuideArticle[]})
     <section className="space-y-3">
       <div className="flex justify-between items-center gap-2"><h3 className="font-extrabold">Các banner chuyển tiếp</h3>
         <button className="text-emerald-800 text-xs font-bold inline-flex gap-1" onClick={()=>edit({heroSlides:[...(draft.heroSlides||[]),{id:`slide-${Date.now()}`,imageUrl:'',title:'Banner mới',description:'',target:articles[0]?`article:${articles[0].id}`:'guide',visible:false}]})}><Plus className="w-4 h-4"/>Thêm banner</button></div>
-      <p className="text-xs text-stone-500">Banner đầu tiên chỉnh ở phần trên; các banner sau sẽ tự chuyển và có nút qua lại trên trang Khám phá.</p>
+      <p className="text-xs text-stone-500">Banner chính và banner chuyển tiếp cùng hiển thị trên trang chủ. Khách có thể vuốt hoặc chuyển ảnh; bạn có thể chọn liên kết nội bộ hoặc HTTPS bên ngoài.</p>
       {(draft.heroSlides||[]).map((slide,i)=><div className="border rounded-xl p-3 space-y-2" key={slide.id}>
         <div className="flex items-center justify-between gap-2"><strong className="text-xs">Banner {i+2}</strong><div className="flex gap-2">
           <button aria-label="Lên" onClick={()=>move('heroSlides',i,-1)}><ArrowUp className="w-4 h-4"/></button><button aria-label="Xuống" onClick={()=>move('heroSlides',i,1)}><ArrowDown className="w-4 h-4"/></button>
@@ -165,6 +177,7 @@ export default function SiteContentStudio({articles}: {articles:GuideArticle[]})
         {slide.imageUrl&&<img src={slide.imageUrl} alt={slide.title} className="w-full h-28 object-cover rounded-xl"/>}
         <input aria-label="Đường dẫn ảnh" className={inputClass} value={slide.imageUrl.startsWith('data:')?'(Ảnh đã tải từ thiết bị – nhấn Xuất bản)':slide.imageUrl} readOnly={slide.imageUrl.startsWith('data:')} onChange={e=>edit(current=>({heroSlides:(current.heroSlides||[]).map(x=>x.id===slide.id?{...x,imageUrl:e.target.value}:x)}))}/>
         <Uploader onFile={url=>edit(current=>({heroSlides:(current.heroSlides||[]).map(x=>x.id===slide.id?{...x,imageUrl:url}:x)}))}/>
+        <label className="block text-xs font-bold">Chữ nút hành động<input maxLength={35} className={inputClass} value={slide.ctaLabel||""} onChange={e=>edit(current=>({heroSlides:(current.heroSlides||[]).map(x=>x.id===slide.id?{...x,ctaLabel:e.target.value}:x)}))}/></label><label className="text-sm"><input type="checkbox" checked={slide.advertising===true} onChange={e=>edit(current=>({heroSlides:(current.heroSlides||[]).map(x=>x.id===slide.id?{...x,advertising:e.target.checked}:x)}))}/> Gắn nhãn quảng cáo</label>
         <ArticleTargetSelect label="Khi khách bấm banner, mở" value={slide.target} articles={articles} onChange={target=>edit(current=>({heroSlides:(current.heroSlides||[]).map(x=>x.id===slide.id?{...x,target}:x)}))}/>
       </div>)}
     </section>

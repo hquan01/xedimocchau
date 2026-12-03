@@ -5,6 +5,8 @@ import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
 import NotificationCenter from '../components/NotificationCenter';
 import CommunityReview from '../components/CommunityReview';
 import GuideLibrary from '../components/GuideLibrary';
+import HomeBanner from '../components/HomeBanner';
+import {externalBannerUrl} from '../lib/publicMedia';
 import TravelWeatherCard from '../components/TravelWeatherCard';
 import {TravelFooter,QuickContact} from '../components/TravelContact';
 import type {ServiceKind} from '../lib/serviceRequests';
@@ -558,10 +560,12 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   }, []);
 
   // Navigation & Auth
-  const tabFromPath = () => /^\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : /^\/member(?:\/|$)/.test(window.location.pathname) ? 'member' : window.location.hash === '#account' ? 'account' : window.location.hash === '#booking' ? 'booking' : window.location.hash === '#explore' ? 'explore' : window.location.hash === '#map' ? 'map' : window.location.hash === '#review' ? 'review' : (window.location.hash === '#guide' || /^\/cam-nang\/?$/.test(window.location.pathname)) ? 'guide' : 'home';
+  const tabFromPath = () => /^\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : /^\/member(?:\/|$)/.test(window.location.pathname) ? 'member' : window.location.hash === '#account' ? 'account' : window.location.hash === '#booking' ? 'booking' : window.location.hash === '#explore' ? 'explore' : window.location.hash === '#map' ? 'map' : window.location.hash === '#review' ? 'review' : (window.location.hash === '#guide' || new URLSearchParams(window.location.search).has('bai-viet') || /^\/cam-nang\/?$/.test(window.location.pathname)) ? 'guide' : 'home';
   const [activeTab, setActiveTab] = useState(tabFromPath);
+  const [guideArticleId,setGuideArticleId]=useState<string|null>(()=>new URLSearchParams(window.location.search).get('bai-viet'));
+  const clearGuideArticle=()=>{setGuideArticleId(null);const u=new URL(window.location.href);if(u.searchParams.has('bai-viet')){u.searchParams.delete('bai-viet');window.history.replaceState({},'',u.pathname+u.search+u.hash)}};
   useEffect(() => { if((role === 'admin' || ownerLoginHint) && activeTab === 'member') {setActiveTab('admin');window.history.replaceState({},'', '/admin');} }, [role,ownerLoginHint,activeTab]);
-  useEffect(() => { const sync = () => setActiveTab(tabFromPath()); window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
+  useEffect(() => { const sync = () => {setActiveTab(tabFromPath());setGuideArticleId(new URLSearchParams(window.location.search).get('bai-viet'))}; window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
   const [exploreSubTab, setExploreSubTab] = useState('services'); // services | plan | trust
   const [serviceCat, setServiceCat] = useState('Nổi bật');
   const [serviceRequest,setServiceRequest]=useState<{name:string;kind:ServiceKind}|null>(null);
@@ -778,8 +782,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       setRecentTicketCodes([]);
     }
     setActiveTab(nextTab);
+    setGuideArticleId(null);
     const url = nextTab === 'admin' ? '/admin' : nextTab === 'member' ? '/member' : nextTab === 'home' ? '/' : '/#' + nextTab;
-    if (window.location.pathname + window.location.hash !== url) window.history.pushState({}, '', url);
+    if (window.location.pathname + window.location.search + window.location.hash !== url) window.history.pushState({}, '', url);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -791,6 +796,19 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     setOutTime(svc === 'shared' ? '09:00' : '09:00');
     setCaptcha((c) => randomCaptcha(c.a, c.b));
     setCaptchaInput('');
+  };
+
+  const openBannerTarget=(target:string)=>{
+    if(target.startsWith('article:')){const id=target.slice(8);switchTab('guide');setGuideArticleId(id);window.history.replaceState({},'', '/?bai-viet='+encodeURIComponent(id)+'#guide');return;}
+    const link=externalBannerUrl(target);if(link){window.open(link,'_blank','noopener,noreferrer');return;}
+    if(['guide','map','review','booking','account'].includes(target)){switchTab(target);return;}
+    if(['limousine','shared','charter'].includes(target)){handleSelectService(target);switchTab('booking');return;}
+    if(target==='community'){switchTab('review');return;}
+    if(target==='moc_chau_today'){switchTab('home');window.requestAnimationFrame(()=>document.getElementById('home-weather')?.scrollIntoView({behavior:'smooth',block:'start'}));return;}
+    if(target==='travel_plan'||target==='ai'||target==='trip'){setExploreSubTab('plan');switchTab('explore');return;}
+    if(target==='trust_check'){setExploreSubTab('trust');switchTab('explore');return;}
+    if(target==='hot'){switchTab('guide');return;}
+    setExploreSubTab('services');switchTab('explore');
   };
 
   const activeCustomer = useMemo(
@@ -1361,7 +1379,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             {[
               { id: 'home', label: 'Trang chủ' },
               { id: 'booking', label: 'Đặt vé xe' },
-              { id: 'explore', label: 'Khám phá & Travel Plan' },
+              { id: 'explore', label: 'Khám phá' },
+              { id: 'guide', label: 'Cẩm nang' },
               { id: 'map', label: 'Bản đồ du lịch' },
               { id: 'review', label: 'Review' },
               { id: 'account', label: activeCustomer ? `Hội viên (${activeCustomer.name.split(' ').slice(-1)[0]})` : 'Vé & Tài khoản' },
@@ -1414,28 +1433,15 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {activeTab==="review"&&<CommunityReview onHome={()=>switchTab("home")} onMap={()=>switchTab("map")}/>}
       {activeTab === 'home' && (
         <main className="max-w-5xl mx-auto px-3 sm:px-5 pt-3 space-y-5">
-          <section className="relative overflow-hidden rounded-3xl bg-[#064E3B] text-white p-5 sm:p-8">
-            <div aria-hidden="true" className="absolute right-0 bottom-0 opacity-15 pointer-events-none"><svg viewBox="0 0 260 160" className="w-52 sm:w-72"><path fill="currentColor" d="M0 160V123L70 44l41 46 55-66 94 107v29z"/><path fill="#a7e4c5" d="M0 160v-31l58-27 54 28 63-38 85 40v28z"/></svg></div>
-            <div className="relative space-y-3 max-w-2xl">
-              <p className="text-[11px] tracking-wider font-bold text-emerald-100 uppercase">Xe Đi Mộc Châu · QT Limousine</p>
-              <h1 className="text-2xl sm:text-4xl leading-tight font-black tracking-tight">Đi Mộc Châu dễ hơn</h1>
-              <p className="text-sm text-emerald-100 leading-relaxed">Đặt xe Hà Nội – Mộc Châu, khám phá điểm đến và chuẩn bị hành trình trong một nơi.</p>
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <button type="button" onClick={()=>{handleSelectService('limousine');switchTab('booking')}} className="min-h-[48px] rounded-xl bg-amber-300 text-emerald-950 font-black text-sm flex justify-center items-center gap-1.5"><Bus size={18}/> Đặt vé xe</button>
-                <button type="button" onClick={()=>switchTab('map')} className="min-h-[48px] rounded-xl border border-white/40 bg-white/10 text-white font-black text-sm flex justify-center items-center gap-1.5"><MapPin size={18}/> Bản đồ du lịch</button>
-              </div>
-            </div>
+          <HomeBanner onTarget={openBannerTarget}/>
+          <section aria-label="Lối vào nhanh" className="grid grid-cols-4 gap-2 rounded-2xl bg-white p-2.5 sm:p-4 border border-stone-200">
+            {[{label:"Đặt vé xe",icon:Bus,color:"bg-[#064E3B] text-white",go:()=>{handleSelectService('limousine');switchTab('booking')}},{label:"Bản đồ",icon:MapPin,color:"bg-emerald-50 text-emerald-900",go:()=>switchTab('map')},{label:"Cẩm nang",icon:Compass,color:"bg-amber-50 text-amber-800",go:()=>switchTab('guide')},{label:"Review",icon:MessageCircle,color:"bg-sky-50 text-sky-800",go:()=>switchTab('review')}].map(item=><button key={item.label} type="button" onClick={item.go} className="flex min-w-0 flex-col items-center justify-center gap-1.5 min-h-[76px] text-center rounded-xl hover:bg-stone-50"><span className={"w-11 h-11 sm:w-13 sm:h-13 rounded-xl flex items-center justify-center "+item.color}><item.icon size={22}/></span><span className="text-[11px] sm:text-sm font-bold text-stone-800 leading-tight">{item.label}</span></button>)}
           </section>
-          <section className="bg-white border border-stone-200 rounded-2xl p-3 flex gap-3 items-center">
-            <span className="w-11 h-11 rounded-xl bg-emerald-50 flex items-center justify-center shrink-0 text-emerald-800"><MessageCircle size={22}/></span>
-            <div className="min-w-0 flex-1"><h2 className="font-black text-sm text-emerald-950">Review & cộng đồng</h2><p className="text-[11px] text-stone-500">Hỏi đáp, chia sẻ kinh nghiệm và tham gia nhóm.</p></div>
-            <button type="button" onClick={()=>switchTab('review')} className="min-h-[44px] shrink-0 px-3 rounded-xl bg-emerald-50 text-emerald-900 font-black text-xs">Khám phá →</button>
-          </section>
-          <TravelWeatherCard/>
+          <div id="home-weather" className="scroll-mt-20"><TravelWeatherCard/></div>
           <GuideLibrary onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>
         </main>
       )}
-      {activeTab==="guide"&&<GuideLibrary all onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>}
+      {activeTab==="guide"&&<GuideLibrary all openArticleId={guideArticleId} onArticleClosed={clearGuideArticle} onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>}
 
       {/* =============================================================== */}
       {/* TAB 2: ĐẶT VÉ XE (GỌN THẺ VÉ SAU ĐẶT + STICKY BOTTOM BAR)       */}
@@ -2965,9 +2971,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           ...((role === 'member' && !ownerLoginHint) || (activeTab === 'member' && role !== 'admin') ? [{id:'member',label:'Hội viên',icon:User}] : []),
         ].map((item) => {
           const Icon = item.icon;
-          const active = activeTab === item.id;
+          const active = activeTab === item.id || (activeTab==="guide"&&item.id==="explore");
           return (
-            <button key={item.id} type="button" onClick={() => switchTab(item.id)} className={`flex flex-1 min-w-[48px] min-h-[56px] flex-col items-center justify-center gap-0.5 px-0.5 text-center leading-tight ${active ? 'text-[#064E3B] bg-emerald-50' : 'text-stone-500'}`}>
+            <button key={item.id} type="button" aria-current={active?"page":undefined} onClick={() => switchTab(item.id)} className={`flex flex-1 min-w-[48px] min-h-[56px] flex-col items-center justify-center gap-0.5 px-0.5 text-center leading-tight ${active ? 'text-[#064E3B] bg-emerald-50' : 'text-stone-500'}`}>
               <Icon className="w-4 h-4" />
               <span>{item.label}</span>
             </button>

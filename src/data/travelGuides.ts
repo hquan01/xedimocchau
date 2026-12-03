@@ -13,7 +13,7 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
       "Kiểm tra ảnh hoặc video cập nhật tại chỗ, hỏi người địa phương về mặt đường và tầm nhìn. Hoãn chuyến khi đường trơn, có dông, mưa lớn hoặc tầm nhìn quá kém.",
       "Nguồn tham khảo: MET Norway, tài liệu Locationforecast https://api.met.no/doc/locationforecast/datamodel ; bài giới thiệu đỉnh Pa Phách trên Báo Tri thức và Cuộc sống https://kienthuc.net.vn/don-binh-minh-san-may-tren-dinh-pa-phach-moc-chau-post1052246.html ; bài về Mu Náu trên Báo Đà Nẵng https://baodanang.vn/moc-chau-trai-nghiem-san-may-va-ngam-hoang-hon-tren-dinh-mu-nau-cao-nhat-cao-nguyen-3321866.html"
     ],
-    "imageUrl": "",
+    "imageUrl": "/guide-covers/cloud-weather.svg",
     "readTime": "3 phút",
     "date": "03/12/2026",
     "views": 0,
@@ -33,7 +33,7 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
       "Bước 4: Kiểm tra thời gian di chuyển theo đường thực tế nếu có dữ liệu định tuyến. Không thay khoảng cách đường bộ bằng khoảng cách đường chim bay mà không ghi rõ.",
       "Bước 5: Kiểm tra lại giờ xe về, giờ mở cửa và tình trạng đường trước khi chốt lịch."
     ],
-    "imageUrl": "",
+    "imageUrl": "/guide-covers/map-planning.svg",
     "readTime": "3 phút",
     "date": "03/12/2026",
     "views": 0,
@@ -52,7 +52,7 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
       "Yêu cầu báo tổng giá cho đúng số khách và ngày ở, gồm phụ thu nếu có. Kiểm tra điều kiện đặt cọc và hủy phòng trước khi chuyển tiền.",
       "Nếu lịch trình bắt đầu rất sớm hoặc kết thúc muộn, ưu tiên chỗ ở có đường đi phù hợp và liên hệ được với chủ cơ sở. Không chỉ chọn dựa vào ảnh đẹp."
     ],
-    "imageUrl": "",
+    "imageUrl": "/guide-covers/stay-location.svg",
     "readTime": "3 phút",
     "date": "03/12/2026",
     "views": 0,
@@ -71,7 +71,7 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
       "Hỏi người điều hành, cơ sở lưu trú hoặc người địa phương về tuyến đường đang sử dụng. Không đi theo lối tắt chưa kiểm tra trên bản đồ.",
       "Mang áo mưa, giày chống trượt và túi bảo vệ điện thoại. Dự phòng thời gian cho chuyến xe về, không cố chạy kịp bằng mọi giá."
     ],
-    "imageUrl": "",
+    "imageUrl": "/guide-covers/rain-safety.svg",
     "readTime": "3 phút",
     "date": "03/12/2026",
     "views": 0,
@@ -90,7 +90,7 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
       "Hỏi chủ vườn về thời gian đón khách, giá vé hoặc giá hái quả, số lượng còn lại và đường vào. Chỉ ghi nhận giá khi có xác nhận cụ thể.",
       "Không tự ý hái hoa, bẻ cành, giẫm lên luống cây hoặc vào vườn khi chưa được đồng ý."
     ],
-    "imageUrl": "",
+    "imageUrl": "/guide-covers/flower-check.svg",
     "readTime": "3 phút",
     "date": "03/12/2026",
     "views": 0,
@@ -109,7 +109,7 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
       "Sau khi chuyển khoản, gửi chứng từ theo hướng dẫn của nhà xe. Thông báo đã tiếp nhận không đồng nghĩa vé đã được xác nhận; kiểm tra trạng thái trong mục Vé & Tài khoản.",
       "Lưu mã vé, thông tin chuyến và số điện thoại điều hành. Nếu cần thay đổi, liên hệ nhà xe trước giờ khởi hành để được kiểm tra."
     ],
-    "imageUrl": "",
+    "imageUrl": "/guide-covers/booking-checklist.svg",
     "readTime": "3 phút",
     "date": "03/12/2026",
     "views": 0,
@@ -128,7 +128,7 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
       "Nếu đi nhóm đông, liên hệ quán trước để hỏi giờ mở cửa, đặt bàn và chỗ đỗ xe. Chọn quán thuận đường với lịch trình thay vì đi vòng xa chỉ vì ảnh quảng cáo.",
       "Ưu tiên món được nấu chín kỹ và cơ sở có điều kiện vệ sinh phù hợp."
     ],
-    "imageUrl": "",
+    "imageUrl": "/guide-covers/food-checklist.svg",
     "readTime": "3 phút",
     "date": "03/12/2026",
     "views": 0,
@@ -147,7 +147,7 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
       "Chuẩn bị trang phục phù hợp dự báo, nước uống, đồ dùng cá nhân và thuốc đang sử dụng. Tránh thay đổi lịch quá sát giờ xe.",
       "Kiểm tra ghế xe, hành lý và điểm đón trả. Nếu có yêu cầu hỗ trợ đặc biệt, trao đổi với nhà xe trước khi xác nhận."
     ],
-    "imageUrl": "",
+    "imageUrl": "/guide-covers/family-trip.svg",
     "readTime": "3 phút",
     "date": "03/12/2026",
     "views": 0,
