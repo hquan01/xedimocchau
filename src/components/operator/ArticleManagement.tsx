@@ -2,7 +2,9 @@ import React, { useState } from "react";
 import { GuideArticle } from "../../types";
 import { Plus, Edit2, Trash2, X, Check, Image as ImageIcon, Calendar, Clock, Flame, User as UserIcon, Eye, Heart, Bookmark, Upload, Loader2 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { compressImage } from "../../lib/imageUtils";
+import { uploadSiteImage } from "../../lib/siteContent";
+import { SEO_ARTICLE_SLUGS } from "../../lib/articleSeo";
+const slugify=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/gi,"d").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,120).replace(/-$/,"");
 
 interface ArticleManagementProps {
   articles: GuideArticle[];
@@ -17,12 +19,16 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
   const [saving,setSaving]=useState(false);
 
   const handleSave = async (updated: GuideArticle) => {
+    const slug=slugify(updated.slug||SEO_ARTICLE_SLUGS[updated.id]||updated.title);
+    if(!updated.title.trim()||!slug){alert("Nhập tiêu đề và đường dẫn bài viết.");return;}
+    if(articles.some(a=>a.id!==updated.id&&(a.slug||SEO_ARTICLE_SLUGS[a.id]||slugify(a.title))===slug)){alert("Đường dẫn đã được sử dụng.");return;}
     // Convert raw strings back to arrays
     const finalContent = contentRaw.split('\n').filter(p => p.trim() !== '');
     const finalAlbum = albumRaw.split('\n').filter(url => url.trim() !== '');
 
     const cleanedArticle: GuideArticle = {
       ...updated,
+      slug,seoTitle:updated.seoTitle?.trim()||updated.title,metaDescription:updated.metaDescription?.trim()||updated.excerpt,imageAlt:updated.imageAlt?.trim()||updated.title,updatedAt:new Date().toISOString(),
       content: finalContent,
       albumImages: finalAlbum
     };
@@ -49,11 +55,11 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
     
     try {
       for (const file of fileList) {
-        const compressedBase64 = await compressImage(file, 800, 800, 0.6);
+        const compressedBase64 = await uploadSiteImage(file);
         if (isAlbum) {
           setAlbumRaw(prev => prev ? `${prev}\n${compressedBase64}` : compressedBase64);
         } else if (editingArticle) {
-          setEditingArticle({ ...editingArticle, imageUrl: compressedBase64 });
+          setEditingArticle(prev=>prev?{...prev,imageUrl:compressedBase64}:prev);
         }
       }
     } catch (error) {
@@ -247,6 +253,15 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
                       placeholder="Dán link ảnh tại đây, mỗi dòng 1 link..."
                     />
                   </div>
+                  <section className="col-span-2 space-y-3 border rounded-xl p-4">
+                    <h4 className="font-black text-emerald-900">SEO & hiển thị Google</h4>
+                    <label className="block text-xs font-bold">Tiêu đề SEO ({(editingArticle.seoTitle||editingArticle.title).length}/60)<input className="w-full border rounded-lg p-2 mt-1" value={editingArticle.seoTitle??""} placeholder={editingArticle.title} onChange={e=>setEditingArticle({...editingArticle,seoTitle:e.target.value})}/></label>
+                    <label className="block text-xs font-bold">Meta Description ({(editingArticle.metaDescription||editingArticle.excerpt).length}/160)<textarea rows={3} className="w-full border rounded-lg p-2 mt-1" value={editingArticle.metaDescription??""} placeholder={editingArticle.excerpt} onChange={e=>setEditingArticle({...editingArticle,metaDescription:e.target.value})}/></label>
+                    <label className="block text-xs font-bold">URL Slug<input className="w-full border rounded-lg p-2 mt-1" value={editingArticle.slug??SEO_ARTICLE_SLUGS[editingArticle.id]??""} placeholder={slugify(editingArticle.title)} onChange={e=>setEditingArticle({...editingArticle,slug:e.target.value})}/></label>
+                    <label className="block text-xs font-bold">ALT ảnh bìa<input className="w-full border rounded-lg p-2 mt-1" value={editingArticle.imageAlt??""} onChange={e=>setEditingArticle({...editingArticle,imageAlt:e.target.value})}/></label>
+                    <label className="block text-xs font-bold">ALT album (mỗi dòng tương ứng một ảnh)<textarea className="w-full border rounded-lg p-2 mt-1" value={(editingArticle.albumAlts||[]).join("\n")} onChange={e=>setEditingArticle({...editingArticle,albumAlts:e.target.value.split("\n")})}/></label>
+                    <div className="border rounded-xl p-3 bg-white"><p className="text-xs text-stone-500">Xem trước Google (minh họa)</p><p className="text-xs break-all">xedimocchau.com/cam-nang/{slugify(editingArticle.slug||SEO_ARTICLE_SLUGS[editingArticle.id]||editingArticle.title)}</p><p className="text-blue-800 text-lg">{editingArticle.seoTitle||editingArticle.title}</p><p className="text-sm text-stone-600">{editingArticle.metaDescription||editingArticle.excerpt}</p></div>
+                  </section>
                   <div className="col-span-2 grid grid-cols-3 gap-4 border-t border-stone-100 pt-4 mt-2">
                     <div>
                       <label className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Số lượt xem (Views)</label>
@@ -289,6 +304,7 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
                         />
                       </div>
                     </div>
+                    <div className="flex flex-wrap gap-2 mb-2">{[["H2","## Tiêu đề mục"],["H3","### Tiêu đề phụ"],["Đặt xe","[Đặt vé xe](/#booking)"],["Bản đồ","[Xem bản đồ](/#map)"]].map(([label,value])=><button key={label} type="button" className="border rounded-lg px-3 py-2 text-xs font-bold" onClick={()=>setContentRaw(v=>v+"\n"+value)}>{label}</button>)}<select aria-label="Chèn bài viết liên quan" className="border rounded-lg p-2 text-xs" value="" onChange={e=>{const a=articles.find(x=>x.id===e.target.value);if(a)setContentRaw(v=>v+"\n["+a.title.replace(/[\[\]]/g,"")+"](/?bai-viet="+encodeURIComponent(a.id)+"#guide)")}}><option value="">Chèn liên kết bài viết</option>{articles.filter(a=>a.id!==editingArticle.id).map(a=><option key={a.id} value={a.id}>{a.title}</option>)}</select></div>
                     <textarea 
                       className="w-full p-2.5 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-sans" 
                       rows={10}
