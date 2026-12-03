@@ -416,7 +416,7 @@ function backupWithoutCredentials(store:BookingEngineStore) {
 }
 bookingRouter.use(async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    if (process.env.VERCEL && /^\/(bookings|trips|locations|cron|members|admin|push|services|map)(\/|$)/.test(_req.path)) {
+    if (process.env.VERCEL && _req.path!=="/cron/cms-migration" && /^\/(bookings|trips|locations|cron|members|admin|push|services|map)(\/|$)/.test(_req.path)) {
       const snapshot = await loadEncryptedGitHubStore();
       requestAuthRecords.set(_req,snapshot.adminAuth);
       requestBookingSnapshots.set(_req,snapshot);
@@ -528,12 +528,13 @@ async function readLegacyCms(kind:string){
  }while(token);
  return cmsTravelKeys[kind]?{items:groups}:{groups};
 }
-async function loadCms(kind:string){
+async function loadCms(kind:string,allowLegacy=true){
  // In preview, use read-only legacy fallback; never seed production from preview.
  const production=process.env.VERCEL_ENV==="production";
  let existing:null|{data:any,sha:string}=null;
  try{existing=await readCmsFile(kind);}catch(e){if(production)throw e;}
  if(existing)return existing;
+ if(!allowLegacy)throw Error("CMS migration pending");
  const legacy=await readLegacyCms(kind);
  if(!production)return {data:legacy,sha:"legacy-readonly"};
  try{return {data:legacy,sha:await writeCmsFile(kind,legacy)};}
@@ -558,10 +559,11 @@ function publicCmsData(kind:string,raw:any){
 async function servePublicCms(kind:string,res:Response){
  const hit=cmsCache.get(kind);
  const send=(data:any,stale=false)=>res.set("Cache-Control",stale?"public, max-age=30, s-maxage=120":"public, max-age=30, s-maxage=120, stale-while-revalidate=300, stale-if-error=86400").json({...data,...(stale?{stale:true}:{})});
- const fail=()=>hit?send(hit.data,true):res.status(503).set("Cache-Control","no-store").json({error:"Nguồn nội dung tạm thời chưa sẵn sàng."});
+ const fallback=kind==="site"?{content:null}:kind==="community"?{groups:[]}:{items:[]};
+ const fail=()=>hit?send(hit.data,true):res.set("Cache-Control","public, max-age=30, s-maxage=120").json({...fallback,stale:true,migrationPending:true});
  if(hit&&Date.now()-hit.at<120000)return send(hit.data);
  if((cmsCooldown.get(kind)||0)>Date.now())return fail();
- try{let p=cmsPending.get(kind);if(!p){p=loadCms(kind);cmsPending.set(kind,p);}const current=await p;const data=publicCmsData(kind,current.data);cmsCache.set(kind,{data,at:Date.now()});return send(data);}
+ try{let p=cmsPending.get(kind);if(!p){p=loadCms(kind,false);cmsPending.set(kind,p);}const current=await p;const data=publicCmsData(kind,current.data);cmsCache.set(kind,{data,at:Date.now()});return send(data);}
  catch(e){console.warn("Public CMS read failed",kind,(e as Error).message);cmsCooldown.set(kind,Date.now()+300000);return fail();}
  finally{cmsPending.delete(kind);}
 }
@@ -569,6 +571,18 @@ bookingRouter.get("/public-content/site",(_req,res)=>void servePublicCms("site",
 bookingRouter.get("/public-content/community",(_req,res)=>void servePublicCms("community",res));
 bookingRouter.get("/public-content/articles",(_req,res)=>void servePublicCms("articles",res));
 bookingRouter.get("/public-content/destinations",(_req,res)=>void servePublicCms("destinations",res));
+// Migrate once, with a verified source. Never fabricate or overwrite existing CMS snapshots.
+bookingRouter.get("/cron/cms-migration",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const secret=process.env.CRON_SECRET?.trim()||"",supplied=(req.header("authorization")||"").replace(/^Bearer\s+/i,"");
+ if(!secret||Buffer.byteLength(secret)!==Buffer.byteLength(supplied)||!timingSafeEqual(Buffer.from(secret),Buffer.from(supplied)))return res.status(401).json({error:"Unauthorized"});
+ if(process.env.VERCEL_ENV!=="production")return res.status(403).end();
+ const results=await Promise.all(["site","community","articles","destinations"].map(async kind=>{
+  try{const current=await loadCms(kind,true);cmsCache.delete(kind);cmsCooldown.delete(kind);return {kind,ok:true,revision:current.sha};}
+  catch(e){console.warn("CMS migration pending",kind,(e as Error).message);return {kind,ok:false};}
+ }));
+ return res.json({complete:results.every(r=>r.ok),results:results.map(({kind,ok})=>({kind,ok}))});
+});
 bookingRouter.get("/admin/cms/:kind",async(req,res)=>{
  res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
  const kind=String(req.params.kind);if(!["site","community","articles","destinations"].includes(kind))return res.status(404).end();
@@ -2284,18 +2298,18 @@ const seoEscape=(v:unknown)=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;",
 const seoSlug=(a:any)=>typeof a.slug==="string"&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(a.slug)?a.slug:SEO_ARTICLE_SLUGS[a.id]||a.id;
 async function seoArticles(req:Request){
  const rows=new Map<string,any>([...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES].map(a=>[a.id,a]));
- const legacy=await loadCms("articles");
- for(const row of legacy.data.items||[])rows.set(row.id,{...rows.get(row.id),...row});
+ let complete=true;
+ try{const legacy=await loadCms("articles",false);for(const row of legacy.data.items||[])rows.set(row.id,{...rows.get(row.id),...row});}catch{complete=false;}
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  for(const [id,a] of Object.entries(store.managedTravel?.articles||{}))rows.set(id,{...rows.get(id),...a,id});
- return [...rows.values()].filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content));
+ return {complete,articles:[...rows.values()].filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content))};
 }
 function seoImage(a:any){const s=String(a.imageUrl||"");return /^https:\/\//i.test(s)?s:s.startsWith("/")&&!s.startsWith("//")&&!s.includes("\\")?seoBase+s:seoBase+"/og-mocchau-1200x630.jpg";}
 bookingRouter.get("/map/seo-sitemap",async(req,res)=>{
- try{const articles=await seoArticles(req);const paths=["/","/dich-vu/xe-limousine-ha-noi-moc-chau","/dich-vu/xe-ghep-ha-noi-moc-chau","/dich-vu/thue-xe-may-moc-chau","/dich-vu/taxi-du-lich-moc-chau",...articles.map(a=>"/cam-nang/"+encodeURIComponent(seoSlug(a)))];return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("application/xml").send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+[...new Set(paths)].map(p=>"<url><loc>"+seoEscape(seoBase+p)+"</loc></url>").join("")+"</urlset>");}catch{return res.status(503).set("Cache-Control","no-store").send("Sitemap temporarily unavailable");}
+ try{const {articles,complete}=await seoArticles(req);if(!complete)return res.status(503).set("Cache-Control","no-store").send("Sitemap migration pending");const paths=["/","/dich-vu/xe-limousine-ha-noi-moc-chau","/dich-vu/xe-ghep-ha-noi-moc-chau","/dich-vu/thue-xe-may-moc-chau","/dich-vu/taxi-du-lich-moc-chau",...articles.map(a=>"/cam-nang/"+encodeURIComponent(seoSlug(a)))];return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("application/xml").send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+[...new Set(paths)].map(p=>"<url><loc>"+seoEscape(seoBase+p)+"</loc></url>").join("")+"</urlset>");}catch{return res.status(503).set("Cache-Control","no-store").send("Sitemap temporarily unavailable");}
 });
 bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
- try{const articles=await seoArticles(req),slug=req.params.slug;const a=articles.find(x=>seoSlug(x)===slug)||articles.find(x=>SEO_ARTICLE_SLUGS[x.id]===slug||x.id===slug);if(!a)return res.status(404).send("Không tìm thấy bài viết");
+ try{const {articles,complete}=await seoArticles(req),slug=req.params.slug;const a=articles.find(x=>seoSlug(x)===slug)||articles.find(x=>SEO_ARTICLE_SLUGS[x.id]===slug||x.id===slug);if(!a)return res.status(complete?404:503).set("Cache-Control","no-store").send(complete?"Không tìm thấy bài viết":"Bài viết đang được đồng bộ");
  const canonical=seoBase+"/cam-nang/"+encodeURIComponent(seoSlug(a));if(slug!==seoSlug(a))return res.redirect(301,canonical);
  const title=a.seoTitle||a.title,desc=a.metaDescription||a.excerpt||"",image=seoImage(a),graph={"@context":"https://schema.org","@type":"Article",headline:a.title,description:desc,image:[image],mainEntityOfPage:canonical,inLanguage:"vi-VN",publisher:{"@type":"Organization",name:"Mộc Châu Travel",url:seoBase},...(a.updatedAt&&!isNaN(Date.parse(a.updatedAt))?{dateModified:new Date(a.updatedAt).toISOString()}:{})};
  const body=a.content.filter((p:any)=>typeof p==="string").map((p:string)=>p.startsWith("### ")?"<h3>"+seoEscape(p.slice(4))+"</h3>":p.startsWith("## ")?"<h2>"+seoEscape(p.slice(3))+"</h2>":"<p>"+seoEscape(p)+"</p>").join("");
