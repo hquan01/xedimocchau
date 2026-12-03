@@ -15,7 +15,7 @@ import TravelWeatherCard from '../components/TravelWeatherCard';
 import {TravelFooter,QuickContact} from '../components/TravelContact';
 import type {ServiceKind} from '../lib/serviceRequests';
 import { onAuthStateChanged } from 'firebase/auth';
-import { fetchMyBookingsApi, fetchMemberWalletApi, fetchMemberCouponsApi, type MemberWalletView, fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
+import { lookupTrustApi, type TrustRecord, fetchMyBookingsApi, fetchMemberWalletApi, fetchMemberCouponsApi, type MemberWalletView, fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
 import {
   Phone,
   MessageCircle,
@@ -730,6 +730,12 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [ticketSyncBusy,setTicketSyncBusy]=useState(false);
   const ticketMutationEpoch=React.useRef(0);
   const [trustQuery, setTrustQuery] = useState('');
+  const [trustResults,setTrustResults]=useState<TrustRecord[]|null>(null);
+  const [trustBusy,setTrustBusy]=useState(false),[trustError,setTrustError]=useState('');
+  const trustRequest=React.useRef(0);
+  const resetTrust=()=>{trustRequest.current++;setTrustResults(null);setTrustError('');setTrustBusy(false)};
+  const searchTrust=async()=>{const q=trustQuery.trim();if(!q||trustBusy)return;const seq=++trustRequest.current;setTrustBusy(true);setTrustError('');setTrustResults(null);try{const r=await lookupTrustApi(q);if(seq===trustRequest.current)setTrustResults(r.items)}catch(e){if(seq===trustRequest.current)setTrustError((e as Error).message)}finally{if(seq===trustRequest.current)setTrustBusy(false)}};
+  useEffect(()=>{if(activeTab!=='trust_check'){resetTrust();setTrustQuery('')}},[activeTab]);
 
   // Admin quick forms
   const [adminDate, setAdminDate] = useState(TODAY);
@@ -2332,24 +2338,25 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                   <input
                     type="text"
                     value={trustQuery}
-                    onChange={(e) => setTrustQuery(e.target.value)}
+                    onChange={(e) => {resetTrust();setTrustQuery(e.target.value)}}
+                    onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void searchTrust()}}}
                     placeholder="Nhập SĐT, tên Fanpage, Homestay, Nhà hàng hoặc Số tài khoản..."
                     className="w-full min-h-[42px] pl-9 pr-3 rounded-2xl border border-stone-300 bg-[#FAFAF7] font-semibold"
                   />
                 </div>
               </div>
 
-              {(() => {
-                const q = trustQuery.trim().toLowerCase();
-                const matched = trustPartners.filter((tp) =>
-                  !q ? true : `${tp.name} ${tp.phone} ${tp.page} ${tp.bank} ${tp.category}`.toLowerCase().includes(q)
-                );
+              <button type="button" disabled={trustBusy||trustQuery.trim().length<3} onClick={()=>void searchTrust()} className="w-full min-h-[44px] rounded-xl bg-[#064E3B] text-white font-black disabled:opacity-50">{trustBusy?'Đang kiểm tra...':'Kiểm tra uy tín'}</button>
+              {trustError&&<p role="alert" className="text-red-700">{trustError}</p>}
+              {trustResults===null&&!trustBusy&&!trustError&&<p className="text-center text-stone-500">Nhập đầy đủ tên, mã xác thực, số điện thoại, số tài khoản hoặc địa chỉ trang để tra cứu.</p>}
+              {trustResults!==null&&(() => {
+                const matched = trustResults;
                 if (matched.length === 0) {
                   return (
                     <div className="bg-amber-50 rounded-3xl border border-amber-200 p-5 text-center space-y-2.5">
                       <AlertTriangle className="w-7 h-7 text-amber-600 mx-auto" />
                       <p className="font-black text-amber-950 text-sm">Chưa tìm thấy “{trustQuery}” trong danh sách đã xác nhận</p>
-                      <p className="text-stone-600">Hãy cẩn trọng trước khi chuyển khoản đặt cọc. Nhắn ngay cho Admin kiểm tra giúp miễn phí trong 5 phút!</p>
+                      <p className="text-stone-600">Hãy cẩn trọng trước khi chuyển khoản đặt cọc. Liên hệ Admin để được hỗ trợ xác minh. Không tìm thấy không đồng nghĩa với lừa đảo.</p>
                       <a href={BRAND.zaloLink} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 min-h-[40px] px-5 rounded-2xl bg-[#064E3B] text-white font-black">
                         <MessageCircle className="w-4 h-4" /> Gửi Admin xác minh miễn phí qua Zalo
                       </a>
