@@ -455,6 +455,32 @@ function getFirebaseAdminServices() {
   };
 }
 
+// Serve public CMS images independently of the booking data store.
+bookingRouter.get("/site-media/:id",async(req:Request,res:Response)=>{
+ const id=req.params.id;
+ if(typeof id!=="string"||!/^cms_image_[a-f0-9]{64}$/.test(id))return res.status(404).end();
+ try{
+  let data:unknown;
+  const svc=getFirebaseAdminServices();
+  if(svc){data=(await svc.db.collection("configs").doc(id).get()).data()?.image;}
+  else{
+   const url="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(firebaseConfig.projectId)+"/databases/"+encodeURIComponent(firebaseConfig.firestoreDatabaseId||"(default)")+"/documents/configs/"+id;
+   const response=await fetch(url,{signal:AbortSignal.timeout(8000)});
+   if(response.status===404)return res.status(404).end();
+   if(!response.ok)throw Error("Image storage unavailable");
+   data=(await response.json()).fields?.image?.stringValue;
+  }
+  if(typeof data!=="string"||data.length>170000)return res.status(404).end();
+  const match=/^data:image\/(webp|jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(data);
+  if(!match)return res.status(404).end();
+  const body=Buffer.from(match[2],"base64");
+  if(!body.length)return res.status(404).end();
+  res.set("Cache-Control","public, max-age=86400, immutable");
+  res.set("X-Content-Type-Options","nosniff");
+  return res.type("image/"+match[1]).send(body);
+ }catch{return res.status(503).set("Cache-Control","no-store").end();}
+});
+
 async function mirrorBookingToFirestore(booking: Booking): Promise<void> {
   try {
     const svc = getFirebaseAdminServices();
