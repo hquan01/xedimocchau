@@ -16,3 +16,8 @@ export function loadPublic(kind:string,force=false):Promise<Result>{
  }catch(e){blocked.set(kind,Date.now()+300000);if(previous)return {data:previous.data,stale:true};throw e;}finally{pending.delete(kind)}})();
  pending.set(kind,p);return p;
 }
+
+export function rememberPublic(kind:string,data:any){
+ const entry={data,at:Date.now()};memory.set(kind,entry);blocked.delete(kind);
+ try{localStorage.setItem("qt-public-content-v4:"+kind,JSON.stringify(entry))}catch{}
+}
