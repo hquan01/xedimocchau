@@ -527,14 +527,35 @@ bookingRouter.post("/admin/community-groups",async(req,res)=>{
  if(groups.some(g=>!g||typeof g.id!=="string"||!/^[-a-zA-Z0-9_]{1,100}$/.test(g.id)||["__proto__","constructor","prototype"].includes(g.id)||typeof g.name!=="string"||typeof g.zaloUrl!=="string"||!/^https:\/\//.test(g.zaloUrl)))return res.status(400).json({error:"Thông tin nhóm không hợp lệ."});
  try{await withStoreLock(s=>{s.managedTravel||={};s.managedTravel.communityGroups=Object.fromEntries(groups.map(g=>[g.id,Object.fromEntries(keys.filter(k=>g[k]!==undefined).map(k=>[k,g[k]]))]));if(Buffer.byteLength(JSON.stringify(s))>650000)throw Error("Kho dữ liệu đã đạt giới hạn.");});return res.json({success:true});}catch{return res.status(503).json({error:"Chưa lưu được danh sách nhóm."});}
 });
+// Content-addressed media uses its own GitHub files, not the booking database.
+async function cmsMediaRequest(id:string,method:"GET"|"PUT",body?:any){
+ const cfg=getGitHubStoreConfig();
+ return fetch("https://api.github.com/repos/"+cfg.repo+"/contents/github-data/public-media/"+id+".json"+(method==="GET"?"?ref="+encodeURIComponent(cfg.branch):""),{method,headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"QT-CMS"},signal:AbortSignal.timeout(12000),...(body?{body:JSON.stringify(body)}:{})});
+}
+bookingRouter.post("/admin/site-media",async(req,res)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const data=req.body?.image;
+ if(typeof data!=="string"||data.length>170000||!/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(data))return res.status(400).json({error:"Ảnh không hợp lệ hoặc quá lớn"});
+ const id="cms_image_"+createHash("sha256").update(data).digest("hex");
+ try{
+ const existing=await cmsMediaRequest(id,"GET");
+ if(existing.ok)return res.json({url:"/api/site-media/"+id});
+ if(existing.status!==404)throw Error("Media unavailable");
+ const cfg=getGitHubStoreConfig();
+ const r=await cmsMediaRequest(id,"PUT",{message:"chore(media): save public CMS image",branch:cfg.branch,content:Buffer.from(JSON.stringify({image:data})).toString("base64")});
+ if(!r.ok){const check=await cmsMediaRequest(id,"GET");if(!check.ok)throw Error("Media write failed");}
+ return res.json({url:"/api/site-media/"+id});
+ }catch{return res.status(503).json({error:"Không lưu được ảnh vào kho máy chủ."});}
+});
 // Serve public CMS images independently of the booking data store.
 bookingRouter.get("/site-media/:id",async(req:Request,res:Response)=>{
  const id=req.params.id;
  if(typeof id!=="string"||!/^cms_image_[a-f0-9]{64}$/.test(id))return res.status(404).end();
  try{
   let data:unknown;
+  if(process.env.VERCEL){try{const r=await cmsMediaRequest(id,"GET");if(r.ok){const j=await r.json();data=JSON.parse(Buffer.from(j.content,"base64").toString("utf8")).image;}}catch{}}
   const svc=getFirebaseAdminServices();
-  if(svc){data=(await svc.db.collection("configs").doc(id).get()).data()?.image;}
+  if(typeof data==="string"){}else if(svc){data=(await svc.db.collection("configs").doc(id).get()).data()?.image;}
   else{
    const url="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(firebaseConfig.projectId)+"/databases/"+encodeURIComponent(firebaseConfig.firestoreDatabaseId||"(default)")+"/documents/configs/"+id;
    const response=await fetch(url,{signal:AbortSignal.timeout(8000)});
