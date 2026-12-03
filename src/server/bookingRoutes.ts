@@ -2351,13 +2351,13 @@ bookingRouter.post("/admin/bookings/archive", async (req: Request, res: Response
       const tickets=unique.map(id=>{
         const b=Object.prototype.hasOwnProperty.call(store.bookings,id)?store.bookings[id]:undefined;
         if(!b)throw Object.assign(new Error("Không tìm thấy vé trên máy chủ. Đồng bộ vé cũ trước khi thao tác."),{statusCode:404});
-        if(!["completed","no_show","cancelled"].includes(normalizeBookingStatus(b.status,b.paymentReported)))throw Object.assign(new Error("Chỉ vé hoàn thành, không đến hoặc đã hủy mới được chuyển vào thùng rác hoặc khôi phục."),{statusCode:409});
+        const status=normalizeBookingStatus(b.status,b.paymentReported);const unpaid=["awaiting_payment","payment_invalid"].includes(status)&&!b.paymentReported&&Number(b.depositAmount||0)===0&&Number(b.actualAmountReceived||0)===0;if(!["completed","no_show","cancelled"].includes(status)&&!(action==="archive"&&unpaid))throw Object.assign(new Error("Vé đang có giao dịch hoặc cần đối soát. Hãy xử lý thanh toán trước."),{statusCode:409});
         return b;
       });
       const now=new Date().toISOString();
       let count=0;
       for(const b of tickets){
-        if(action==="archive"&&!b.adminArchivedAt){b.adminArchivedAt=now;count++;}
+        if(action==="archive"&&!b.adminArchivedAt){if(["awaiting_payment","payment_invalid"].includes(normalizeBookingStatus(b.status,b.paymentReported))){b.status="cancelled";b.statusHistory=appendStatusHistory(b.statusHistory,{status:"cancelled",at:now,by:admin.email||admin.uid,note:"Hủy đơn chưa thanh toán khi chuyển vào thùng rác"});}b.adminArchivedAt=now;count++;}
         if(action==="restore"&&b.adminArchivedAt){b.adminArchivedAt=null;count++;}
       }
       if(count)appendAuditLog(store,{actor:admin.email||admin.uid,action:action==="archive"?"Chuyển vé đã kết thúc vào thùng rác":"Khôi phục vé đã kết thúc",target:tickets.map(b=>b.ticketCode||b.id).join(", ").slice(0,4000),status:"success",detail:"Thay đổi danh sách quản trị: "+count+" vé. Giữ nguyên dữ liệu tài chính."});
@@ -2982,6 +2982,27 @@ bookingRouter.post("/members/deletion-request",async(req:Request,res:Response)=>
     return res.json({success:true,deletionRequestedAt:state.deletionRequestedAt||null});
   }catch(e:any){return res.status(503).json({error:e?.message||"Không lưu được yêu cầu."});}
 });
+// Delete login identity, not tickets or financial ledger.
+bookingRouter.post("/admin/members/delete",async(req:Request,res:Response)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const {uid,currentAdminPassword}=req.body||{};
+ if(typeof uid!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(uid)||uid===admin.uid)return res.status(400).json({error:"Tài khoản không hợp lệ."});
+ if(typeof currentAdminPassword!=="string"||!checkStoredAdminPassword(currentAdminPassword,requestAdminRecord(req)))return res.status(403).json({error:"Mật khẩu quản trị không đúng."});
+ try{
+  const svc=getFirebaseAdminServices();if(!svc)return res.status(503).json({error:"Cần cấu hình Firebase Admin SDK."});
+  const ref=svc.db.collection("users").doc(uid),profile=(await ref.get()).data();
+  const target=await svc.auth.getUser(uid).catch((e:any)=>{if(e?.code==="auth/user-not-found")return null;throw e;});
+  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk(),p=store.memberProfiles[uid];
+  if([profile?.role,p?.role].some(r=>r==="admin"||r==="operator")||[target?.email,profile?.email,p?.email].some(e=>OWNER_EMAILS.includes(String(e||"").trim().toLowerCase()))||target?.customClaims?.admin===true||target?.customClaims?.operator===true)return res.status(403).json({error:"Không được xóa tài khoản quản trị."});
+  if(target){await svc.auth.updateUser(uid,{disabled:true});await svc.auth.revokeRefreshTokens(uid);await svc.auth.deleteUser(uid);}
+  const aliases=await svc.db.collection("phone_login_aliases").where("uid","==",uid).get();
+  for(const alias of aliases.docs)await svc.db.runTransaction(async tx=>{const current=await tx.get(alias.ref);if(current.data()?.uid===uid)tx.delete(alias.ref);});
+  await ref.delete();
+  await withStoreLock(s=>{delete s.memberProfiles[uid];delete s.verifiedMemberPhones[uid];delete s.memberAccountStates[uid];s.durablePush.subscriptions=s.durablePush.subscriptions.filter(x=>x.owner!=="member:"+uid);appendAuditLog(s,{actor:admin.email||admin.uid,action:"Xóa tài khoản hội viên",target:uid,status:"success",detail:"Giữ nguyên lịch sử vé và sổ giao dịch."});});
+  return res.json({success:true});
+ }catch(e:any){return res.status(500).json({error:"Chưa hoàn tất xóa tài khoản. Kiểm tra quyền máy chủ và thử lại."});}
+});
+
 bookingRouter.post("/admin/members/account-status",async(req:Request,res:Response)=>{
   const admin=await requireAdmin(req,res);if(!admin)return;
   const {uid,locked,currentAdminPassword}=req.body||{};
