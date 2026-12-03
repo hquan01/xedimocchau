@@ -93,7 +93,7 @@ function ArticleTargetSelect({value,onChange,articles,label}:{
 
 export default function SiteContentStudio({articles:sourceArticles}: {articles:GuideArticle[]}){
   const {items:articles}=useManagedContent<GuideArticle>('articles',ALL_STUDIO_GUIDES);
-  const {content:server,error:loadError,ready:sourceReady}=useSiteContent(true);
+  const {content:server,error:loadError,ready:sourceReady,revision,readOnly}=useSiteContent(true);
   const [draft,setDraft]=useState<SiteContent>(server);
   const [editorSection,setEditorSection]=useState<'identity'|'slides'|'tiles'|'stories'|'growth'|'tiktok'|'tickets'|'contacts'>('identity');
   const [metrics,setMetrics]=useState<MetricsSnapshot>(EMPTY_METRICS);
@@ -121,7 +121,7 @@ export default function SiteContentStudio({articles:sourceArticles}: {articles:G
     edit({attractionTickets:tickets});
   };
   const move=(key:'tiles'|'stories'|'heroSlides',i:number,offset:number)=>{const copy=[...(draft[key]||[])];const k=i+offset;if(k<0||k>=copy.length)return;[copy[i],copy[k]]=[copy[k],copy[i]];edit({[key]:copy})};
-  const publish=async()=>{if(!sourceReady){setMessage('Không thể xuất bản: dữ liệu gốc chưa tải được.');return;}setPublishing(true);setMessage('');try{
+  const publish=async()=>{if(!sourceReady||readOnly){setMessage('Không thể xuất bản: dữ liệu gốc chưa tải được.');return;}setPublishing(true);setMessage('');try{
     const targets=[draft.heroTarget,...(draft.heroSlides||[]).map(x=>x.target),...draft.stories.map(x=>x.target)].filter(Boolean) as string[];
     const activeBanners=[...(draft.heroVisible!==false?[{target:draft.heroTarget||'guide',imageUrl:draft.heroImageUrl}]:[]),...(draft.heroSlides||[]).filter(x=>x.visible)];
     if(activeBanners.some(b=>!b.imageUrl||!validBannerTarget(b.target)))throw new Error('Banner đang bật cần có ảnh và trang đích hoặc link HTTPS hợp lệ.');
@@ -129,15 +129,15 @@ export default function SiteContentStudio({articles:sourceArticles}: {articles:G
     if(invalid)throw new Error('Một banner liên kết đến bài viết không tồn tại. Hãy chọn lại bài viết trước khi xuất bản.');
     const videoLinks=draft.tiktokVideoLinks||[];
     if(validTikTokVideos(videoLinks).length!==videoLinks.filter(Boolean).length)throw new Error('Liên kết video phải thuộc @limousinemocchau, dạng tiktok.com/@limousinemocchau/video/..., tối đa 4 video.');
-    await publishSiteContent(draft);
-    setDirty(false);setMessage('Đã xuất bản thành công. Ảnh và liên kết bài viết được đồng bộ trên trang khách.');
+    await publishSiteContent(draft,revision);
+    setDirty(false);window.dispatchEvent(new Event('site-content-published'));setMessage('Đã xuất bản thành công. Ảnh và liên kết bài viết được đồng bộ trên trang khách.');
   }catch(err:any){setMessage('Không thể xuất bản: '+(err?.message||'Lỗi không rõ'))}
   finally{setPublishing(false)}};
   if(!sourceReady)return <div className="rounded-xl border bg-white p-5 text-sm text-stone-700">{loadError||'Đang tải cấu hình đã xuất bản…'}<p className="mt-2">Tạm khóa chỉnh sửa để tránh ghi đè dữ liệu cũ. Hãy tải lại trang khi nguồn dữ liệu sẵn sàng.</p></div>;
   const inputClass='w-full rounded-xl border border-stone-200 bg-white p-3 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-300';
   return <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-6 pb-32 sm:pb-36 space-y-5 text-left">
     <div><h2 className="text-lg font-black text-[#1b4332]">Chỉnh sửa giao diện & Nội dung trang chủ</h2><p className="text-xs text-stone-500 mt-1">Logo · Banner · 12 danh mục · Bài HOT · Thông tin liên hệ. Chỉnh trên bản nháp rồi bấm Xuất bản.</p></div>
-    {loadError&&<p className="bg-amber-50 rounded-xl p-3 text-xs text-amber-900">{loadError}</p>}
+    {readOnly&&<p className="bg-amber-50 rounded-xl p-3 text-xs text-amber-900">Bản thử nghiệm chỉ đọc, không lưu dữ liệu thật.</p>}{loadError&&<p className="bg-amber-50 rounded-xl p-3 text-xs text-amber-900">{loadError}</p>}
     {message&&<p role={message.startsWith('Không thể')?'alert':'status'} className={`rounded-xl p-3 text-xs font-semibold ${message.startsWith('Không thể')?'bg-red-50 text-red-900 border border-red-200':'bg-emerald-50 text-emerald-900'}`}>{message}</p>}
     <div className="rounded-2xl border border-stone-200 bg-stone-50 p-2" role="tablist" aria-label="Chọn phần nội dung cần chỉnh sửa">
       <div className="flex overflow-x-auto gap-2 sm:flex-wrap pb-1">
@@ -288,7 +288,7 @@ export default function SiteContentStudio({articles:sourceArticles}: {articles:G
         <p className="text-[11px] text-stone-600">{dirty?'Bạn có thay đổi chưa xuất bản':'Bản nháp đang đồng bộ, chưa có thay đổi'}</p>
         {message&&<p role={message.startsWith('Không thể')?'alert':'status'} className={`text-[11px] font-semibold max-w-lg ${message.startsWith('Không thể')?'text-red-700':'text-emerald-700'}`}>{message}</p>}
       </div>
-      <button type="button" disabled={publishing||!dirty||!sourceReady} onClick={publish}
+      <button type="button" disabled={publishing||!dirty||!sourceReady||readOnly} onClick={publish}
         className="shrink-0 bg-[#1b4332] text-white rounded-xl px-5 py-3 font-black text-sm disabled:opacity-40 inline-flex items-center justify-center gap-2 min-h-[44px]">
         <Save className="w-4 h-4"/>{publishing?'Đang lưu...':'Xuất bản'}
       </button>
