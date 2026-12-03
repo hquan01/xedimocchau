@@ -839,3 +839,5 @@ export function adminManageCharterApi(payload:{bookingId:string;action:"edit"|"c
 
 export function saveManagedTravelApi(kind:string,changes:unknown[]){return apiJson<{items:any[]}>("/api/admin/travel-content",{method:"POST",body:JSON.stringify({kind,changes})},true);}
 export function fetchMemberDirectoryApi(){return apiJson<{members:User[];warning?:string}>("/api/admin/members/directory",{},true);}
+
+export function adminDeleteMemberApi(payload:{uid:string;currentAdminPassword:string}){return apiJson<{success:boolean}>("/api/admin/members/delete",{method:"POST",body:JSON.stringify(payload)},true);}
