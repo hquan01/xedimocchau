@@ -203,6 +203,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     description: "Cẩm nang, SEO, hỏi đáp Zalo & đánh giá",
     icon: "MessageSquare",
     modules: [
+      {id:"trust_management",name:"Quản lý Check uy tín",shortName:"Check uy tín",group:"content_community",description:"Thêm, sửa, xóa và xác thực thông tin tra cứu",icon:"Shield",keywords:["check uy tin","xác thực","uy tín","tra cứu"]},
       {
         id: "site_appearance",
         name: "Giao diện, Logo, Banner & Bài HOT",
