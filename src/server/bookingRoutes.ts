@@ -463,6 +463,7 @@ const cmsCache=new Map<string,{data:any,at:number}>();
 const cmsPending=new Map<string,Promise<any>>();
 const cmsCooldown=new Map<string,number>();
 const cmsSiteKeys=["siteName","tagline","logoUrl","heroImageUrl","heroTitle","heroDescription","heroTarget","heroVisible","heroCtaLabel","heroAdvertising","linkVersion","hotline","zaloUrl","messengerUrl","tiles","stories","heroSlides","attractionTickets","featuredMode","featuredPinTarget","featuredPinUntil","featuredTrendingDays","tiktokProfileUrl","tiktokVideoLinks","socialImageUrl"];
+const cmsTravelKeys:Record<string,string[]>={articles:["id","title","excerpt","content","imageUrl","category","categoryLabel","readTime","date","views","likes","saves","isHot","albumImages","isPublished","isDeleted","seoTitle","metaDescription","slug","imageAlt","albumAlts","updatedAt"],destinations:["id","name","image","tag","distance","description","bestTime","tips","isPublished","isDeleted"]};
 const cmsGroupKeys=["id","name","description","topic","zaloUrl","iconEmoji","order","isActive","isDeleted","memberCountNote","createdAt","updatedAt"];
 function cmsPick(row:any,keys:string[]){return Object.fromEntries(keys.filter(k=>row[k]!==undefined).map(k=>[k,row[k]]));}
 function decodeCms(v:any):any{
@@ -477,7 +478,7 @@ function decodeCms(v:any):any{
 }
 function decodeCmsFields(fields:any):any{return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,decodeCms(v)]));}
 async function cmsFileRequest(name:string,method:"GET"|"PUT",body?:any){
- if(!/^(site|community|cms_image_[a-f0-9]{64})$/.test(name))throw Error("Unknown CMS file");
+ if(!/^(site|community|articles|destinations|cms_image_[a-f0-9]{64})$/.test(name))throw Error("Unknown CMS file");
  const cfg=getGitHubStoreConfig();
  const url="https://api.github.com/repos/"+cfg.repo+"/contents/github-data/cms-v2/"+name+".json"+(method==="GET"?"?ref="+encodeURIComponent(cfg.branch):"");
  return fetch(url,{method,headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"QT-CMS"},signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{})});
@@ -518,13 +519,14 @@ async function readLegacyCms(kind:string){
   return {content:cmsPick(decodeCmsFields((await r.json()).fields),cmsSiteKeys)};
  }
  const groups:any[]=[];let token="",pages=0;
+ const collectionName=kind==="articles"?"guide_articles":kind==="destinations"?"destinations":"zalo_groups";
  do{
   if(++pages>10)throw Error("Community limit");
-  const r=await fetch(root+"zalo_groups?pageSize=100&key="+key+(token?"&pageToken="+encodeURIComponent(token):""),{signal:AbortSignal.timeout(8000)});
+  const r=await fetch(root+collectionName+"?pageSize=100&key="+key+(token?"&pageToken="+encodeURIComponent(token):""),{signal:AbortSignal.timeout(8000)});
   if(!r.ok)throw Error("Firestore HTTP "+r.status);
-  const j=await r.json();for(const d of j.documents||[]){const g={...decodeCmsFields(d.fields),id:d.name.split("/").pop()};groups.push(cmsPick(g,cmsGroupKeys));}token=j.nextPageToken||"";
+  const j=await r.json();for(const d of j.documents||[]){const g={...decodeCmsFields(d.fields),id:d.name.split("/").pop()};groups.push(cmsPick(g,cmsTravelKeys[kind]||cmsGroupKeys));}token=j.nextPageToken||"";
  }while(token);
- return {groups};
+ return cmsTravelKeys[kind]?{items:groups}:{groups};
 }
 async function loadCms(kind:string){
  // In preview, use read-only legacy fallback; never seed production from preview.
@@ -548,6 +550,7 @@ function validSiteCms(data:any){
 }
 function publicCmsData(kind:string,raw:any){
  if(kind==="site")return {content:raw.content};
+ if(cmsTravelKeys[kind])return {items:(raw.items||[]).map((r:any)=>r.isDeleted||r.isPublished===false?{id:r.id,isDeleted:true}:cmsPick(r,cmsTravelKeys[kind]))};
  return {groups:(raw.groups||[]).filter((g:any)=>g.isActive===true&&!g.isDeleted&&validGroupLink(g.zaloUrl)).map((g:any)=>cmsPick(g,["id","name","description","topic","zaloUrl","iconEmoji","order","isActive"]))};
 }
 async function servePublicCms(kind:string,res:Response){
@@ -562,9 +565,11 @@ async function servePublicCms(kind:string,res:Response){
 }
 bookingRouter.get("/public-content/site",(_req,res)=>void servePublicCms("site",res));
 bookingRouter.get("/public-content/community",(_req,res)=>void servePublicCms("community",res));
+bookingRouter.get("/public-content/articles",(_req,res)=>void servePublicCms("articles",res));
+bookingRouter.get("/public-content/destinations",(_req,res)=>void servePublicCms("destinations",res));
 bookingRouter.get("/admin/cms/:kind",async(req,res)=>{
  res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
- const kind=String(req.params.kind);if(kind!=="site"&&kind!=="community")return res.status(404).end();
+ const kind=String(req.params.kind);if(!["site","community","articles","destinations"].includes(kind))return res.status(404).end();
  try{const current=await loadCms(kind);return res.json({...current.data,revision:current.sha,readOnly:process.env.VERCEL_ENV!=="production"});}
  catch(e){console.warn("Admin CMS load failed",kind,(e as Error).message);return res.status(503).json({error:"Chưa đọc được dữ liệu gốc. Tạm khóa chỉnh sửa để bảo toàn nội dung."});}
 });
@@ -2276,9 +2281,8 @@ const seoEscape=(v:unknown)=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;",
 const seoSlug=(a:any)=>typeof a.slug==="string"&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(a.slug)?a.slug:SEO_ARTICLE_SLUGS[a.id]||a.id;
 async function seoArticles(req:Request){
  const rows=new Map<string,any>([...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES].map(a=>[a.id,a]));
- const svc=getFirebaseAdminServices();
- if(svc){const snap=await svc.db.collection("guide_articles").get();for(const d of snap.docs)rows.set(d.id,{...d.data(),id:d.id});}
- else {let token="";do{const url="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(firebaseConfig.projectId)+"/databases/"+encodeURIComponent(firebaseConfig.firestoreDatabaseId||"(default)")+"/documents/guide_articles?pageSize=100&key="+encodeURIComponent(firebaseConfig.apiKey)+(token?"&pageToken="+encodeURIComponent(token):"");const r=await fetch(url,{signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error("CMS unavailable");const j=await r.json();const decode=(v:any):any=>v.stringValue??v.booleanValue??(v.integerValue!==undefined?Number(v.integerValue):v.arrayValue?(v.arrayValue.values||[]).map(decode):null);for(const d of j.documents||[]){const id=d.name.split("/").pop();rows.set(id,{...Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,decode(v)])),id});}token=j.nextPageToken||"";}while(token);}
+ const legacy=await loadCms("articles");
+ for(const row of legacy.data.items||[])rows.set(row.id,{...rows.get(row.id),...row});
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  for(const [id,a] of Object.entries(store.managedTravel?.articles||{}))rows.set(id,{...rows.get(id),...a,id});
  return [...rows.values()].filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content));
