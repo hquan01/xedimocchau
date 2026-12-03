@@ -2130,7 +2130,7 @@ bookingRouter.post("/admin/travel-content",async(req,res)=>{
  const admin=await requireAdmin(req,res);if(!admin)return;
  const {kind,changes}=req.body||{};
  if(!managedKinds.includes(kind)||!Array.isArray(changes)||!changes.length||changes.length>50)return res.status(400).json({error:"Danh mục hoặc thay đổi không hợp lệ."});
- const allowed=kind==="articles"?["id","title","excerpt","content","imageUrl","category","categoryLabel","readTime","date","views","likes","saves","isHot","albumImages","isPublished","isDeleted"]:kind==="destinations"?["id","name","image","tag","distance","description","bestTime","tips","isPublished","isDeleted"]:["id","category","name","priceText","description","featured","imageUrl","isPublished","isDeleted"];
+ const allowed=kind==="articles"?["id","title","excerpt","content","imageUrl","category","categoryLabel","readTime","date","views","likes","saves","isHot","albumImages","isPublished","isDeleted","seoTitle","metaDescription","slug","imageAlt","albumAlts","updatedAt"]:kind==="destinations"?["id","name","image","tag","distance","description","bestTime","tips","isPublished","isDeleted"]:["id","category","name","priceText","description","featured","imageUrl","isPublished","isDeleted"];
  const clean=[];
  for(const row of changes){
   if(!row||typeof row!=="object"||!/^[A-Za-z0-9_-]{1,100}$/.test(row.id||"")||["__proto__","constructor","prototype"].includes(row.id)||Object.keys(row).some(k=>!allowed.includes(k)))return res.status(400).json({error:"Dữ liệu nội dung không hợp lệ."});
