@@ -11,7 +11,10 @@ export function loadPublic(kind:string,force=false):Promise<Result>{
  const p=(async()=>{try{
   const r=await fetch("/api/public-content/"+kind,{signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error("Không đọc được nội dung.");
   const data=await r.json();if(kind==="site"&&!Object.prototype.hasOwnProperty.call(data,"content")||kind==="community"&&!Array.isArray(data.groups)||["articles","destinations"].includes(kind)&&!Array.isArray(data.items))throw Error("Dữ liệu không hợp lệ.");
-  if(data.migrationPending&&previous)return {data:previous.data,stale:true};
+  if(data.migrationPending&&previous){
+   if(kind==="community"&&data.recovered&&Array.isArray(data.groups)){const links=new Map<string,any>();for(const g of [...(previous.data.groups||[]),...data.groups])links.set(String(g.zaloUrl||"").replace(/\\/+$/,""),g);return {data:{...data,groups:[...links.values()]},stale:true};}
+   return {data:previous.data,stale:true};
+  }
   const entry={data,at:Date.now()};if(!data.stale){memory.set(kind,entry);try{localStorage.setItem("qt-public-content-v4:"+kind,JSON.stringify(entry))}catch{}}
   return {data,stale:Boolean(data.stale)};
  }catch(e){blocked.set(kind,Date.now()+300000);if(previous)return {data:previous.data,stale:true};throw e;}finally{pending.delete(kind)}})();
