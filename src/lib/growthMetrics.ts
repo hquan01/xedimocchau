@@ -6,7 +6,7 @@ export const EMPTY_METRICS:MetricsSnapshot={enabled:false,periodDays:30,stats:{}
 
 export async function getContentMetrics(days=30):Promise<MetricsSnapshot>{
   try{
-    const response=await fetch(`/api/content/engagement?days=${days}`,{credentials:'same-origin'});
+    const response=await fetch(`/api/map/article-metrics?days=${days}`,{credentials:'same-origin'});
     if(!response.ok)return {...EMPTY_METRICS,periodDays:days};
     const payload=await response.json() as MetricsSnapshot;
     if(!payload||!payload.enabled||!payload.stats||typeof payload.stats!=='object')return {...EMPTY_METRICS,periodDays:days};
@@ -19,10 +19,10 @@ export function trackContentEvent(articleId:string,event:EngagementType){
   const body=JSON.stringify({articleId,event});
   try{
     if(navigator.sendBeacon){
-      navigator.sendBeacon('/api/content/engagement',new Blob([body],{type:'application/json'}));
+      navigator.sendBeacon('/api/map/article-metrics',new Blob([body],{type:'application/json'}));
       return;
     }
-    void fetch('/api/content/engagement',{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true}).catch(()=>{});
+    void fetch('/api/map/article-metrics',{method:'POST',headers:{'Content-Type':'application/json'},body,keepalive:true}).catch(()=>{});
   }catch{/* Metrics are optional: never affect reading or booking. */}
 }
 
