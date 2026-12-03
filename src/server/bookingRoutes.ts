@@ -530,10 +530,12 @@ async function readLegacyCms(kind:string){
 }
 async function loadCms(kind:string){
  // In preview, use read-only legacy fallback; never seed production from preview.
- const existing=await readCmsFile(kind);
+ const production=process.env.VERCEL_ENV==="production";
+ let existing:null|{data:any,sha:string}=null;
+ try{existing=await readCmsFile(kind);}catch(e){if(production)throw e;}
  if(existing)return existing;
  const legacy=await readLegacyCms(kind);
- if(process.env.VERCEL_ENV!=="production")return {data:legacy,sha:"legacy-readonly"};
+ if(!production)return {data:legacy,sha:"legacy-readonly"};
  try{return {data:legacy,sha:await writeCmsFile(kind,legacy)};}
  catch(e){const winner=await readCmsFile(kind);if(winner)return winner;throw e;}
 }
@@ -629,6 +631,7 @@ bookingRouter.get("/site-media/:id",async(req:Request,res:Response)=>{
    data=(await response.json()).fields?.image?.stringValue;
   }
   if(typeof data!=="string"||data.length>170000)return res.status(404).end();
+  if(process.env.VERCEL_ENV==="production"&&createHash("sha256").update(data).digest("hex")===id.slice("cms_image_".length)){try{const existing=await readCmsFile(id);if(!existing)await writeCmsFile(id,{image:data});}catch(e){console.warn("Legacy CMS image archive unavailable",(e as Error).message);}}
   const match=/^data:image\/(webp|jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(data);
   if(!match)return res.status(404).end();
   const body=Buffer.from(match[2],"base64");
