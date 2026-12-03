@@ -477,6 +477,29 @@ bookingRouter.get("/site-content/public",async(req:Request,res:Response)=>{
  }catch{return res.status(503).json({error:"Published content unavailable"});}
 });
 
+// Public community directory, with a REST fallback when Firebase Admin is not configured.
+bookingRouter.get("/community/groups",async(req:Request,res:Response)=>{
+ res.set("Cache-Control","no-store");
+ try{
+  const svc=getFirebaseAdminServices();
+  let rows:any[]=[];
+  if(svc){const snap=await svc.db.collection("zalo_groups").where("isActive","==",true).get();rows=snap.docs.map(d=>({...d.data(),id:d.id}));}
+  else{
+   const base="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(firebaseConfig.projectId)+"/databases/"+encodeURIComponent(firebaseConfig.firestoreDatabaseId||"(default)")+"/documents/zalo_groups";
+   let token="";do{
+    const r=await fetch(base+"?pageSize=100&key="+encodeURIComponent(firebaseConfig.apiKey)+(token?"&pageToken="+encodeURIComponent(token):""),{signal:AbortSignal.timeout(8000)});
+    if(!r.ok)throw Error("Community storage unavailable");
+    const j=await r.json();
+    const decode=(v:any)=>v.stringValue??v.booleanValue??(v.integerValue!==undefined?Number(v.integerValue):v.doubleValue??null);
+    for(const d of j.documents||[])rows.push({...Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,decode(v)])),id:d.name.split("/").pop()});
+    token=j.nextPageToken||"";
+   }while(token);
+  }
+  const keys=["id","name","description","topic","zaloUrl","iconEmoji","order","isActive"];
+  return res.json({groups:rows.filter(g=>g.isActive===true&&!g.isDeleted&&typeof g.name==="string").map(g=>Object.fromEntries(keys.filter(k=>g[k]!==undefined).map(k=>[k,g[k]])))});
+ }catch{return res.status(503).json({error:"Community storage unavailable"});}
+});
+
 // Serve public CMS images independently of the booking data store.
 bookingRouter.get("/site-media/:id",async(req:Request,res:Response)=>{
  const id=req.params.id;
