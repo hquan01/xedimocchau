@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { ZaloGroup } from "../../types";
 import {communityLink} from "../../lib/communityLink";
 import { 
@@ -19,7 +19,7 @@ import {
   Sparkles,
   Link as LinkIcon
 } from "lucide-react";
-import { saveZaloGroupToFirebase, deleteZaloGroupFromFirebase } from "../../lib/firebaseUtils";
+import { auth } from "../../firebase";
 
 interface ZaloCommunityManagementProps {
   zaloGroups: ZaloGroup[];
@@ -30,6 +30,12 @@ export default function ZaloCommunityManagement({
   zaloGroups,
   onUpdateZaloGroups
 }: ZaloCommunityManagementProps) {
+  const [serverGroups,setServerGroups]=useState<ZaloGroup[]|null>(null);
+  const [serverError,setServerError]=useState("");
+  const headers=async()=>({"Content-Type":"application/json",...(auth.currentUser?{Authorization:"Bearer "+await auth.currentUser.getIdToken()}: {})});
+  useEffect(()=>{let active=true;void(async()=>{try{const r=await fetch("/api/admin/community-groups",{credentials:"include",headers:await headers(),cache:"no-store"});const j=await r.json();if(!r.ok)throw Error(j.error);if(active&&Array.isArray(j.groups))setServerGroups(j.groups)}catch{if(active)setServerError("Chưa đọc được kho nhóm cộng đồng.")}})();return()=>{active=false}},[]);
+  const persist=async(groups:ZaloGroup[])=>{try{const r=await fetch("/api/admin/community-groups",{method:"POST",credentials:"include",headers:await headers(),body:JSON.stringify({groups})});const j=await r.json();if(!r.ok||!j.success)throw Error(j.error||"Chưa lưu được.");setServerGroups(groups);onUpdateZaloGroups(groups);setServerError("");return true}catch(e){setServerError((e as Error).message);return false}};
+  const groups=serverGroups??zaloGroups;
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedTopic, setSelectedTopic] = useState("all");
   
@@ -66,7 +72,7 @@ export default function ZaloCommunityManagement({
     { id: "Khác", label: "Khác" }
   ];
 
-  const filteredGroups = zaloGroups
+  const filteredGroups = groups
     .filter(g => !g.isDeleted)
     .filter(g => {
       const matchTopic = selectedTopic === "all" || g.topic === selectedTopic;
@@ -84,7 +90,7 @@ export default function ZaloCommunityManagement({
     setFormZaloUrl("");
     setFormIconEmoji("💬");
     setFormMemberNote("Cộng đồng sôi nổi");
-    setFormOrder(zaloGroups.length + 1);
+    setFormOrder(groups.length + 1);
     setFormIsActive(true);
     setIsModalOpen(true);
   };
@@ -124,9 +130,8 @@ export default function ZaloCommunityManagement({
         updatedAt: new Date().toISOString()
       };
 
-      const nextList = zaloGroups.map(g => g.id === updated.id ? updated : g);
-      onUpdateZaloGroups(nextList);
-      await saveZaloGroupToFirebase(updated);
+      const nextList = groups.map(g => g.id === updated.id ? updated : g);
+      if(!await persist(nextList))return;
       showToast(`Đã cập nhật nhóm "${updated.name}" thành công!`);
     } else {
       // Add new
@@ -138,14 +143,13 @@ export default function ZaloCommunityManagement({
         zaloUrl: formZaloUrl.trim(),
         iconEmoji: formIconEmoji.trim() || "💬",
         memberCountNote: formMemberNote.trim(),
-        order: Number(formOrder) || zaloGroups.length + 1,
+        order: Number(formOrder) || groups.length + 1,
         isActive: formIsActive,
         createdAt: new Date().toISOString()
       };
 
-      const nextList = [...zaloGroups, newGroup];
-      onUpdateZaloGroups(nextList);
-      await saveZaloGroupToFirebase(newGroup);
+      const nextList = [...groups, newGroup];
+      if(!await persist(nextList))return;
       showToast(`Đã thêm nhóm mới "${newGroup.name}"!`);
     }
 
@@ -158,14 +162,13 @@ export default function ZaloCommunityManagement({
       isActive: !group.isActive,
       updatedAt: new Date().toISOString()
     };
-    const nextList = zaloGroups.map(g => g.id === group.id ? updated : g);
-    onUpdateZaloGroups(nextList);
-    await saveZaloGroupToFirebase(updated);
+    const nextList = groups.map(g => g.id === group.id ? updated : g);
+    if(!await persist(nextList))return;
     showToast(`Đã ${updated.isActive ? "kích hoạt hiển thị" : "ẩn"} nhóm "${group.name}"!`);
   };
 
   const handleDeleteGroup = async (groupId: string) => {
-    const group = zaloGroups.find(g => g.id === groupId);
+    const group = groups.find(g => g.id === groupId);
     if (!group) return;
 
     // Soft delete
@@ -174,9 +177,8 @@ export default function ZaloCommunityManagement({
       isDeleted: true,
       updatedAt: new Date().toISOString()
     };
-    const nextList = zaloGroups.map(g => g.id === groupId ? updated : g);
-    onUpdateZaloGroups(nextList);
-    await deleteZaloGroupFromFirebase(groupId);
+    const nextList = groups.map(g => g.id === groupId ? updated : g);
+    if(!await persist(nextList))return;
     setDeleteConfirmId(null);
     showToast(`Đã xóa nhóm "${group.name}" khỏi danh sách công khai.`);
   };
@@ -192,20 +194,19 @@ export default function ZaloCommunityManagement({
     const updatedCurrent = { ...currentGroup, order: targetGroup.order };
     const updatedTarget = { ...targetGroup, order: tempOrder };
 
-    const nextList = zaloGroups.map(g => {
+    const nextList = groups.map(g => {
       if (g.id === updatedCurrent.id) return updatedCurrent;
       if (g.id === updatedTarget.id) return updatedTarget;
       return g;
     });
 
-    onUpdateZaloGroups(nextList);
-    await saveZaloGroupToFirebase(updatedCurrent);
-    await saveZaloGroupToFirebase(updatedTarget);
+    if(!await persist(nextList))return;
     showToast("Đã cập nhật thứ tự hiển thị nhóm!");
   };
 
   return (
     <div className="space-y-6">
+      {serverError&&<p role="alert" className="text-red-700">{serverError}</p>}
       {/* Toast Notification */}
       {toastMsg && (
         <div className="fixed bottom-6 right-6 z-50 bg-stone-900 text-white px-5 py-3 rounded-2xl shadow-2xl border border-emerald-500/50 flex items-center gap-2 text-xs font-semibold animate-fade-in">
