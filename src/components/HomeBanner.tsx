@@ -4,7 +4,7 @@ import {useSiteContent} from "../lib/siteContent";
 import {publicImage,validBannerTarget} from "../lib/publicMedia";
 type Slide={id:string;imageUrl:string;title:string;description:string;target:string;visible:boolean;ctaLabel?:string;advertising?:boolean};
 export default function HomeBanner({onTarget}:{onTarget:(target:string)=>void}){
- const {content}=useSiteContent();
+ const {content,error,ready}=useSiteContent();
  const slides=useMemo<Slide[]>(()=>{
   const first={id:"main",imageUrl:content.heroImageUrl,title:content.heroTitle,description:content.heroDescription,target:content.heroTarget||"guide",visible:content.heroVisible!==false,ctaLabel:content.heroCtaLabel,advertising:content.heroAdvertising};
   return [first,...(content.heroSlides||[])].filter(s=>s.visible===true&&publicImage(s.imageUrl)&&typeof s.title==="string"&&s.title.trim()&&validBannerTarget(s.target));
@@ -18,8 +18,10 @@ export default function HomeBanner({onTarget}:{onTarget:(target:string)=>void}){
  useEffect(()=>{setIndex(0);setFailed([])},[slides]);
  useEffect(()=>{if(total<2||paused||interacting||reduced||hidden)return;const id=window.setInterval(()=>setIndex(i=>(i+1)%total),5000);return()=>window.clearInterval(id)},[total,paused,interacting,reduced,hidden]);
  const move=(offset:number)=>{setIndex(i=>(i+offset+total)%total)};
+ if(!ready&&!error)return <div aria-label="Đang tải banner" className="rounded-[22px] bg-emerald-50 aspect-[16/9] sm:aspect-[2.8/1] animate-pulse"/>;
  if(!s)return null;
  return <section aria-label="Banner quảng bá" aria-roledescription="carousel" className="overflow-hidden rounded-[22px] bg-white border border-emerald-900/10 shadow-sm" onFocus={e=>{if(e.target.matches(":focus-visible"))setInteracting(true)}} onBlur={()=>setInteracting(false)}>
+ {error&&<p className="text-xs px-3 py-2 text-stone-600">Nội dung tạm thời · Đang sử dụng hình ảnh dự phòng.</p>}
  <div className="relative bg-[#e6eee5]">
   <button type="button" aria-label={s.title+" – "+(s.ctaLabel||"Xem chi tiết")} onTouchStart={e=>{start.current={x:e.touches[0].clientX,y:e.touches[0].clientY};swiped.current=false}} onTouchEnd={e=>{const a=start.current;if(!a)return;const b=e.changedTouches[0],dx=b.clientX-a.x,dy=b.clientY-a.y;start.current=null;if(total>1&&Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5){swiped.current=true;move(dx<0?1:-1)}}} onClick={()=>{if(swiped.current){swiped.current=false;return}onTarget(s.target)}} className="relative block w-full aspect-[16/9] sm:aspect-[2.8/1] overflow-hidden touch-pan-y">
    <img key={s.imageUrl} src={publicImage(s.imageUrl)} alt={s.title} width={1280} height={720} className="w-full h-full object-contain" fetchPriority={index===0?"high":"auto"} decoding="async" onError={()=>setFailed(v=>[...v,s.imageUrl])}/>
