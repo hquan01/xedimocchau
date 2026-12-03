@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { ZaloGroup } from "../../types";
 import {communityLink} from "../../lib/communityLink";
 import { 
@@ -19,7 +19,8 @@ import {
   Sparkles,
   Link as LinkIcon
 } from "lucide-react";
-import { saveZaloGroupToFirebase, deleteZaloGroupFromFirebase } from "../../lib/firebaseUtils";
+import {fetchAdminCmsApi,saveAdminCmsApi} from "../../lib/bookingApi";
+import {rememberPublic} from "../../lib/publicContentCache";
 
 interface ZaloCommunityManagementProps {
   zaloGroups: ZaloGroup[];
@@ -27,9 +28,19 @@ interface ZaloCommunityManagementProps {
 }
 
 export default function ZaloCommunityManagement({
-  zaloGroups,
+  zaloGroups:initialGroups,
   onUpdateZaloGroups
 }: ZaloCommunityManagementProps) {
+  const [zaloGroups,setGroups]=useState<ZaloGroup[]>([]);
+  const [revision,setRevision]=useState(""),[loadError,setLoadError]=useState(""),[readOnly,setReadOnly]=useState(false),[saving,setSaving]=useState(false);
+  useEffect(()=>{let active=true;fetchAdminCmsApi("community").then(j=>{if(active){setGroups(j.groups||[]);setRevision(j.revision);setReadOnly(Boolean(j.readOnly));}}).catch(e=>{if(active)setLoadError(e.message||"Chưa tải được dữ liệu gốc.");});return()=>{active=false}},[]);
+  const persist=async(changes:ZaloGroup[])=>{
+    if(!revision||readOnly||saving)return false;
+    setSaving(true);setLoadError("");
+    try{const j=await saveAdminCmsApi("community",{revision,changes});setGroups(j.groups);setRevision(j.revision);onUpdateZaloGroups(j.groups);rememberPublic("community",{groups:j.groups.filter((g:ZaloGroup)=>g.isActive&&!g.isDeleted)});return true;}
+    catch(e){setLoadError((e as Error).message||"Chưa lưu được nhóm.");return false;}
+    finally{setSaving(false);}
+  };
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedTopic, setSelectedTopic] = useState("all");
   
@@ -125,8 +136,7 @@ export default function ZaloCommunityManagement({
       };
 
       const nextList = zaloGroups.map(g => g.id === updated.id ? updated : g);
-      onUpdateZaloGroups(nextList);
-      await saveZaloGroupToFirebase(updated);
+      if(!await persist([updated]))return;
       showToast(`Đã cập nhật nhóm "${updated.name}" thành công!`);
     } else {
       // Add new
@@ -144,8 +154,7 @@ export default function ZaloCommunityManagement({
       };
 
       const nextList = [...zaloGroups, newGroup];
-      onUpdateZaloGroups(nextList);
-      await saveZaloGroupToFirebase(newGroup);
+      if(!await persist([newGroup]))return;
       showToast(`Đã thêm nhóm mới "${newGroup.name}"!`);
     }
 
@@ -159,8 +168,7 @@ export default function ZaloCommunityManagement({
       updatedAt: new Date().toISOString()
     };
     const nextList = zaloGroups.map(g => g.id === group.id ? updated : g);
-    onUpdateZaloGroups(nextList);
-    await saveZaloGroupToFirebase(updated);
+    if(!await persist([updated]))return;
     showToast(`Đã ${updated.isActive ? "kích hoạt hiển thị" : "ẩn"} nhóm "${group.name}"!`);
   };
 
@@ -175,8 +183,7 @@ export default function ZaloCommunityManagement({
       updatedAt: new Date().toISOString()
     };
     const nextList = zaloGroups.map(g => g.id === groupId ? updated : g);
-    onUpdateZaloGroups(nextList);
-    await deleteZaloGroupFromFirebase(groupId);
+    if(!await persist([updated]))return;
     setDeleteConfirmId(null);
     showToast(`Đã xóa nhóm "${group.name}" khỏi danh sách công khai.`);
   };
@@ -198,14 +205,14 @@ export default function ZaloCommunityManagement({
       return g;
     });
 
-    onUpdateZaloGroups(nextList);
-    await saveZaloGroupToFirebase(updatedCurrent);
-    await saveZaloGroupToFirebase(updatedTarget);
+    if(!await persist([updatedCurrent,updatedTarget]))return;
     showToast("Đã cập nhật thứ tự hiển thị nhóm!");
   };
 
+  if(!revision)return <div className="rounded-xl border bg-white p-5 text-sm text-stone-700">{loadError||"Đang tải danh sách nhóm gốc…"}<p>Tạm khóa thay đổi để tránh mất dữ liệu cũ.</p></div>;
   return (
     <div className="space-y-6">
+      {loadError&&<p role="alert" className="text-red-700">{loadError}</p>}{readOnly&&<p className="text-amber-800">Bản thử nghiệm chỉ đọc.</p>}
       {/* Toast Notification */}
       {toastMsg && (
         <div className="fixed bottom-6 right-6 z-50 bg-stone-900 text-white px-5 py-3 rounded-2xl shadow-2xl border border-emerald-500/50 flex items-center gap-2 text-xs font-semibold animate-fade-in">
