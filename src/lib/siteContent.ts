@@ -9,6 +9,7 @@ export interface HeroSlide {id:string; imageUrl:string; title:string; descriptio
 export interface FeaturedStory {id:string; title:string; description:string; imageUrl:string; label:string; target:string; visible:boolean}
 export interface AttractionTicket {id:string; name:string; adultPrice:string; childPrice:string; note:string; sourceUrl:string; visible:boolean}
 export interface SiteContent {
+  socialImageUrl?:string;
   siteName:string; tagline:string; logoUrl:string; heroImageUrl:string; heroTitle:string; heroDescription:string; heroTarget?:string; heroVisible?:boolean; heroCtaLabel?:string; heroAdvertising?:boolean; linkVersion?:number;
   hotline:string; zaloUrl:string; messengerUrl:string;
   tiles:HomeTile[]; stories:FeaturedStory[]; heroSlides?:HeroSlide[]; attractionTickets?:AttractionTicket[];
@@ -129,7 +130,7 @@ async function persistCompactImage(data:string):Promise<string>{
 export async function publishSiteContent(content:SiteContent){
   const user=await requireContentEditor();
   const allImages=[content.logoUrl,content.heroImageUrl,
-    ...content.stories.map(x=>x.imageUrl),
+    ...(content.socialImageUrl?[content.socialImageUrl]:[]),...content.stories.map(x=>x.imageUrl),
     ...(content.heroSlides||[]).map(x=>x.imageUrl)];
   if(allImages.some(src=>src && !safeImageSource(src)) ||
     content.attractionTickets?.some(x=>x.sourceUrl&&!/^https:\/\//i.test(x.sourceUrl))){
@@ -145,6 +146,7 @@ export async function publishSiteContent(content:SiteContent){
   };
   const next:SiteContent={...content,logoUrl:await externalize(content.logoUrl),heroImageUrl:await externalize(content.heroImageUrl),stories:[]};
   if(content.heroSlides)next.heroSlides=[];
+  if(content.socialImageUrl)next.socialImageUrl=await externalize(content.socialImageUrl);
   for(const story of content.stories)next.stories.push({...story,imageUrl:await externalize(story.imageUrl)});
   for(const slide of content.heroSlides||[])next.heroSlides!.push({...slide,imageUrl:await externalize(slide.imageUrl)});
   const bytes=new TextEncoder().encode(JSON.stringify(next)).byteLength;
