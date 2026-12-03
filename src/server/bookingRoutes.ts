@@ -458,6 +458,53 @@ function getFirebaseAdminServices() {
   };
 }
 
+// Cache public CMS reads across visitors; do not touch bookings or write legacy content.
+const publicCmsCache=new Map<string,{data:any,at:number}>();
+const publicCmsPending=new Map<string,Promise<any>>();
+const publicCmsCooldown=new Map<string,number>();
+function decodeCms(v:any):any{
+ if(v.stringValue!==undefined)return v.stringValue;
+ if(v.booleanValue!==undefined)return v.booleanValue;
+ if(v.integerValue!==undefined)return Number(v.integerValue);
+ if(v.doubleValue!==undefined)return v.doubleValue;
+ if(v.arrayValue)return (v.arrayValue.values||[]).map(decodeCms);
+ if(v.mapValue)return decodeCmsFields(v.mapValue.fields);
+ return null;
+}
+function decodeCmsFields(fields:any):any{return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,decodeCms(v)]));}
+function cmsPick(row:any,keys:string[]){return Object.fromEntries(keys.filter(k=>row[k]!==undefined).map(k=>[k,row[k]]));}
+async function readPublicCms(kind:string){
+ const root="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(firebaseConfig.projectId)+"/databases/"+encodeURIComponent(firebaseConfig.firestoreDatabaseId||"(default)")+"/documents/";
+ const key=encodeURIComponent(firebaseConfig.apiKey);
+ if(kind==="site"){
+  const r=await fetch(root+"site_content/public?key="+key,{signal:AbortSignal.timeout(8000)});
+  if(r.status===404)return {content:null};
+  if(!r.ok)throw Error("Firestore HTTP "+r.status);
+  const keys=["siteName","tagline","logoUrl","heroImageUrl","heroTitle","heroDescription","heroTarget","heroVisible","heroCtaLabel","heroAdvertising","linkVersion","hotline","zaloUrl","messengerUrl","tiles","stories","heroSlides","attractionTickets","featuredMode","featuredPinTarget","featuredPinUntil","featuredTrendingDays","tiktokProfileUrl","tiktokVideoLinks","socialImageUrl"];
+  return {content:cmsPick(decodeCmsFields((await r.json()).fields),keys)};
+ }
+ const groups:any[]=[];let token="",pages=0;
+ do{
+  if(++pages>10)throw Error("Community limit");
+  const r=await fetch(root+"zalo_groups?pageSize=100&key="+key+(token?"&pageToken="+encodeURIComponent(token):""),{signal:AbortSignal.timeout(8000)});
+  if(!r.ok)throw Error("Firestore HTTP "+r.status);
+  const j=await r.json();for(const d of j.documents||[]){const g={...decodeCmsFields(d.fields),id:d.name.split("/").pop()};if(g.isActive===true&&!g.isDeleted)groups.push(cmsPick(g,["id","name","description","topic","zaloUrl","iconEmoji","order","isActive"]));}token=j.nextPageToken||"";
+ }while(token);
+ return {groups};
+}
+async function servePublicCms(kind:string,res:Response){
+ const hit=publicCmsCache.get(kind);
+ const send=(data:any)=>res.set("Cache-Control","public, max-age=60, s-maxage=600, stale-while-revalidate=3600, stale-if-error=86400").json(data);
+ const fail=()=>hit?res.set("Cache-Control","public, max-age=60, s-maxage=60").json({...hit.data,stale:true}):res.status(503).set("Cache-Control","no-store").json({error:"Nguồn nội dung tạm thời chưa sẵn sàng."});
+ if(hit&&Date.now()-hit.at<600000)return send(hit.data);
+ if((publicCmsCooldown.get(kind)||0)>Date.now())return fail();
+ try{let p=publicCmsPending.get(kind);if(!p){p=readPublicCms(kind);publicCmsPending.set(kind,p);}const data=await p;publicCmsCache.set(kind,{data,at:Date.now()});return send(data);}
+ catch(e){console.warn("Public CMS read failed",kind,(e as Error).message);publicCmsCooldown.set(kind,Date.now()+300000);return fail();}
+ finally{publicCmsPending.delete(kind);}
+}
+bookingRouter.get("/public-content/site",(_req,res)=>void servePublicCms("site",res));
+bookingRouter.get("/public-content/community",(_req,res)=>void servePublicCms("community",res));
+
 // Serve public CMS images independently of the booking data store.
 bookingRouter.get("/site-media/:id",async(req:Request,res:Response)=>{
  const id=req.params.id;
