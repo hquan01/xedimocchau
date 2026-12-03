@@ -12,7 +12,7 @@ export function useManagedContent<T extends Row>(kind:Kind,defaults:T[],admin=fa
   if(kind==="explore")return;
   let live=true;
   if(!admin){const cached=cachedPublic(kind);if(Array.isArray(cached?.data?.items))setBase(cached!.data.items);}
-  const read=async()=>{try{const result=admin?await fetchAdminCmsApi(kind):(await loadPublic(kind)).data;if(!Array.isArray(result.items))throw Error("Dữ liệu không hợp lệ.");if(live){setBase(result.items);setCloudError("");}}catch{if(live)setCloudError("Chưa đọc được nội dung gốc; đang giữ dữ liệu có sẵn.");}};
+  const read=async()=>{try{const loaded=admin?null:await loadPublic(kind);const result=admin?await fetchAdminCmsApi(kind):loaded!.data;if(!Array.isArray(result.items))throw Error("Dữ liệu không hợp lệ.");if(live){setBase(result.items);setCloudError(loaded?.stale?"Đang sử dụng nội dung có sẵn trong khi đồng bộ.":"");}}catch{if(live)setCloudError("Chưa đọc được nội dung gốc; đang giữ dữ liệu có sẵn.");}};
   void read();return()=>{live=false};
  },[kind,admin]);
  const items=useMemo(()=>{const m=new Map<string,T>();for(const x of defaults)m.set(x.id,x);for(const x of base||[])m.set(x.id,x);for(const x of overrides||[])m.set(x.id,x);return [...m.values()].filter(x=>!x.isDeleted&&(admin||x.isPublished!==false))},[defaults,base,overrides,admin]);
