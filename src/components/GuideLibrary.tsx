@@ -1,3 +1,4 @@
+import {articlePublicUrl} from "../lib/articleSeo";
 import React,{useEffect,useMemo,useState,useRef} from "react";
 import {useManagedContent} from "../lib/managedContent";
 import {INITIAL_ARTICLES} from "../data/articles";
@@ -41,7 +42,7 @@ export default function GuideLibrary({all=false,onAll,onHome,onBooking,onMap,ope
  useEffect(()=>{if(!openArticleId)return;const a=articles.find(x=>x.id===openArticleId);if(a)setSelected(a);else if(ready)setStatus("Bài viết được liên kết hiện không có trong cẩm nang.")},[openArticleId,articles,ready]);
  const close=()=>{setSelected(null);setShareMsg("");onArticleClosed?.()};
  useEffect(()=>{if(!selected)return;const prior=document.activeElement as HTMLElement|null;closeRef.current?.focus();const old=document.body.style.overflow;document.body.style.overflow="hidden";const onKey=(e:KeyboardEvent)=>{if(e.key==="Escape")close()};window.addEventListener("keydown",onKey);return()=>{document.body.style.overflow=old;window.removeEventListener("keydown",onKey);prior?.focus()}},[selected?.id]);
- const share=async()=>{if(!selected)return;const url=window.location.origin+"/?bai-viet="+encodeURIComponent(selected.id)+"#guide";try{if(navigator.share){await navigator.share({title:selected.title,url});trackContentEvent(selected.id,"share");return}await navigator.clipboard.writeText(url);trackContentEvent(selected.id,"share");setShareMsg("Đã sao chép liên kết.")}catch{setShareMsg("Không chia sẻ được trên thiết bị này.")}};
+ const share=async()=>{if(!selected)return;const url=window.location.origin+articlePublicUrl(selected.id,selected.slug);try{if(navigator.share){await navigator.share({title:selected.title,url});trackContentEvent(selected.id,"share");return}await navigator.clipboard.writeText(url);trackContentEvent(selected.id,"share");setShareMsg("Đã sao chép liên kết.")}catch{setShareMsg("Không chia sẻ được trên thiết bị này.")}};
  return <section className={all?"max-w-5xl mx-auto px-3 sm:px-5 pt-4 space-y-4":"space-y-3"}>
  {all&&<button type="button" onClick={onHome} className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-white border px-3 text-sm font-bold text-emerald-900"><ArrowLeft size={17}/> Trang chủ</button>}
  <div className="flex items-end justify-between gap-2"><div><p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Kinh nghiệm du lịch</p><h2 className="font-black text-xl sm:text-2xl text-emerald-950">Cẩm nang Mộc Châu</h2></div>{!all&&<button type="button" onClick={onAll} className="inline-flex items-center gap-0.5 min-h-[44px] text-xs font-black text-emerald-800 shrink-0">Xem tất cả <ChevronRight size={16}/></button>}</div>
