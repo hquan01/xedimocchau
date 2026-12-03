@@ -460,6 +460,8 @@ function getFirebaseAdminServices() {
 
 // Public published site configuration; independent of booking storage.
 bookingRouter.get("/site-content/public",async(req:Request,res:Response)=>{
+ if(process.env.VERCEL){try{const s=await loadEncryptedGitHubStore();const saved=s.managedTravel?.siteContent?.public;if(saved)return res.set("Cache-Control","no-store").json({content:saved});}catch{return res.status(503).json({error:"Kho nội dung chưa sẵn sàng"});}}
+
  res.set("Cache-Control","no-store");
  try{
   const svc=getFirebaseAdminServices();
@@ -479,6 +481,8 @@ bookingRouter.get("/site-content/public",async(req:Request,res:Response)=>{
 
 // Public community directory, with a REST fallback when Firebase Admin is not configured.
 bookingRouter.get("/community/groups",async(req:Request,res:Response)=>{
+ if(process.env.VERCEL){try{const s=await loadEncryptedGitHubStore();const saved=s.managedTravel?.communityGroups;if(saved)return res.set("Cache-Control","no-store").json({groups:Object.values(saved).filter(g=>g.isActive===true&&!g.isDeleted)});}catch{return res.status(503).json({error:"Kho cộng đồng chưa sẵn sàng"});}}
+
  res.set("Cache-Control","no-store");
  try{
   const svc=getFirebaseAdminServices();
@@ -500,6 +504,29 @@ bookingRouter.get("/community/groups",async(req:Request,res:Response)=>{
  }catch{return res.status(503).json({error:"Community storage unavailable"});}
 });
 
+
+bookingRouter.post("/admin/site-content/publish",async(req,res)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const data=req.body?.content;
+ const keys=["siteName","tagline","logoUrl","heroImageUrl","heroTitle","heroDescription","heroTarget","heroVisible","heroCtaLabel","heroAdvertising","linkVersion","hotline","zaloUrl","messengerUrl","tiles","stories","heroSlides","attractionTickets","featuredMode","featuredPinTarget","featuredPinUntil","featuredTrendingDays","tiktokProfileUrl","tiktokVideoLinks","socialImageUrl"];
+ if(!data||typeof data.heroImageUrl!=="string"||!Array.isArray(data.stories)||!Array.isArray(data.tiles))return res.status(400).json({error:"Cấu hình không hợp lệ"});
+ const clean=Object.fromEntries(keys.filter(k=>data[k]!==undefined).map(k=>[k,data[k]]));
+ if(Buffer.byteLength(JSON.stringify(clean))>150000)return res.status(400).json({error:"Nội dung quá lớn; hãy sử dụng URL ảnh HTTPS."});
+ try{await withStoreLock(s=>{s.managedTravel||={};s.managedTravel.siteContent={public:clean};if(Buffer.byteLength(JSON.stringify(s))>650000)throw Error("Kho dữ liệu đã đạt giới hạn an toàn.");});return res.json({success:true});}catch{return res.status(503).json({error:"Chưa lưu được nội dung."});}
+});
+bookingRouter.get("/admin/community-groups",async(req,res)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const s=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+ return res.json({groups:s.managedTravel?.communityGroups?Object.values(s.managedTravel.communityGroups):null});
+});
+bookingRouter.post("/admin/community-groups",async(req,res)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const groups=req.body?.groups;
+ if(!Array.isArray(groups)||groups.length>150||Buffer.byteLength(JSON.stringify(groups))>80000)return res.status(400).json({error:"Danh sách nhóm không hợp lệ."});
+ const keys=["id","name","description","topic","zaloUrl","iconEmoji","order","isActive","isDeleted","memberCountNote","createdAt","updatedAt"];
+ if(groups.some(g=>!g||typeof g.id!=="string"||!/^[-a-zA-Z0-9_]{1,100}$/.test(g.id)||["__proto__","constructor","prototype"].includes(g.id)||typeof g.name!=="string"||typeof g.zaloUrl!=="string"||!/^https:\/\//.test(g.zaloUrl)))return res.status(400).json({error:"Thông tin nhóm không hợp lệ."});
+ try{await withStoreLock(s=>{s.managedTravel||={};s.managedTravel.communityGroups=Object.fromEntries(groups.map(g=>[g.id,Object.fromEntries(keys.filter(k=>g[k]!==undefined).map(k=>[k,g[k]]))]));if(Buffer.byteLength(JSON.stringify(s))>650000)throw Error("Kho dữ liệu đã đạt giới hạn.");});return res.json({success:true});}catch{return res.status(503).json({error:"Chưa lưu được danh sách nhóm."});}
+});
 // Serve public CMS images independently of the booking data store.
 bookingRouter.get("/site-media/:id",async(req:Request,res:Response)=>{
  const id=req.params.id;
