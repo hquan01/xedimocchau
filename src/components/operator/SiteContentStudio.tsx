@@ -2,6 +2,9 @@ import React, {useEffect,useState} from 'react';
 import {Save,ImagePlus,Plus,Trash2,ArrowUp,ArrowDown,Eye,EyeOff} from 'lucide-react';
 import type {GuideArticle} from '../../types';
 import {NEW_TRAVEL_GUIDES} from '../../data/travelGuides';
+import {INITIAL_ARTICLES} from '../../data/articles';
+import {useManagedContent} from '../../lib/managedContent';
+const ALL_STUDIO_GUIDES=[...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES];
 import {externalBannerUrl,validBannerTarget} from '../../lib/publicMedia';
 import {getContentMetrics, type MetricsSnapshot, EMPTY_METRICS, trendingScore} from '../../lib/growthMetrics';
 import {validTikTokVideos, VERIFIED_TIKTOK_PROFILE} from '../TikTokShowcase';
@@ -89,7 +92,7 @@ function ArticleTargetSelect({value,onChange,articles,label}:{
 }
 
 export default function SiteContentStudio({articles:sourceArticles}: {articles:GuideArticle[]}){
-  const articles=Array.from(new Map([...NEW_TRAVEL_GUIDES,...sourceArticles].map(a=>[a.id,a])).values());
+  const {items:articles}=useManagedContent<GuideArticle>('articles',ALL_STUDIO_GUIDES);
   const {content:server,error:loadError}=useSiteContent();
   const [draft,setDraft]=useState<SiteContent>(server);
   const [editorSection,setEditorSection]=useState<'identity'|'slides'|'tiles'|'stories'|'growth'|'tiktok'|'tickets'|'contacts'>('identity');

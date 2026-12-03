@@ -2077,7 +2077,7 @@ bookingRouter.post("/admin/travel-content",async(req,res)=>{
  for(const row of changes){
   if(!row||typeof row!=="object"||!/^[A-Za-z0-9_-]{1,100}$/.test(row.id||"")||["__proto__","constructor","prototype"].includes(row.id)||Object.keys(row).some(k=>!allowed.includes(k)))return res.status(400).json({error:"Dữ liệu nội dung không hợp lệ."});
   if(JSON.stringify(row).length>120000)return res.status(400).json({error:"Ảnh hoặc nội dung quá lớn. Sử dụng URL ảnh HTTPS hoặc ảnh nhỏ hơn."});
-  if(!row.isDeleted&&(!(kind==="articles"?row.title:row.name)?.trim()||kind==="articles"&&!Array.isArray(row.content)))return res.status(400).json({error:"Nhập đầy đủ tên và nội dung."});
+  if(!row.isDeleted&&(typeof (kind==="articles"?row.title:row.name)!=="string"||!(kind==="articles"?row.title:row.name).trim()||kind==="articles"&&(!Array.isArray(row.content)||row.content.some(x=>typeof x!=="string"))))return res.status(400).json({error:"Nhập đầy đủ tên và nội dung."});
   for(const k of ["image","imageUrl","albumImages"]){if(row[k]===undefined)continue;const values=Array.isArray(row[k])?row[k]:[row[k]];if(values.some(v=>typeof v!=="string"||v&&!(v.startsWith("/")&&!v.startsWith("//")&&!v.includes("\\")||/^https:\/\//i.test(v)||/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v))))return res.status(400).json({error:"Ảnh không hợp lệ."});}
   clean.push(row);
  }
@@ -2085,7 +2085,7 @@ bookingRouter.post("/admin/travel-content",async(req,res)=>{
   store.managedTravel||={};const rows=store.managedTravel[kind]||{};
   for(const row of clean)rows[row.id]=row;
   store.managedTravel[kind]=rows;
-  if(Buffer.byteLength(JSON.stringify(store.managedTravel))>240000)throw Object.assign(Error("Kho nội dung nhúng đã đạt giới hạn. Hãy dùng liên kết ảnh HTTPS hoặc xóa bớt ảnh nhúng."),{statusCode:400});
+  if(Buffer.byteLength(JSON.stringify(store))>650000||Buffer.byteLength(JSON.stringify(store.managedTravel))>240000)throw Object.assign(Error("Kho nội dung nhúng đã đạt giới hạn. Hãy dùng liên kết ảnh HTTPS hoặc xóa bớt ảnh nhúng."),{statusCode:400});
   appendAuditLog(store,{actor:admin.email||admin.uid,action:"Quản lý nội dung du lịch",target:kind,status:"success",detail:clean.length+" thay đổi"});
   return Object.values(rows);
  });return res.json({items});}catch(e:any){return res.status(Number(e.statusCode)||503).json({error:e.message||"Không lưu được nội dung."});}

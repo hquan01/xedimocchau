@@ -1,0 +1,12 @@
+import React,{useEffect,useState} from "react";
+import type {User} from "../../types";
+import {fetchMemberDirectoryApi} from "../../lib/bookingApi";
+import MemberAccountActions from "./MemberAccountActions";
+export default function MemberDirectory({users,onRefresh}:{users:User[];onRefresh:()=>Promise<void>|void}){
+ const [remote,setRemote]=useState<User[]>([]),[error,setError]=useState(""),[search,setSearch]=useState(""),[open,setOpen]=useState(""),[busy,setBusy]=useState(false);
+ const load=async()=>{setBusy(true);try{const r=await fetchMemberDirectoryApi();setRemote(r.members);setError(r.warning||"")}catch(e){setError((e as Error).message)}finally{setBusy(false)}};
+ useEffect(()=>{void load()},[]);
+ const members=Array.from(new Map([...users.filter(u=>u.role==="customer"),...remote].map(u=>[u.id,u])).values());
+ const rows=members.filter(u=>[u.name,u.email,u.phone,u.id].join(" ").toLowerCase().includes(search.toLowerCase().trim()));
+ return <section className="bg-white border rounded-2xl p-4 space-y-3"><div className="flex flex-wrap justify-between items-center gap-2"><h3 className="font-black text-emerald-900">Tất cả tài khoản hội viên ({members.length})</h3><button disabled={busy} onClick={()=>void load()} className="min-h-[44px] px-3 rounded-xl border text-xs font-bold">{busy?"Đang tải…":"Làm mới"}</button></div><p className="text-xs text-stone-600">Quản lý theo tài khoản đăng nhập, không phụ thuộc có vé hoặc có SĐT. Khách vãng lai nằm trong hồ sơ bên dưới.</p>{error&&<p className="text-xs bg-amber-50 text-amber-900 p-2 rounded-xl">{error}</p>}<input placeholder="Tìm tên, email, SĐT" value={search} onChange={e=>setSearch(e.target.value)} className="w-full border rounded-xl min-h-[44px] p-3 text-sm"/>{rows.map(u=><article key={u.id} className="border rounded-xl p-3"><button onClick={()=>setOpen(open===u.id?"":u.id)} className="w-full min-h-[44px] text-left flex gap-2 items-center"><div className="min-w-0 flex-1"><b className="text-sm break-words">{u.name||"Thành viên"}</b><p className="text-xs text-stone-600 break-words">{u.email||"Chưa có email"} · {u.phone||"Chưa có SĐT"}</p></div><span className="text-xs font-bold">{open===u.id?"Thu gọn":"Quản lý"}</span></button>{open===u.id&&<MemberAccountActions user={u} phone={u.phone||""} onRefresh={async()=>{await onRefresh();await load()}}/>}</article>)}{!rows.length&&<p className="text-xs text-stone-500">Không tìm thấy tài khoản phù hợp.</p>}</section>
+}

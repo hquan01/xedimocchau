@@ -6,7 +6,7 @@ import { compressImage } from "../../lib/imageUtils";
 
 interface ArticleManagementProps {
   articles: GuideArticle[];
-  onUpdateArticles: (updated: GuideArticle[]) => void;
+  onUpdateArticles: (updated: GuideArticle[]) => void | Promise<void>;
 }
 
 export default function ArticleManagement({ articles, onUpdateArticles }: ArticleManagementProps) {
@@ -14,8 +14,9 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
   const [contentRaw, setContentRaw] = useState("");
   const [albumRaw, setAlbumRaw] = useState("");
   const [isCompressing, setIsCompressing] = useState(false);
+  const [saving,setSaving]=useState(false);
 
-  const handleSave = (updated: GuideArticle) => {
+  const handleSave = async (updated: GuideArticle) => {
     // Convert raw strings back to arrays
     const finalContent = contentRaw.split('\n').filter(p => p.trim() !== '');
     const finalAlbum = albumRaw.split('\n').filter(url => url.trim() !== '');
@@ -30,13 +31,12 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
     const nextArticles = exists 
       ? articles.map(a => a.id === cleanedArticle.id ? cleanedArticle : a)
       : [...articles, cleanedArticle];
-    onUpdateArticles(nextArticles);
-    setEditingArticle(null);
+    if(saving)return;setSaving(true);try{await onUpdateArticles(nextArticles);setEditingArticle(null);}catch(e){alert((e as Error).message||"Không lưu được nội dung.")}finally{setSaving(false)}
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (confirm("Bạn có chắc chắn muốn xóa bài viết này?")) {
-      onUpdateArticles(articles.filter(a => a.id !== id));
+      if(saving)return;setSaving(true);try{await onUpdateArticles(articles.filter(a => a.id !== id));}catch(e){alert((e as Error).message)}finally{setSaving(false)}
     }
   };
 
@@ -65,11 +65,7 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
   };
 
   const startNew = () => {
-    // Generate starter stats for viral look
-    const starterViews = Math.floor(Math.random() * 500) + 800; // 800 - 1300 views
-    const starterLikes = Math.floor(starterViews * (0.15 + Math.random() * 0.1)); // 15-25% of views
-    const starterSaves = Math.floor(starterLikes * (0.3 + Math.random() * 0.2)); // 30-50% of likes
-
+    const starterViews=0,starterLikes=0,starterSaves=0;
     const newArt: GuideArticle = {
       id: `article_${Date.now()}`,
       title: "",
@@ -136,7 +132,8 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
                 <button onClick={() => startEdit(article)} className="p-2 text-stone-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all cursor-pointer">
                   <Edit2 className="w-4 h-4" />
                 </button>
-                <button onClick={() => handleDelete(article.id)} className="p-2 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all cursor-pointer">
+                <button disabled={saving} onClick={async()=>{if(saving)return;setSaving(true);try{await onUpdateArticles(articles.map(x=>x.id===article.id?{...x,isPublished:x.isPublished===false}:x))}catch(e){alert((e as Error).message)}finally{setSaving(false)}}} className="text-xs font-bold text-emerald-800 px-2">{article.isPublished===false?"Hiện":"Ẩn"}</button>
+                <button disabled={saving} onClick={() => handleDelete(article.id)} className="p-2 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all cursor-pointer">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -311,7 +308,8 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
                   Hủy bỏ
                 </button>
                 <button 
-                  onClick={() => handleSave(editingArticle)}
+                  disabled={saving||isCompressing}
+                  onClick={() => void handleSave(editingArticle)}
                   className="flex-1 py-3 bg-emerald-600 text-white rounded-xl text-sm font-bold hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-900/20 cursor-pointer"
                 >
                   Đăng bài viết

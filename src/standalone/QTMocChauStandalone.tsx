@@ -6,7 +6,8 @@ import NotificationCenter from '../components/NotificationCenter';
 import CommunityReview from '../components/CommunityReview';
 import GuideLibrary from '../components/GuideLibrary';
 import HomeBanner from '../components/HomeBanner';
-import {INITIAL_ECOSYSTEM} from '../data/ecosystem';
+import {INITIAL_ECOSYSTEM,type ExploreItem} from '../data/ecosystem';
+import {INITIAL_DESTINATIONS} from '../data/destinations';
 import {useManagedContent} from '../lib/managedContent';
 import CharterQuoteActions from '../components/CharterQuoteActions';
 import {externalBannerUrl} from '../lib/publicMedia';
@@ -588,7 +589,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const restoreHistory=t=>setHiddenHistory(p=>{const n=p.filter(id=>id!==t.id);try{localStorage.setItem('qt-hidden-ticket-history',JSON.stringify(n))}catch{}return n});
   const [customers, setCustomers] = useState([]);
   const [promos, setPromos] = useState([]);
-  const {items:ecosystem,error:exploreError}=useManagedContent('explore',INITIAL_ECOSYSTEM);
+  const {items:ecosystem,error:exploreError}=useManagedContent<ExploreItem>('explore',INITIAL_ECOSYSTEM);
+  const {items:managedDestinations}=useManagedContent('destinations',INITIAL_DESTINATIONS);
   const [trustPartners, setTrustPartners] = useState(saved?.trustPartners || INITIAL_TRUST_PARTNERS);
   const [zaloGroups] = useState(INITIAL_ZALO_GROUPS);
   const [readingArticle, setReadingArticle] = useState(null);
@@ -1897,7 +1899,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                             <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-[#064E3B] text-[10px] font-black">{ec.category}</span>
                             <span className="font-black text-amber-800">{ec.priceText}</span>
                           </div>
-                          <h3 className="text-sm font-black text-stone-900">{ec.name}</h3>
+                          {ec.imageUrl&&<img src={ec.imageUrl} loading="lazy" decoding="async" alt={ec.name} className="w-full aspect-video rounded-xl object-cover"/>}<h3 className="text-sm font-black text-stone-900">{ec.name}</h3>
                           <p className="text-stone-600">{ec.description}</p>
                         </div>
                         <div className="flex gap-2">
@@ -1915,6 +1917,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             </div>
           )}
 
+          {exploreSubTab==="services"&&serviceCat==="Điểm check-in"&&<section className="space-y-2"><h2 className="font-black text-base text-emerald-900">Điểm đến Mộc Châu</h2><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{managedDestinations.map(d=><article key={d.id} className="bg-white border rounded-2xl overflow-hidden">{d.image&&<img src={d.image} loading="lazy" alt={d.name} className="w-full aspect-video object-cover"/>}<div className="p-3 space-y-1"><h3 className="font-black text-sm">{d.name}</h3><p className="text-xs text-stone-600">{d.description}</p><p>{d.bestTime}</p><p>{d.tips}</p></div></article>)}</div></section>}
           {/* 3B: TRAVEL PLAN MỘC CHÂU (PASTEL MOBILE APP • THÊM/SỬA/XÓA • LƯỚI 3×3 • STORY 9:16) */}
           {exploreSubTab === 'plan' && (
             <div className="max-w-3xl mx-auto space-y-3">

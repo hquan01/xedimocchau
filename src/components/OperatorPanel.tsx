@@ -14,6 +14,8 @@ import DailyWorkPanel from "./operator/DailyWorkPanel";
 import TravelMapManagement from "./operator/TravelMapManagement";
 import HistoryBookingEditor from "./operator/HistoryBookingEditor";
 import MemberAccountActions from "./operator/MemberAccountActions";
+import ManagedTravelStudio from "./operator/ManagedTravelStudio";
+import MemberDirectory from "./operator/MemberDirectory";
 import ComboManagement from "./operator/ComboManagement";
 import PricingManagement from "./operator/PricingManagement";
 import CouponManagement from "./operator/CouponManagement";
@@ -3223,7 +3225,7 @@ export default function OperatorPanel({
       )}
       {panelTab === "customers" && (
         <div className="space-y-6" id="customers_manager_section">
-        <section className="bg-white border rounded-2xl p-4 space-y-3"><h3 className="font-black text-emerald-900">Tài khoản hội viên chưa bổ sung SĐT</h3><p className="text-xs text-stone-600">Hội viên đăng ký qua email vẫn xuất hiện ở đây để quản lý tài khoản, kể cả chưa có vé.</p>{users.filter(u=>u.role==="customer"&&!u.phone).map(u=><div className="border rounded-xl p-3 text-xs" key={u.id}><b>{u.name} · {u.email}</b><MemberAccountActions user={u} phone="" onRefresh={onRefreshServerState}/></div>)}{!users.some(u=>u.role==="customer"&&!u.phone)&&<p className="text-xs text-stone-500">Không có hồ sơ thiếu SĐT.</p>}</section>
+        <MemberDirectory users={users} onRefresh={onRefreshServerState}/>
           <div className="bg-white rounded-2xl shadow-sm border border-stone-200 p-5 sm:p-7 space-y-5">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
               <div>
@@ -3452,6 +3454,7 @@ export default function OperatorPanel({
                             </div>
                           </div>
 
+                          {!dossier.linkedUsers.length&&<p className="text-xs text-stone-500">Khách đặt vé chưa có tài khoản đăng nhập liên kết. Có thể quản lý hồ sơ và lịch sử vé; không có mật khẩu để cấp lại.</p>}
                           {dossier.linkedUsers.length > 0 && (
                             <div className="space-y-1.5">
                               <p className="text-xs font-black text-stone-700">Tài khoản đăng nhập liên kết:</p>
@@ -3613,17 +3616,7 @@ export default function OperatorPanel({
           </div>
 
           <div className="p-6 sm:p-8">
-            {activeContentTab === "destinations" ? (
-              <DestinationManagement 
-                destinations={destinations} 
-                onUpdateDestinations={onUpdateDestinations} 
-              />
-            ) : (
-              <ArticleManagement 
-                articles={articles} 
-                onUpdateArticles={onUpdateArticles} 
-              />
-            )}
+            <ManagedTravelStudio key={activeContentTab} initial={activeContentTab}/>
           </div>
         </div>
       )}

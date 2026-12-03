@@ -201,6 +201,8 @@ export interface Review {
 
 export interface Destination {
   id: string;
+  isPublished?:boolean;
+  isDeleted?:boolean;
   name: string;
   image: string;
   tag: string;
@@ -212,6 +214,8 @@ export interface Destination {
 
 export interface GuideArticle {
   id: string;
+  isPublished?:boolean;
+  isDeleted?:boolean;
   title: string;
   excerpt: string;
   content: string[]; // Current structure in TravelGuide.tsx uses array of strings

@@ -6,12 +6,13 @@ import { compressImage } from "../../lib/imageUtils";
 
 interface DestinationManagementProps {
   destinations: Destination[];
-  onUpdateDestinations: (updated: Destination[]) => void;
+  onUpdateDestinations: (updated: Destination[]) => void | Promise<void>;
 }
 
 export default function DestinationManagement({ destinations, onUpdateDestinations }: DestinationManagementProps) {
   const [editingDest, setEditingDest] = useState<Destination | null>(null);
   const [isCompressing, setIsCompressing] = useState(false);
+  const [saving,setSaving]=useState(false);
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -37,18 +38,17 @@ export default function DestinationManagement({ destinations, onUpdateDestinatio
     }
   };
 
-  const handleSave = (updated: Destination) => {
+  const handleSave = async (updated: Destination) => {
     const exists = destinations.find(d => d.id === updated.id);
     const nextDests = exists 
       ? destinations.map(d => d.id === updated.id ? updated : d)
       : [...destinations, updated];
-    onUpdateDestinations(nextDests);
-    setEditingDest(null);
+    if(saving)return;setSaving(true);try{await onUpdateDestinations(nextDests);setEditingDest(null);}catch(e){alert((e as Error).message||"Không lưu được nội dung.")}finally{setSaving(false)}
   };
 
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (confirm("Bạn có chắc chắn muốn xóa địa danh này?")) {
-      onUpdateDestinations(destinations.filter(d => d.id !== id));
+      if(saving)return;setSaving(true);try{await onUpdateDestinations(destinations.filter(d => d.id !== id));}catch(e){alert((e as Error).message)}finally{setSaving(false)}
     }
   };
 
@@ -97,7 +97,8 @@ export default function DestinationManagement({ destinations, onUpdateDestinatio
                 <button onClick={() => setEditingDest(dest)} className="p-2 text-stone-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all cursor-pointer">
                   <Edit2 className="w-4 h-4" />
                 </button>
-                <button onClick={() => handleDelete(dest.id)} className="p-2 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all cursor-pointer">
+                <button disabled={saving} onClick={async()=>{if(saving)return;setSaving(true);try{await onUpdateDestinations(destinations.map(x=>x.id===dest.id?{...x,isPublished:x.isPublished===false}:x))}catch(e){alert((e as Error).message)}finally{setSaving(false)}}} className="text-xs font-bold text-emerald-800 px-2">{dest.isPublished===false?"Hiện":"Ẩn"}</button>
+                <button disabled={saving} onClick={() => handleDelete(dest.id)} className="p-2 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all cursor-pointer">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -209,7 +210,8 @@ export default function DestinationManagement({ destinations, onUpdateDestinatio
                   Hủy bỏ
                 </button>
                 <button 
-                  onClick={() => handleSave(editingDest)}
+                  disabled={saving||isCompressing}
+                  onClick={() => void handleSave(editingDest)}
                   className="flex-1 py-3 bg-emerald-600 text-white rounded-xl text-sm font-bold hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-900/20 cursor-pointer"
                 >
                   Lưu thay đổi

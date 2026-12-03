@@ -1,11 +1,11 @@
 import React,{useEffect,useMemo,useState,useRef} from "react";
-import {collection,onSnapshot} from "firebase/firestore";
-import {db} from "../firebase";
+import {useManagedContent} from "../lib/managedContent";
 import {INITIAL_ARTICLES} from "../data/articles";
 import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import type {GuideArticle} from "../types";
 import {publicImage} from "../lib/publicMedia";
 import {BookOpen,ChevronRight,ArrowLeft,Search,Mountain,Utensils,Compass,CloudSun,X,Clock,Share2} from "lucide-react";
+const ALL_GUIDES=[...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES];
 const topics=[{id:"all",name:"Tất cả"},{id:"tips",name:"Kinh nghiệm"},{id:"checkin",name:"Điểm đến"},{id:"food",name:"Ẩm thực"},{id:"season",name:"Mùa hoa & săn mây"}];
 const normalize=(v:string)=>v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/gi,"d").toLowerCase();
 const dateScore=(d:string)=>{const m=d?.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);return m?Date.parse(m[3]+"-"+m[2]+"-"+m[1]):Date.parse(d)||0};
@@ -19,10 +19,10 @@ function Cover({a,detail=false}:{a:GuideArticle;detail?:boolean}){
  return <div className={detail?"relative aspect-video overflow-hidden bg-emerald-50 rounded-2xl":"relative h-full w-full overflow-hidden bg-emerald-50"}><img src={actual} alt={"Ảnh bìa: "+a.title} className={"w-full h-full "+(actual.endsWith(".svg")?"object-cover object-[65%_center]":"object-cover")} width={640} height={360} loading={detail?"eager":"lazy"} decoding="async" onError={()=>setFailed(true)}/>{actual.includes("/guide-covers/")&&<span className="absolute bottom-1 right-1 rounded bg-white/90 text-stone-700 text-[9px] px-1.5 py-0.5">Minh họa</span>}</div>
 }
 export default function GuideLibrary({all=false,onAll,onHome,onBooking,onMap,openArticleId,onArticleClosed}:{all?:boolean;onAll:()=>void;onHome:()=>void;onBooking:()=>void;onMap:()=>void;openArticleId?:string|null;onArticleClosed?:()=>void}){
- const [remote,setRemote]=useState<GuideArticle[]|null>(null),[status,setStatus]=useState(""),[ready,setReady]=useState(false),[query,setQuery]=useState(""),[category,setCategory]=useState("all"),[selected,setSelected]=useState<GuideArticle|null>(null),[limit,setLimit]=useState(12),[shareMsg,setShareMsg]=useState("");
+ const {items:managed,error:syncError,ready}=useManagedContent<GuideArticle>("articles",ALL_GUIDES);
+ const [status,setStatus]=useState(""),[query,setQuery]=useState(""),[category,setCategory]=useState("all"),[selected,setSelected]=useState<GuideArticle|null>(null),[limit,setLimit]=useState(12),[shareMsg,setShareMsg]=useState("");
  const closeRef=useRef<HTMLButtonElement>(null);
- useEffect(()=>onSnapshot(collection(db,"guide_articles"),s=>{setRemote(s.docs.map(d=>({...d.data(),id:d.id} as GuideArticle)).filter(a=>typeof a.title==="string"&&Array.isArray(a.content)));setStatus("");setReady(true)},()=>{setRemote(null);setStatus("Chưa đồng bộ được bài từ quản trị; đang hiển thị cẩm nang tích hợp.");setReady(true)}),[]);
- const articles=useMemo(()=>{const merged=new Map<string,GuideArticle>();for(const a of [...NEW_TRAVEL_GUIDES,...(remote&&remote.length?remote:INITIAL_ARTICLES)]){if((a as any).isDeleted||(a as any).isPublished===false){merged.delete(a.id);continue;}merged.set(a.id,a);}return [...merged.values()].sort((a,b)=>dateScore(b.date)-dateScore(a.date));},[remote]);
+ const articles=useMemo(()=>managed.filter(a=>typeof a.title==="string"&&Array.isArray(a.content)).sort((a,b)=>dateScore(b.date)-dateScore(a.date)),[managed]);
  const filtered=articles.filter(a=>(category==="all"||a.category===category)&&normalize(a.title+" "+a.excerpt+" "+a.categoryLabel).includes(normalize(query)));
  // Highlight a diverse set of latest topics rather than six near-identical entries.
  const home=useMemo(()=>{const picked:GuideArticle[]=[];const used=new Set<string>();for(const cat of ["season","checkin","food","tips"]){const a=articles.find(x=>x.category===cat);if(a){picked.push(a);used.add(a.id)}}for(const a of articles){if(picked.length>=6)break;if(!used.has(a.id)){picked.push(a);used.add(a.id)}}return picked},[articles]);
@@ -36,7 +36,7 @@ export default function GuideLibrary({all=false,onAll,onHome,onBooking,onMap,ope
  {all&&<button type="button" onClick={onHome} className="inline-flex items-center gap-2 min-h-[44px] rounded-xl bg-white border px-3 text-sm font-bold text-emerald-900"><ArrowLeft size={17}/> Trang chủ</button>}
  <div className="flex items-end justify-between gap-2"><div><p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Kinh nghiệm du lịch</p><h2 className="font-black text-xl sm:text-2xl text-emerald-950">Cẩm nang Mộc Châu</h2></div>{!all&&<button type="button" onClick={onAll} className="inline-flex items-center gap-0.5 min-h-[44px] text-xs font-black text-emerald-800 shrink-0">Xem tất cả <ChevronRight size={16}/></button>}</div>
  {all&&<><label className="relative block"><Search size={18} className="absolute left-3 top-3 text-stone-400"/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Tìm bài viết..." className="w-full min-h-[44px] rounded-xl border border-stone-200 bg-white pl-10 pr-3 text-sm"/></label><div className="flex gap-2 overflow-x-auto pb-1">{topics.map(t=><button key={t.id} type="button" onClick={()=>setCategory(t.id)} className={"shrink-0 min-h-[40px] px-3 rounded-full text-xs border font-bold "+(t.id===category?"bg-emerald-900 text-white border-emerald-900":"bg-white text-stone-600 border-stone-200")}>{t.name}</button>)}</div><p className="text-xs text-stone-500">{filtered.length} bài viết</p></>}
- {status&&<p className="text-xs text-stone-500">{status}</p>}
+ {(status||syncError)&&<p className="text-xs text-stone-500">{status||syncError}</p>}
  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3">{visible.map(a=><button key={a.id} type="button" onClick={()=>{setSelected(a);setShareMsg("")}} className="text-left flex sm:flex-col items-stretch bg-white rounded-2xl overflow-hidden border border-stone-200 min-w-0 hover:border-emerald-500 transition-colors focus-visible:outline-2 focus-visible:outline-emerald-700"><span className="block shrink-0 w-[112px] min-h-[108px] sm:w-full sm:aspect-[16/9]"><Cover a={a}/></span><span className="flex flex-col justify-center min-w-0 flex-1 px-3 py-2.5 sm:p-4 gap-1"><span className="flex items-center gap-1.5 flex-wrap text-[10px]"><span className="font-bold text-emerald-800">{a.categoryLabel}</span>{a.readTime&&<span className="text-stone-500 inline-flex items-center gap-1"><Clock size={10}/>{a.readTime}</span>}</span><span className="block text-sm sm:text-base font-black text-stone-900 leading-snug line-clamp-2">{a.title}</span><span className="block text-[11px] sm:text-xs text-stone-500 leading-relaxed line-clamp-2">{a.excerpt}</span></span></button>)}</div>
  {!visible.length&&<p className="rounded-xl bg-white border p-4 text-sm text-stone-500">Không tìm thấy bài phù hợp.</p>}
  {all&&filtered.length>limit&&<button type="button" onClick={()=>setLimit(v=>v+12)} className="w-full rounded-xl border border-emerald-300 bg-white min-h-[44px] text-sm text-emerald-900 font-black">Xem thêm {Math.min(12,filtered.length-limit)} bài</button>}
