@@ -1694,7 +1694,7 @@ bookingRouter.post("/admin/bookings/charter-quote", async (req: Request, res: Re
     if (!bookingId || !Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: "Vui lòng nhập mức báo giá hợp lệ." });
     const updated = await withStoreLock((store) => {
       const bk = store.bookings[bookingId];
-      if (!bk || bk.type !== "private_charter" || bk.charterArchivedAt || !["pending_quote","quoted"].includes(String(bk.charterQuoteStatus||(!bk.ticketCode?"pending_quote":"")) ) || ["cancelled","completed","no_show"].includes(bk.status)) throw Object.assign(new Error("Không tìm thấy yêu cầu hoặc yêu cầu đã được khách xác nhận."), { statusCode: 404 });
+      if (!bk || bk.type !== "private_charter" || bk.ticketCode || bk.charterArchivedAt || !["pending_quote","quoted"].includes(String(bk.charterQuoteStatus||(!bk.ticketCode?"pending_quote":"")) ) || ["cancelled","completed","no_show"].includes(bk.status)) throw Object.assign(new Error("Không tìm thấy yêu cầu hoặc yêu cầu đã được khách xác nhận."), { statusCode: 404 });
       const nowIso = new Date().toISOString();
       bk.charterQuoteAmount = amount;
       bk.charterQuoteMessage = String(quoteMessage || "").trim();
@@ -2416,6 +2416,7 @@ bookingRouter.post("/admin/bookings/set-status", async (req: Request, res: Respo
     const updated = await withStoreLock((store) => {
       const bk = store.bookings[bookingId];
       if (!bk) throw Object.assign(new Error("Không tìm thấy vé."), { statusCode: 404 });
+      if(bk.type==="private_charter"&&!bk.ticketCode)throw Object.assign(Error("Đây là yêu cầu báo giá chưa phát hành vé. Xử lý tại Báo giá Bao xe riêng."),{statusCode:409});
       const nowIso = new Date().toISOString();
       const prev = bk.status;
       bk.status = status;
@@ -2456,6 +2457,7 @@ bookingRouter.post("/admin/bookings/process-cancel", async (req: Request, res: R
       const bk = store.bookings[bookingId];
       if (!bk) throw Object.assign(new Error("Không tìm thấy vé."), { statusCode: 404 });
 
+      if(bk.type==="private_charter"&&!bk.ticketCode)throw Object.assign(Error("Yêu cầu chưa phát hành vé. Hủy tại Báo giá Bao xe riêng."),{statusCode:409});
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
       const depositPaid = Number(bk.depositAmount || bk.actualAmountReceived || 0);
