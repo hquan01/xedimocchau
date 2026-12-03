@@ -143,7 +143,8 @@ export async function publishSiteContent(content:SiteContent){
     const url=await persistCompactImage(src);
     cache.set(src,url);return url;
   };
-  const next:SiteContent={...content,logoUrl:await externalize(content.logoUrl),heroImageUrl:await externalize(content.heroImageUrl),stories:[],heroSlides:[]};
+  const next:SiteContent={...content,logoUrl:await externalize(content.logoUrl),heroImageUrl:await externalize(content.heroImageUrl),stories:[]};
+  if(content.heroSlides)next.heroSlides=[];
   for(const story of content.stories)next.stories.push({...story,imageUrl:await externalize(story.imageUrl)});
   for(const slide of content.heroSlides||[])next.heroSlides!.push({...slide,imageUrl:await externalize(slide.imageUrl)});
   const bytes=new TextEncoder().encode(JSON.stringify(next)).byteLength;
@@ -240,8 +241,7 @@ export async function uploadSiteImage(file:File,onLocalPreview?:(dataUrl:string)
   try{
     return await storeImageWithDeadline(file,compact);
   }catch(error){
-    // The compact version can still be published to Firestore under the
-    // existing document-size budget, so no photo is silently discarded.
+    // Store the compressed fallback independently; never grow the page document.
     console.warn('Firebase Storage unavailable; saving a separate compressed photo.',error);
     await requireContentEditor();
     return persistCompactImage(compact);
