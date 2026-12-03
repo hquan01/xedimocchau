@@ -1,8 +1,9 @@
-import {doc, getDoc, onSnapshot, setDoc, serverTimestamp} from 'firebase/firestore';
+import {doc, getDoc, getDocFromServer, setDoc, serverTimestamp} from 'firebase/firestore';
 import {getStorage, ref, uploadBytesResumable, getDownloadURL} from 'firebase/storage';
 import {auth, db} from '../firebase';
 import {hasOperatorAccess} from './simpleAuth';
 import {useEffect,useState} from 'react';
+import {cachedPublic,loadPublic} from './publicContentCache';
 
 export interface HomeTile {id:string; title:string; subtitle:string; icon:string; target:string; visible:boolean}
 export interface HeroSlide {id:string; imageUrl:string; title:string; description:string; target:string; visible:boolean; ctaLabel?:string; advertising?:boolean}
@@ -68,13 +69,8 @@ export const defaultSiteContent: SiteContent = {
     {id:'stay',title:'Homestay được quan tâm',description:'Xem danh sách lưu trú và tìm lựa chọn phù hợp.',imageUrl:'/mocchau-stay-v5.jpg',label:'Lưu trú',target:'services',visible:true}
   ]
 };
-export function useSiteContent(){
-  const [content,setContent]=useState<SiteContent>(defaultSiteContent);
-  const [error,setError]=useState('');
-  useEffect(()=>onSnapshot(doc(db,'site_content','public'),snap=>{
-    if(!snap.exists()) return;
-    const raw=snap.data() as Partial<SiteContent>;
-    setContent({...defaultSiteContent,...raw,
+function mergePublicSite(raw:Partial<SiteContent>):SiteContent{
+ return {...defaultSiteContent,...raw,
       logoUrl:raw.logoUrl === '/mocchau-logo-v4.png'
         ? '/brand-xedimocchau-header.png'
         : (raw.logoUrl || defaultSiteContent.logoUrl),
@@ -86,10 +82,21 @@ export function useSiteContent(){
       tiles:Array.isArray(raw.tiles)?raw.tiles:defaultSiteContent.tiles,
       stories:Array.isArray(raw.stories)?raw.stories:defaultSiteContent.stories,
       heroSlides:Array.isArray(raw.heroSlides)?raw.heroSlides:defaultSiteContent.heroSlides,
-      attractionTickets:Array.isArray(raw.attractionTickets)?raw.attractionTickets:defaultSiteContent.attractionTickets});
-    setError('');
-  },e=>{console.warn('Public content defaults used',e);setError('Không tải được cấu hình; đang sử dụng nội dung mặc định.')}),[]);
-  return {content,error};
+      attractionTickets:Array.isArray(raw.attractionTickets)?raw.attractionTickets:defaultSiteContent.attractionTickets};
+}
+export function useSiteContent(admin=false){
+ const [content,setContent]=useState<SiteContent>(()=>{const raw=cachedPublic("site")?.data?.content;return !admin&&raw?mergePublicSite(raw):defaultSiteContent});
+ const [ready,setReady]=useState(false),[error,setError]=useState("");
+ useEffect(()=>{
+  let alive=true;
+  const load=async()=>{try{
+   if(admin){const s=await deadline(getDocFromServer(doc(db,"site_content","public")),12000,"Không đọc được cấu hình từ máy chủ.");if(!alive)return;setContent(s.exists()?mergePublicSite(s.data() as Partial<SiteContent>):defaultSiteContent);setReady(true);setError("");return;}
+   const r=await loadPublic("site");if(!alive)return;setContent(r.data.content?mergePublicSite(r.data.content):defaultSiteContent);setReady(true);setError(r.stale?"Đang sử dụng nội dung đã lưu gần nhất.":"");
+  }catch{if(!alive)return;setError("Chưa đọc được cấu hình đã xuất bản.");setReady(false);}};
+  void load();window.addEventListener("site-content-published",load);
+  return()=>{alive=false;window.removeEventListener("site-content-published",load)};
+ },[admin]);
+ return {content,error,ready};
 }
 
 /** Legacy inline photos are migrated to individual image documents on publication.
@@ -151,7 +158,8 @@ export async function publishSiteContent(content:SiteContent){
   for(const slide of content.heroSlides||[])next.heroSlides!.push({...slide,imageUrl:await externalize(slide.imageUrl)});
   const bytes=new TextEncoder().encode(JSON.stringify(next)).byteLength;
   if(bytes>PUBLISHED_CONFIG_MAX_BYTES)throw new Error('Nội dung văn bản vượt giới hạn lưu trữ. Vui lòng rút gọn nội dung.');
-  await setDoc(doc(db,'site_content','public'),{...next,linkVersion:2,updatedAt:serverTimestamp(),updatedBy:user.uid});
+  await deadline(setDoc(doc(db,'site_content','public'),{...next,linkVersion:2,updatedAt:serverTimestamp(),updatedBy:user.uid}),20000,'Chưa xác nhận lưu thành công.');
+  window.dispatchEvent(new Event('site-content-published'));
 }
 
 // Every image stage is bounded. A rejected Storage request or a hanging
