@@ -117,6 +117,7 @@ interface BookingEngineStore {
   serviceRequests:Record<string,ServiceOrder>;
   mapPlaces?: TravelMapPlace[];
   mapRevision?: number;
+  managedTravel?: Record<string,Record<string,any>>;
   ticketSequences: Record<string, number>; // keyed by YYYYMMDD in VN time
   bookings: Record<string, Booking>;
   tripOps: Record<string, TripOperationConfig>;
@@ -154,6 +155,7 @@ function createInitialStore(): BookingEngineStore {
     serviceRequests:{},
     mapPlaces:[],
     mapRevision:0,
+    managedTravel:{},
     ticketSequences: {},
     bookings: {},
     tripOps: {},
@@ -2056,6 +2058,51 @@ bookingRouter.post("/map/resolve",async(req,res)=>{
   try{for(let i=0;i<3;i++){const response=await fetch(url,{redirect:"manual",signal:AbortSignal.timeout(6000),headers:{"User-Agent":"Mozilla/5.0 (compatible; MapsLinkResolver/1.0)"}});const next=response.headers.get("location");await response.body?.cancel().catch(()=>{});if(response.status<300||response.status>=400||!next)break;const target=new URL(next,url).href;if(mapFullUrl(target))return res.json({url:target});if(!mapShortUrl(target))break;url=target;}}
   catch{/* never fetch a destination outside the short-link allowlist */}
   return res.status(422).json({error:"Google chưa trả tọa độ đầy đủ. Hãy dán tọa độ ghim hoặc link đầy đủ."});
+});
+
+const managedKinds=["articles","destinations","explore"];
+bookingRouter.get("/map/content", (req,res)=>{
+ res.set("Cache-Control","no-store");
+ const kind=String(req.query.kind||"");
+ if(!managedKinds.includes(kind))return res.status(400).json({error:"Danh mục không hợp lệ."});
+ const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+ return res.json({items:Object.values(store.managedTravel?.[kind]||{})});
+});
+bookingRouter.post("/admin/travel-content",async(req,res)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const {kind,changes}=req.body||{};
+ if(!managedKinds.includes(kind)||!Array.isArray(changes)||!changes.length||changes.length>50)return res.status(400).json({error:"Danh mục hoặc thay đổi không hợp lệ."});
+ const allowed=kind==="articles"?["id","title","excerpt","content","imageUrl","category","categoryLabel","readTime","date","views","likes","saves","isHot","albumImages","isPublished","isDeleted"]:kind==="destinations"?["id","name","image","tag","distance","description","bestTime","tips","isPublished","isDeleted"]:["id","category","name","priceText","description","featured","imageUrl","isPublished","isDeleted"];
+ const clean=[];
+ for(const row of changes){
+  if(!row||typeof row!=="object"||!/^[A-Za-z0-9_-]{1,100}$/.test(row.id||"")||["__proto__","constructor","prototype"].includes(row.id)||Object.keys(row).some(k=>!allowed.includes(k)))return res.status(400).json({error:"Dữ liệu nội dung không hợp lệ."});
+  if(JSON.stringify(row).length>120000)return res.status(400).json({error:"Ảnh hoặc nội dung quá lớn. Sử dụng URL ảnh HTTPS hoặc ảnh nhỏ hơn."});
+  if(!row.isDeleted&&(!(kind==="articles"?row.title:row.name)?.trim()||kind==="articles"&&!Array.isArray(row.content)))return res.status(400).json({error:"Nhập đầy đủ tên và nội dung."});
+  for(const k of ["image","imageUrl","albumImages"]){if(row[k]===undefined)continue;const values=Array.isArray(row[k])?row[k]:[row[k]];if(values.some(v=>typeof v!=="string"||v&&!(v.startsWith("/")&&!v.startsWith("//")&&!v.includes("\\")||/^https:\/\//i.test(v)||/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v))))return res.status(400).json({error:"Ảnh không hợp lệ."});}
+  clean.push(row);
+ }
+ try{const items=await withStoreLock(store=>{
+  store.managedTravel||={};const rows=store.managedTravel[kind]||{};
+  for(const row of clean)rows[row.id]=row;
+  store.managedTravel[kind]=rows;
+  if(Buffer.byteLength(JSON.stringify(store.managedTravel))>240000)throw Object.assign(Error("Kho nội dung nhúng đã đạt giới hạn. Hãy dùng liên kết ảnh HTTPS hoặc xóa bớt ảnh nhúng."),{statusCode:400});
+  appendAuditLog(store,{actor:admin.email||admin.uid,action:"Quản lý nội dung du lịch",target:kind,status:"success",detail:clean.length+" thay đổi"});
+  return Object.values(rows);
+ });return res.json({items});}catch(e:any){return res.status(Number(e.statusCode)||503).json({error:e.message||"Không lưu được nội dung."});}
+});
+bookingRouter.get("/admin/members/directory",async(req,res)=>{
+ res.set("Cache-Control","no-store");const admin=await requireAdmin(req,res);if(!admin)return;
+ const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+ const svc=getFirebaseAdminServices();if(!svc)return res.json({members:[],warning:"Chưa cấu hình Firebase Admin để liệt kê toàn bộ tài khoản đăng nhập. Hồ sơ hiện có vẫn quản lý được tùy quyền."});
+ try{
+  const members:any[]=[];let token:string|undefined;let pages=0;
+  do{const page=await svc.auth.listUsers(1000,token);for(const u of page.users){
+   if(u.uid===admin.uid||OWNER_EMAILS.includes(String(u.email||"").toLowerCase())||u.customClaims?.admin===true||u.customClaims?.operator===true||store.memberProfiles[u.uid]?.role==="operator")continue;
+   const p=store.memberProfiles[u.uid]||{},w=store.memberWallets[u.uid];
+   members.push({id:u.uid,name:p.name||u.displayName||"Thành viên",email:u.email||p.email||"",phone:p.phone||u.phoneNumber||"",role:"customer",points:w?walletSummary(w).points:0,walletReady:!!w,walletPoints:w?walletSummary(w).points:null,...store.memberAccountStates[u.uid],locked:u.disabled,phoneVerifiedAt:store.verifiedMemberPhones[u.uid]?.verifiedAt||null});
+  }token=page.pageToken;pages++;}while(token&&pages<10);
+  return res.json({members,warning:token?"Danh sách vượt 10.000 tài khoản; cần phân trang thêm.":""});
+ }catch{return res.json({members:[],warning:"Không đọc được danh sách đăng nhập từ Firebase. Kiểm tra quyền Firebase Admin."});}
 });
 
 bookingRouter.get("/admin/state", async (req: Request, res: Response) => {

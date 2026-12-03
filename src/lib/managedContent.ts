@@ -1,0 +1,24 @@
+import {useEffect,useMemo,useState,useCallback} from "react";
+import {collection,onSnapshot} from "firebase/firestore";
+import {db} from "../firebase";
+import {saveManagedTravelApi} from "./bookingApi";
+type Kind="articles"|"destinations"|"explore";
+type Row={id:string;isDeleted?:boolean;isPublished?:boolean};
+const collections={articles:"guide_articles",destinations:"destinations",explore:""};
+export function useManagedContent<T extends Row>(kind:Kind,defaults:T[],admin=false){
+ const [base,setBase]=useState<T[]|null>(null),[overrides,setOverrides]=useState<T[]|null>(null),[error,setError]=useState(""),[cloudError,setCloudError]=useState("");
+ const load=useCallback(async()=>{try{const r=await fetch("/api/map/content?kind="+kind,{cache:"no-store"});const j=await r.json();if(!r.ok||!Array.isArray(j.items))throw Error(j.error||"Không tải được dữ liệu.");setOverrides(j.items);setError("")}catch(e){setError("Chưa đồng bộ được nội dung quản trị. Vui lòng tải lại.")}},[kind]);
+ useEffect(()=>{void load();const timer=window.setInterval(load,60000);window.addEventListener("focus",load);return()=>{window.clearInterval(timer);window.removeEventListener("focus",load)}},[load]);
+ useEffect(()=>{if(!collections[kind])return;return onSnapshot(collection(db,collections[kind]),s=>{setBase(s.docs.map(d=>({...d.data(),id:d.id} as T)));setCloudError("")},()=>setCloudError("Chưa đọc được nội dung cũ từ Firebase."))},[kind]);
+ const items=useMemo(()=>{const m=new Map<string,T>();for(const x of defaults)m.set(x.id,x);for(const x of base||[])m.set(x.id,x);for(const x of overrides||[])m.set(x.id,x);return [...m.values()].filter(x=>!x.isDeleted&&(admin||x.isPublished!==false))},[defaults,base,overrides,admin]);
+ const save=async(next:T[])=>{
+  if(overrides===null||collections[kind]&&base===null)throw Error("Dữ liệu chưa tải xong. Không lưu để tránh mất nội dung cũ.");
+  const old=new Map(items.map(x=>[x.id,x]));const changes:any[]=[];
+  for(const x of next){if(JSON.stringify(x)!==JSON.stringify(old.get(x.id)))changes.push(x);old.delete(x.id)}
+  for(const id of old.keys())changes.push({id,isDeleted:true});
+  if(!changes.length)return;
+  const r=await saveManagedTravelApi(kind,changes);setOverrides(r.items);setError("");window.dispatchEvent(new Event("travel-content-updated"));
+ };
+ useEffect(()=>{window.addEventListener("travel-content-updated",load);return()=>window.removeEventListener("travel-content-updated",load)},[load]);
+ return {items,error:error||cloudError,ready:overrides!==null&&(!collections[kind]||base!==null),save,load};
+}
