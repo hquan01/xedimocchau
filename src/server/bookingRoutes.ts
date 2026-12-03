@@ -4,7 +4,7 @@ import {SEO_ARTICLE_SLUGS} from "../lib/articleSeo";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import fs from "node:fs";
 import path from "node:path";
-import { randomBytes, createCipheriv, createDecipheriv, createHash, timingSafeEqual } from "node:crypto";
+import { randomBytes, createHmac, createCipheriv, createDecipheriv, createHash, timingSafeEqual } from "node:crypto";
 import { getApps, initializeApp, applicationDefault, cert, type App } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
@@ -2145,6 +2145,47 @@ bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
  const related=articles.filter(x=>x.id!==a.id&&x.category===a.category).slice(0,4).map(x=>'<li><a href="/cam-nang/'+encodeURIComponent(seoSlug(x))+'">'+seoEscape(x.title)+'</a></li>').join("");
  return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send('<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+seoEscape(title)+'</title><meta name="description" content="'+seoEscape(desc)+'"><link rel="canonical" href="'+seoEscape(canonical)+'"><meta property="og:type" content="article"><meta property="og:title" content="'+seoEscape(title)+'"><meta property="og:description" content="'+seoEscape(desc)+'"><meta property="og:image" content="'+seoEscape(image)+'"><meta property="og:url" content="'+seoEscape(canonical)+'"><script type="application/ld+json">'+JSON.stringify(graph).replace(/</g,"\\u003c")+'</script><style>body{font:17px/1.7 system-ui;color:#17382b;background:#f4f8f4;margin:0}main{max-width:850px;margin:24px auto;padding:24px;background:white;border-radius:18px}img{max-width:100%;height:auto;border-radius:12px}a{color:#075b42}h1{line-height:1.3}p{overflow-wrap:anywhere;white-space:pre-line}.cta{display:inline-block;background:#064e3b;color:white;padding:12px 20px;border-radius:12px}</style></head><body><main><nav><a href="/">Trang chủ</a> · <a href="/#guide">Cẩm nang</a></nav><article><h1>'+seoEscape(a.title)+'</h1><p>'+seoEscape(a.excerpt)+'</p><img src="'+seoEscape(image)+'" alt="'+seoEscape(a.imageAlt||a.title)+'">'+body+'<p><a class="cta" href="/?dat-xe=1">Đặt vé xe Limousine</a></p><p><a href="/?bai-viet='+encodeURIComponent(a.id)+'#guide">Mở bài viết tương tác · Like · Share</a></p><h2>Bài viết liên quan</h2><ul>'+related+'</ul></article></main></body></html>');
  }catch{return res.status(503).set("Cache-Control","no-store").send("Article temporarily unavailable");}
+});
+// Durable lightweight article counters using the existing encrypted store.
+const contentEvents=["view","like","save","share","booking_click"];
+const contentDay=()=>new Date().toISOString().slice(0,10);
+bookingRouter.get("/map/article-metrics",(req,res)=>{
+ const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+ const stats:Record<string,any>={};
+ const start=new Date(Date.now()-29*86400000).toISOString().slice(0,10);
+ for(const row of Object.values(store.managedTravel?.articleMetrics||{})){
+ if(!row||row.day<start)continue;
+ const totals=stats[row.id]||={view:0,like:0,save:0,share:0,booking_click:0};
+ for(const e of contentEvents)totals[e]+=Number(row[e])||0;
+ }
+ return res.set("Cache-Control","no-store").json({enabled:true,periodDays:30,stats});
+});
+bookingRouter.post("/map/article-metrics",async(req,res)=>{
+ const {articleId,event}=req.body||{};
+ if(typeof articleId!=="string"||!/^[A-Za-z0-9_-]{1,80}$/.test(articleId)||!contentEvents.includes(event))return res.status(400).json({error:"Invalid event"});
+ const ua=String(req.headers["user-agent"]||"");
+ if(/bot|crawler|spider|facebookexternalhit/i.test(ua))return res.status(204).end();
+ const secret=process.env.GITHUB_SESSION_SECRET;
+ if(!secret)return res.status(503).json({error:"Metrics unavailable"});
+ const day=contentDay(),key=day+"_"+articleId;
+ const visitor=createHmac("sha256",secret).update([day,articleId,event,req.ip||"",ua.slice(0,150)].join("|")).digest("hex").slice(0,20);
+ try{
+ const recorded=await withStoreLock(store=>{
+ store.managedTravel||={};
+ const known=[...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES].some(a=>a.id===articleId);
+ const custom=store.managedTravel.articles?.[articleId];
+ if((!known&&!custom)||custom?.isDeleted||custom?.isPublished===false)throw Object.assign(Error("Article not found"),{statusCode:404});
+ const rows=store.managedTravel.articleMetrics||={};
+ const cutoff=new Date(Date.now()-29*86400000).toISOString().slice(0,10);
+ for(const [k,r] of Object.entries(rows)){if(r.day<cutoff)delete rows[k];else if(r.day!==day)delete r.seen;}
+ const row=rows[key]||={day,id:articleId,view:0,like:0,save:0,share:0,booking_click:0,seen:[]};
+ row.seen||=[];
+ if(row.seen.includes(visitor))return false;
+ if(row.seen.length>=1500||Buffer.byteLength(JSON.stringify(rows))>100000)throw Object.assign(Error("Metrics capacity reached"),{statusCode:429});
+ row.seen.push(visitor);row[event]=(Number(row[event])||0)+1;return true;
+ });
+ return res.json({recorded});
+ }catch(e:any){return res.status(e.statusCode||503).json({error:"Không ghi nhận được tương tác."});}
 });
 const managedKinds=["articles","destinations","explore"];
 bookingRouter.get("/map/content", (req,res)=>{
