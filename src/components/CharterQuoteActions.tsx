@@ -20,7 +20,7 @@ export default function CharterQuoteActions({quote,onChange,onHome,onRefresh}:{q
   catch(e){setError((e as Error).message||"Không xử lý được báo giá.");}finally{setBusy(false)}
  };
  return <section className="w-full rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2.5 text-sm">
- <p className="font-black text-emerald-950">{status==="quoted"?"Nhà xe đã gửi báo giá":status==="customer_accepted"?"Đã đồng ý giá · Chờ Admin xác nhận vé":status==="declined"?"Bạn đã từ chối báo giá":status==="accepted"?"Nhà xe đã phát hành vé":"Đang chờ nhà xe báo giá"}</p>
+ <p className="font-black text-emerald-950">{status==="quoted"?"Nhà xe đã gửi báo giá":status==="customer_accepted"?"Đã đồng ý giá · Chờ Admin xác nhận vé":status==="declined"?"Yêu cầu đã hủy / từ chối":status==="accepted"?"Nhà xe đã phát hành vé":"Đang chờ nhà xe báo giá"}</p>
  {typeof amount==="number"&&amount>0&&<p className="text-xl font-black text-emerald-900">{amount.toLocaleString("vi-VN")}đ</p>}
  {message&&<p className="text-xs whitespace-pre-wrap break-words text-stone-700">{message}</p>}
  {onRefresh&&["pending_quote","quoted","customer_accepted"].includes(status||"")&&<button type="button" disabled={refreshing||busy} onClick={()=>void refresh()} className="min-h-[44px] w-full rounded-xl bg-white border border-emerald-200 text-emerald-900 text-xs font-bold">{refreshing?"Đang kiểm tra…":"Cập nhật báo giá / trạng thái"}</button>}
