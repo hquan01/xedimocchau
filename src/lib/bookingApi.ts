@@ -760,3 +760,10 @@ export function importBackupJsonApi(payload: unknown): Promise<{
     true
   );
 }
+
+export function adminRemoveUnpaidBookingApi(bookingId: string, action: "cancel" | "delete"): Promise<{success:boolean}> {
+  return apiJson("/api/admin/bookings/remove-unpaid", {method:"POST",body:JSON.stringify({bookingId,action})}, true);
+}
+export function adminDeleteMemberApi(uid: string): Promise<{success:boolean}> {
+  return apiJson("/api/admin/members/delete", {method:"POST",body:JSON.stringify({uid})}, true);
+}
