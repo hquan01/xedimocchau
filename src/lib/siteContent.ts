@@ -91,15 +91,15 @@ export function useSiteContent(){
  useEffect(()=>{
   let alive=true,confirmed=false,inFlight=false;
   const apply=(raw:Partial<SiteContent>)=>{if(!alive)return;const next=mergePublished(raw);setContent(prev=>JSON.stringify(prev)===JSON.stringify(next)?prev:next);setReady(true);setError('');try{localStorage.setItem(publishedCacheKey,JSON.stringify(next))}catch{}};
-  const fallback=async()=>{if(!alive||inFlight)return;inFlight=true;try{const r=await fetch('/api/site-content/public',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Content unavailable');const j=await r.json();if(!confirmed&&j.content&&typeof j.content==='object')apply(j.content)}catch{if(alive&&!confirmed&&!initial)setError('Chưa kết nối được nội dung đã xuất bản. Hệ thống sẽ tự thử lại.')}finally{inFlight=false}};
+  const fallback=async()=>{if(!alive||inFlight)return;inFlight=true;try{const r=await fetch('/api/site-content/public',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Content unavailable');const j=await r.json();if(j.content&&typeof j.content==='object'){confirmed=true;apply(j.content)}}catch{if(alive&&!confirmed&&!initial)setError('Chưa kết nối được nội dung đã xuất bản. Hệ thống sẽ tự thử lại.')}finally{inFlight=false}};
   const unsubscribe=onSnapshot(doc(db,'site_content','public'),{includeMetadataChanges:true},snap=>{
    if(!alive)return;
-   if(snap.exists()){if(!snap.metadata.fromCache)confirmed=true;if(!confirmed||!snap.metadata.fromCache)apply(snap.data() as Partial<SiteContent>);}
-   else if(!snap.metadata.fromCache){confirmed=true;setReady(true);setError('');}
+   if(snap.exists()&&!confirmed){apply(snap.data() as Partial<SiteContent>);void fallback();}
+   else if(!snap.metadata.fromCache&&!confirmed){void fallback();}
   },()=>{confirmed=false;void fallback()});
   const onPublish=()=>{confirmed=false;void fallback()};window.addEventListener('site-content-published',onPublish);
   const timer=window.setTimeout(()=>{if(!confirmed)void fallback()},1200);
-  const retry=window.setInterval(()=>{if(!confirmed)void fallback()},15000);
+  const retry=window.setInterval(()=>{void fallback()},60000);
   return()=>{alive=false;window.removeEventListener('site-content-published',onPublish);unsubscribe();window.clearTimeout(timer);window.clearInterval(retry)};
  },[initial]);
  return {content,error,ready};
@@ -133,11 +133,9 @@ async function requireContentEditor(){
 // config document, rather than filling the single site-content document.
 async function persistCompactImage(data:string):Promise<string>{
   if(!embeddedImage(data))throw new Error('Ảnh nén không hợp lệ hoặc quá lớn.');
-  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
-  const id='cms_image_'+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
-  const imageRef=doc(db,'configs',id);
-  await deadline(setDoc(imageRef,{image:data}),20000,'Không lưu được ảnh vào kho dự phòng. Kiểm tra mạng rồi thử lại.');
-  return '/api/site-media/'+id;
+  const r=await fetch('/api/admin/site-media',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',...(auth.currentUser?{Authorization:'Bearer '+await auth.currentUser.getIdToken()}: {})},body:JSON.stringify({image:data}),signal:AbortSignal.timeout(25000)});
+  const j=await r.json();if(!r.ok||!j.url)throw Error(j.error||'Không lưu được ảnh.');
+  return j.url;
 }
 
 export async function publishSiteContent(content:SiteContent){
@@ -251,16 +249,5 @@ export async function uploadSiteImage(file:File,onLocalPreview?:(dataUrl:string)
   const compact=await makeCompactImage(file);
   onLocalPreview?.(compact);
 
-  if(!auth.currentUser){
-    // The publish button checks Firebase editor permissions and reports errors.
-    return compact;
-  }
-  try{
-    return await storeImageWithDeadline(file,compact);
-  }catch(error){
-    // Store the compressed fallback independently; never grow the page document.
-    console.warn('Firebase Storage unavailable; saving a separate compressed photo.',error);
-    await requireContentEditor();
-    return persistCompactImage(compact);
-  }
+  return persistCompactImage(compact);
 }
