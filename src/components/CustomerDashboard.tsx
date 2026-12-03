@@ -47,7 +47,7 @@ import {normalizeVietnamPhone,rememberPhoneEmail} from "../lib/simpleAuth";
 import { getBookingStatusMeta, isHoldExpired, normalizeBookingStatus } from "../lib/bookingStatus";
 import { evaluateCancelPolicy } from "../lib/cancelPolicy";
 import { getCustomerTripReminders } from "../lib/tripReminders";
-import { requestPassengerChangeApi, saveMemberProfileApi } from "../lib/bookingApi";
+import { requestPassengerChangeApi, saveMemberProfileApi,lookupBookingsApi } from "../lib/bookingApi";
 import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
 import MemberPushPanel from "./MemberPushPanel";
 import CharterQuoteActions from "./CharterQuoteActions";
@@ -852,7 +852,7 @@ export default function CustomerDashboard({
                       canonical === "no_show" ||
                       canonical === "payment_invalid";
 
-                    if(bk.type==="private_charter"&&bk.charterQuoteStatus!=="accepted"&&!isClosed(bk))return <div key={bk.id} className="border rounded-2xl bg-white p-3 space-y-2"><p className="font-black">Bao xe riêng · {ticketCodeDisplay}</p><p className="text-xs">{bk.travelDate} {bk.departureTime} · {bk.pickupPoint} → {bk.dropoffPoint}</p><CharterQuoteActions key={bk.id+":"+bk.charterQuoteStatus+":"+bk.charterQuoteSentAt} quote={{code:bk.charterRequestCode||"",phone:bk.passengerPhone,status:bk.charterQuoteStatus,amount:bk.charterQuoteAmount,sentAt:bk.charterQuoteSentAt,message:bk.charterQuoteMessage}} onChange={async()=>{await onRefreshServerState?.()}} onHome={()=>{window.location.href="/"}}/></div>;
+                    if(bk.type==="private_charter"&&bk.charterQuoteStatus!=="accepted"&&!isClosed(bk))return <div key={bk.id} className="border rounded-2xl bg-white p-3 space-y-2"><p className="font-black">Bao xe riêng · {ticketCodeDisplay}</p><p className="text-xs">{bk.travelDate} {bk.departureTime} · {bk.pickupPoint} → {bk.dropoffPoint}</p><CharterQuoteActions key={bk.id+":"+bk.charterQuoteStatus+":"+bk.charterQuoteSentAt} quote={{code:bk.charterRequestCode||"",phone:bk.passengerPhone,status:bk.charterQuoteStatus,amount:bk.charterQuoteAmount,sentAt:bk.charterQuoteSentAt,message:bk.charterQuoteMessage}} onRefresh={async()=>{const r=await lookupBookingsApi({ticketCode:bk.charterRequestCode,phone:bk.passengerPhone});const b=r.bookings.find(x=>x.id===bk.id);if(!b)throw Error("Không tìm thấy yêu cầu.");await onRefreshServerState?.();return b;}} onChange={async()=>{await onRefreshServerState?.()}} onHome={()=>{window.location.href="/"}}/></div>;
                     if(isClosed(bk)&&!expandedHistory.includes(bk.id))return <div key={bk.id} className="border rounded-xl p-3 bg-white flex flex-wrap gap-2 items-center"><div className="flex-1 min-w-0"><p className="font-black text-sm">{ticketCodeDisplay}</p><p className="text-xs text-stone-600">{bk.travelDate} · {bk.charterQuoteStatus==="declined"?"Đã từ chối báo giá":statusMeta.shortLabel}</p></div><button type="button" onClick={()=>setExpandedHistory(p=>[...p,bk.id])} className="min-h-[44px] px-3 rounded-lg border text-xs font-bold">Xem chi tiết</button><button type="button" onClick={()=>toggleHide(bk)} className="min-h-[44px] px-2 text-xs text-red-700 font-bold">{hiddenHistory.includes(bk.id)?"Khôi phục":"Ẩn vé"}</button>{bk.charterQuoteStatus==="declined"&&<a href="/" className="min-h-[44px] flex items-center text-xs font-bold text-emerald-900">Về trang chủ</a>}</div>;
                     return (
                       <div

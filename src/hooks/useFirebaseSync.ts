@@ -229,16 +229,16 @@ export function useFirebaseSync() {
     let unsubBookings = () => {};
     const onBookingError = (error: Error) => {
       console.warn("Booking listener failed; retaining trusted local history:", error);
-      setAllBookings(prev => isOperatorAuthenticated ? mergeBookingsPreferServer(localBookings, prev.filter(b => Boolean(b.ticketCode))) : []);
-      setBookings(prev => mergeBookingsPreferServer(localBookings, prev.filter(b => Boolean(b.ticketCode) && (isOperatorAuthenticated || b.userId === currentUser?.id))));
+      setAllBookings(prev => isOperatorAuthenticated ? mergeBookingsPreferServer(localBookings, prev.filter(b => Boolean(b.ticketCode||b.charterRequestCode))) : []);
+      setBookings(prev => mergeBookingsPreferServer(localBookings, prev.filter(b => Boolean(b.ticketCode||b.charterRequestCode) && (isOperatorAuthenticated || b.userId === currentUser?.id))));
     };
     if (currentUser?.role === "operator" && auth.currentUser) {
       unsubBookings = onSnapshot(
         collection(db, "bookings"),
         (snap) => {
           const rows = snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Booking);
-          setAllBookings(prev => mergeBookingsPreferServer(rows, prev.filter(b => Boolean(b.ticketCode))));
-          setBookings(prev => mergeBookingsPreferServer(rows, prev.filter(b => Boolean(b.ticketCode))));
+          setAllBookings(prev => mergeBookingsPreferServer(rows, prev.filter(b => Boolean(b.ticketCode||b.charterRequestCode))));
+          setBookings(prev => mergeBookingsPreferServer(rows, prev.filter(b => Boolean(b.ticketCode||b.charterRequestCode))));
         },
         onBookingError
       );
@@ -247,8 +247,8 @@ export function useFirebaseSync() {
         query(collection(db, "bookings"), where("userId", "==", currentUser.id)),
         (snap) => {
           const rows = snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Booking);
-          setAllBookings(prev => mergeBookingsPreferServer(rows, prev.filter(b => b.userId === currentUser.id && Boolean(b.ticketCode))));
-          setBookings(prev => mergeBookingsPreferServer(mergeLocalAndCloud(rows), prev.filter(b => b.userId === currentUser.id && Boolean(b.ticketCode))));
+          setAllBookings(prev => mergeBookingsPreferServer(rows, prev.filter(b => b.userId === currentUser.id && Boolean(b.ticketCode||b.charterRequestCode))));
+          setBookings(prev => mergeBookingsPreferServer(mergeLocalAndCloud(rows), prev.filter(b => b.userId === currentUser.id && Boolean(b.ticketCode||b.charterRequestCode))));
         },
         onBookingError
       );

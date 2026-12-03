@@ -730,6 +730,11 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [guestLookupLoading, setGuestLookupLoading] = useState(false);
   const [guestLookupError, setGuestLookupError] = useState('');
   const [guestLookupAttempt, setGuestLookupAttempt] = useState(0);
+  const [ticketRefresh,setTicketRefresh]=useState(0);
+  const [ticketSyncError,setTicketSyncError]=useState('');
+  const [ticketSyncAt,setTicketSyncAt]=useState('');
+  const [ticketSyncBusy,setTicketSyncBusy]=useState(false);
+  const ticketMutationEpoch=useRef(0);
   const [trustQuery, setTrustQuery] = useState('');
 
   // Admin quick forms
@@ -1163,17 +1168,20 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   }, [guestCodeLookup, guestPhoneLookup, guestLookupAttempt]);
   // Refresh pending bookings on every public tab, not only the ticket page.
   useEffect(() => {
-    if (role === 'admin') return;
-    let live = true, busy=false;
+    if (activeTab === 'admin') return;
+    let live = true, busy=false, cursor=0;
     const refresh = async () => {
       if(busy||!live)return;
-      const candidates = tickets.filter(t => t.serverBookingId && t.ticketCode && t.passengerPhone && ![TICKET_STATUSES.COMPLETED,TICKET_STATUSES.CANCELLED,TICKET_STATUSES.NO_SHOW].includes(t.status)).slice(0, 10);
+      const eligible=tickets.filter(t=>t.serverBookingId&&(t.charterRequestCode||t.ticketCode)&&t.passengerPhone&&![TICKET_STATUSES.COMPLETED,TICKET_STATUSES.CANCELLED,TICKET_STATUSES.NO_SHOW].includes(t.status));
+      const ordered=[...eligible.slice(cursor),...eligible.slice(0,cursor)];const candidates=ordered.slice(0,10);cursor=eligible.length?(cursor+10)%eligible.length:0;
       if(!candidates.length)return;
-      busy=true;
-      const results = await Promise.allSettled(candidates.map(t => lookupBookingsApi({ticketCode: t.ticketCode, phone: t.passengerPhone})));
-      busy=false;if (!live) return;
+      busy=true;setTicketSyncBusy(true);const epoch=ticketMutationEpoch.current;
+      const results = await Promise.allSettled(candidates.map(t => lookupBookingsApi({ticketCode: t.charterRequestCode||t.ticketCode, phone: t.passengerPhone})));
+      busy=false;if (!live) return;setTicketSyncBusy(false);if(epoch!==ticketMutationEpoch.current)return;
       const fresh = results.flatMap(r => r.status === 'fulfilled' ? (r.value.bookings || []).map(toServerTicket) : []);
-      if (!fresh.length) return;
+      const failed=results.filter(r=>r.status==='rejected'||!r.value.bookings?.length).length;
+      setTicketSyncError(failed?'Có '+failed+' yêu cầu chưa đồng bộ được. Nhấn Cập nhật trạng thái để thử lại.':'');
+      if (!fresh.length) return;setTicketSyncAt(new Date().toLocaleTimeString('vi-VN'));
       const confirmed = fresh.find(b => b.status === TICKET_STATUSES.CONFIRMED && candidates.some(t => t.id === b.id && t.status !== b.status));
       if (confirmed) {const msg='Vé '+confirmed.ticketCode+' đã được nhà xe xác nhận!';setConfirmationNotice(msg);showToast('success',msg);}
       const quoted=fresh.find(b=>b.charterQuoteStatus==='quoted'&&candidates.some(t=>t.id===b.id&&(t.charterQuoteStatus!=='quoted'||t.charterQuoteAmount!==b.charterQuoteAmount||t.charterQuoteSentAt!==b.charterQuoteSentAt)));
@@ -1187,7 +1195,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     const timer = window.setInterval(refresh, 15000);
     window.addEventListener("focus",refresh);
     return () => { live = false; window.clearInterval(timer);window.removeEventListener("focus",refresh); };
-  }, [role, tickets.map(t => t.id + ':' + t.status + ':' + (t.charterQuoteStatus || '')).join('|')]);
+  }, [activeTab,role,ticketRefresh,tickets.map(t=>t.id+':'+t.status+':'+(t.charterQuoteStatus||'')+':'+(t.charterQuoteSentAt||'')+':'+t.ticketCode).join('|')]);
 
   // Members may have booked from a different phone. Check their authenticated
   // server tickets rather than storing another account's private details locally.
@@ -1288,7 +1296,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
         </div>}
 
         <div className="flex flex-wrap gap-2 pt-1">
-          {isCharterRequest&&<CharterQuoteActions key={t.id+":"+t.charterQuoteStatus+":"+t.charterQuoteSentAt} quote={{code:t.charterRequestCode||t.ticketCode,phone:t.passengerPhone,status:t.charterQuoteStatus,amount:t.charterQuoteAmount,sentAt:t.charterQuoteSentAt,message:t.charterQuoteMessage}} onHome={()=>switchTab("home")} onChange={b=>{const row=toServerTicket(b);setTickets(p=>p.map(x=>x.id===b.id?row:x));setGuestLookupTickets(p=>p.map(x=>x.id===b.id?row:x));showToast("success",b.charterQuoteStatus==="declined"?"Đã từ chối báo giá.":"Đã gửi phản hồi cho nhà xe.")}}/>}
+          {isCharterRequest&&<CharterQuoteActions key={t.id+":"+t.charterQuoteStatus+":"+t.charterQuoteSentAt} quote={{code:t.charterRequestCode||t.ticketCode,phone:t.passengerPhone,status:t.charterQuoteStatus,amount:t.charterQuoteAmount,sentAt:t.charterQuoteSentAt,message:t.charterQuoteMessage}} onHome={()=>switchTab("home")} onRefresh={async()=>{const result=await lookupBookingsApi({ticketCode:t.charterRequestCode||t.ticketCode,phone:t.passengerPhone});const b=result.bookings.find(b=>b.id===t.id);if(!b)throw Error('Không tìm thấy yêu cầu trên máy chủ.');ticketMutationEpoch.current++;const row=toServerTicket(b);setTickets(p=>p.map(x=>x.id===b.id?row:x));setGuestLookupTickets(p=>p.map(x=>x.id===b.id?row:x));return b;}} onChange={b=>{ticketMutationEpoch.current++;const row=toServerTicket(b);setTickets(p=>p.map(x=>x.id===b.id?row:x));setGuestLookupTickets(p=>p.map(x=>x.id===b.id?row:x));showToast("success",b.charterQuoteStatus==="declined"?"Đã từ chối báo giá.":"Đã gửi phản hồi cho nhà xe.")}}/>}
           {!isCharterRequest&&isUnpaid&&t.serviceType==="charter"&&<button type="button" onClick={()=>{setPaymentModalTickets([t]);setPaymentModalCodes([t.ticketCode])}} className="min-h-[44px] px-3 rounded-xl bg-emerald-900 text-white text-xs font-black">Thanh toán cọc 50%</button>}
           {showPostActions && isUnpaid && (
             <>
@@ -1316,7 +1324,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             <Download className="w-3.5 h-3.5" />
             <span>Tải ảnh thẻ vé (PNG)</span>
           </button>)}
-          <a
+          {!isCharterRequest&&<a
             href={BRAND.zaloLink}
             target="_blank"
             rel="noreferrer"
@@ -1324,7 +1332,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           >
             <MessageCircle className="w-3.5 h-3.5" />
             <span>Zalo {BRAND.zaloPhone}</span>
-          </a>
+          </a>}
         </div>
       </div>
     );
@@ -2409,7 +2417,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                 )}
                 {guestServiceOrders.length>0&&<div className="space-y-2"><h3 className="font-black text-emerald-900">Đơn và vé dịch vụ</h3>{guestServiceOrders.map((o,i)=><ServiceTicket key={o.id+":"+i} order={o}/>)}</div>}
               </div>
-              {tickets.length>0&&<section className="lg:col-span-12 space-y-3"><h2 className="text-base font-black text-[#064E3B]">Vé & yêu cầu của bạn</h2><div className="space-y-2">{tickets.filter(t=>!isClosedTicket(t)).map(t=>renderTicketCard(t))}</div><details className="rounded-2xl border bg-white p-3"><summary className="cursor-pointer font-black text-emerald-900 py-2">Lịch sử vé cũ ({tickets.filter(t=>isClosedTicket(t)&&!hiddenHistory.includes(t.id)).length})</summary><div className="space-y-2 mt-2">{tickets.filter(t=>isClosedTicket(t)&&(showHiddenHistory||!hiddenHistory.includes(t.id))).map(t=><details key={t.id} className="border rounded-xl p-2"><summary className="cursor-pointer text-sm font-bold py-2">{t.ticketCode} · {t.status} · {t.date}</summary>{renderTicketCard(t)}<button type="button" onClick={()=>hiddenHistory.includes(t.id)?restoreHistory(t):hideHistory(t)} className="min-h-[44px] px-3 text-xs font-bold text-stone-700 underline">{hiddenHistory.includes(t.id)?"Khôi phục hiển thị":"Ẩn vé khỏi lịch sử thiết bị"}</button></details>)}<button type="button" onClick={()=>setShowHiddenHistory(v=>!v)} className="min-h-[44px] text-xs font-bold underline text-emerald-900">{showHiddenHistory?"Ẩn các vé đã ẩn":"Xem vé đã ẩn"}</button></div></details></section>}
+              {tickets.length>0&&<section className="lg:col-span-12 space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-black text-[#064E3B]">Vé & yêu cầu của bạn</h2><button type="button" disabled={ticketSyncBusy} onClick={()=>setTicketRefresh(n=>n+1)} className="min-h-[44px] rounded-xl border bg-white px-3 text-xs font-bold text-emerald-900">{ticketSyncBusy?"Đang đồng bộ…":"Cập nhật trạng thái"}</button></div>{ticketSyncAt&&<p className="text-[11px] text-stone-500">Đồng bộ lúc {ticketSyncAt}</p>}{ticketSyncError&&<p role="alert" className="text-xs text-red-800 bg-red-50 rounded-xl p-2">{ticketSyncError}</p>}<div className="space-y-2">{tickets.filter(t=>!isClosedTicket(t)).map(t=>renderTicketCard(t))}</div><details className="rounded-2xl border bg-white p-3"><summary className="cursor-pointer font-black text-emerald-900 py-2">Lịch sử vé cũ ({tickets.filter(t=>isClosedTicket(t)&&!hiddenHistory.includes(t.id)).length})</summary><div className="space-y-2 mt-2">{tickets.filter(t=>isClosedTicket(t)&&(showHiddenHistory||!hiddenHistory.includes(t.id))).map(t=><details key={t.id} className="border rounded-xl p-2"><summary className="cursor-pointer text-sm font-bold py-2">{t.ticketCode} · {t.status} · {t.date}</summary>{renderTicketCard(t)}<button type="button" onClick={()=>hiddenHistory.includes(t.id)?restoreHistory(t):hideHistory(t)} className="min-h-[44px] px-3 text-xs font-bold text-stone-700 underline">{hiddenHistory.includes(t.id)?"Khôi phục hiển thị":"Ẩn vé khỏi lịch sử thiết bị"}</button></details>)}<button type="button" onClick={()=>setShowHiddenHistory(v=>!v)} className="min-h-[44px] text-xs font-bold underline text-emerald-900">{showHiddenHistory?"Ẩn các vé đã ẩn":"Xem vé đã ẩn"}</button></div></details></section>}
             </div>
           ) : (
             /* TRANG HỘI VIÊN CÁ NHÂN NÂNG CẤP */

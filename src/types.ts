@@ -90,6 +90,7 @@ export interface Booking {
   charterQuoteMessage?: string;
   charterQuoteSentAt?: string;
   charterQuoteAcceptedAt?: string;
+  charterArchivedAt?: string | null;
   bookingDate: string;
   travelDate: string;
   returnDate?: string;

@@ -833,3 +833,6 @@ export type HistoryBookingFields=Pick<Booking,"passengerName"|"pickupPoint"|"dro
 export function adminEditHistoryBookingApi(bookingId:string,patch:Partial<HistoryBookingFields>,expected:HistoryBookingFields){return apiJson<{success:boolean;booking:Booking}>("/api/admin/bookings/edit-history",{method:"POST",body:JSON.stringify({bookingId,patch,expected})},true);}
 
 export function adminIssueCharterApi(bookingId:string){return apiJson<{success:boolean;booking:Booking}>("/api/admin/bookings/charter-issue",{method:"POST",body:JSON.stringify({bookingId})},true);}
+
+export type CharterEditFields=Pick<Booking,"passengerName"|"pickupPoint"|"dropoffPoint"|"travelDate"|"departureTime"|"charterVehicle"|"notes">;
+export function adminManageCharterApi(payload:{bookingId:string;action:"edit"|"cancel"|"archive"|"restore";patch?:Partial<CharterEditFields>;expected?:CharterEditFields}){return apiJson<{success:boolean;booking:Booking}>("/api/admin/bookings/charter-manage",{method:"POST",body:JSON.stringify(payload)},true);}
