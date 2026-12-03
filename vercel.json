@@ -18,12 +18,16 @@
   ],
   "rewrites": [
     {
+      "source": "/sitemap.xml",
+      "destination": "/api/map/seo-sitemap"
+    },
+    {
       "source": "/api/:path*",
       "destination": "/api/index"
     },
     {
       "source": "/cam-nang/:slug",
-      "destination": "/cam-nang/:slug.html"
+      "destination": "/api/map/seo-article/:slug"
     },
     {
       "source": "/dich-vu/:slug",
