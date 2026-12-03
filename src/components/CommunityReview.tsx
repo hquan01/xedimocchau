@@ -1,6 +1,5 @@
 import React,{useEffect,useMemo,useState} from "react";
-import {collection,onSnapshot,query,where} from "firebase/firestore";
-import {db} from "../firebase";
+import {cachedPublic,loadPublic} from "../lib/publicContentCache";
 import {Users,Search,ExternalLink,ArrowLeft,MessageCircle,MapPin} from "lucide-react";
 import type {ZaloGroup} from "../types";
 import {communityLink} from "../lib/communityLink";
@@ -8,12 +7,11 @@ import {communityLink} from "../lib/communityLink";
 export default function CommunityReview({onHome,onMap}:{onHome:()=>void;onMap:()=>void}){
  const [groups,setGroups]=useState<ZaloGroup[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(""),[term,setTerm]=useState(""),[topic,setTopic]=useState("all"),[attempt,setAttempt]=useState(0);
  useEffect(()=>{
-  setLoading(true);setError("");
-  const unsubscribe=onSnapshot(query(collection(db,"zalo_groups"),where("isActive","==",true)),snapshot=>{
-    setGroups(snapshot.docs.map(d=>({...d.data(),id:d.id} as ZaloGroup)).filter(g=>g.isActive===true&&!g.isDeleted&&typeof g.name==="string"&&communityLink(g.zaloUrl)).sort((a,b)=>(a.order||0)-(b.order||0)));
-    setLoading(false);setError("");
-  },()=>{setGroups([]);setLoading(false);setError("Chưa tải được nhóm cộng đồng. Vui lòng thử lại.");});
-  return unsubscribe;
+  let alive=true;setLoading(true);setError("");
+  const apply=(rows:ZaloGroup[])=>setGroups(rows.filter(g=>g.isActive===true&&!g.isDeleted&&typeof g.name==="string"&&communityLink(g.zaloUrl)).sort((a,b)=>(a.order||0)-(b.order||0)));
+  const cached=cachedPublic("community");if(Array.isArray(cached?.data?.groups)){apply(cached.data.groups);setLoading(false);}
+  void loadPublic("community",attempt>0).then(r=>{if(!alive)return;apply(r.data.groups);setLoading(false);}).catch(()=>{if(alive){setLoading(false);if(!cached)setError("Danh sách nhóm tạm thời chưa tải được. Vui lòng thử lại sau.");}});
+  return()=>{alive=false};
  },[attempt]);
  const topics=useMemo(()=>[...new Set(groups.map(g=>g.topic).filter(Boolean))], [groups]);
  const normalize=(v:string)=>v.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").toLowerCase();
