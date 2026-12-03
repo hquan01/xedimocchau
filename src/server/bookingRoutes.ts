@@ -1694,7 +1694,7 @@ bookingRouter.post("/admin/bookings/charter-quote", async (req: Request, res: Re
     if (!bookingId || !Number.isFinite(amount) || amount <= 0) return res.status(400).json({ error: "Vui lòng nhập mức báo giá hợp lệ." });
     const updated = await withStoreLock((store) => {
       const bk = store.bookings[bookingId];
-      if (!bk || bk.type !== "private_charter" || bk.charterArchivedAt || !["pending_quote","quoted"].includes(String(bk.charterQuoteStatus)) || ["cancelled","completed","no_show"].includes(bk.status)) throw Object.assign(new Error("Không tìm thấy yêu cầu hoặc yêu cầu đã được khách xác nhận."), { statusCode: 404 });
+      if (!bk || bk.type !== "private_charter" || bk.charterArchivedAt || !["pending_quote","quoted"].includes(String(bk.charterQuoteStatus||(!bk.ticketCode?"pending_quote":"")) ) || ["cancelled","completed","no_show"].includes(bk.status)) throw Object.assign(new Error("Không tìm thấy yêu cầu hoặc yêu cầu đã được khách xác nhận."), { statusCode: 404 });
       const nowIso = new Date().toISOString();
       bk.charterQuoteAmount = amount;
       bk.charterQuoteMessage = String(quoteMessage || "").trim();
@@ -2109,7 +2109,7 @@ bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
   res.set("Cache-Control", "no-store");
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const store = loadStoreFromDisk();
+  const store = requestBookingSnapshots.get(req)||loadStoreFromDisk();
   return res.json({
     bookings: Object.values(store.bookings).sort((a, b) =>
       (b.bookingDate || "").localeCompare(a.bookingDate || "")
@@ -2146,7 +2146,7 @@ bookingRouter.post("/admin/bootstrap-sync", async (req: Request, res: Response) 
         if (!store.bookings[b.id]) {
           store.bookings[b.id] = {
             ...b,
-            ticketCode: b.ticketCode || generateNextTicketCode(store),
+            ...((b.type==="private_charter"&&!b.ticketCode)?{}:{ticketCode:b.ticketCode||generateNextTicketCode(store)}),
             requiredDepositAmount:
               typeof b.requiredDepositAmount === "number"
                 ? b.requiredDepositAmount

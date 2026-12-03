@@ -8,7 +8,7 @@ import { INITIAL_DRIVERS } from "../data/drivers";
 import { INITIAL_VEHICLES } from "../data/config";
 import { CustomerProfileNoteRecord, buildCustomerDossiers } from "../lib/customerProfiles";
 import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMeta, isConfirmedOrCompleted, isHoldingSeats, normalizeBookingStatus } from "../lib/bookingStatus";
-import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi, adminArchiveBookingsApi } from "../lib/bookingApi";
+import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi, adminArchiveBookingsApi,adminManageCharterApi } from "../lib/bookingApi";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
 import DailyWorkPanel from "./operator/DailyWorkPanel";
 import TravelMapManagement from "./operator/TravelMapManagement";
@@ -377,6 +377,7 @@ export default function OperatorPanel({
   const [isSavingTripDriver, setIsSavingTripDriver] = useState<boolean>(false);
 
   const handleOpenDepositModal = (bk: Booking) => {
+    if(bk.type==="private_charter"&&!bk.ticketCode){setFocusedCharter(bk.id);setActiveModuleId("charter_quotes");return;}
     setEditingDepositBooking(bk);
     setEditDepositAmount(bk.depositAmount || bk.actualAmountReceived || bk.requiredDepositAmount || Math.round((bk.totalPrice||0)*0.5));
     setEditTransactionCode(bk.transactionCode||"");setEditManualVerified(false);
@@ -557,7 +558,9 @@ export default function OperatorPanel({
   );
 
   // Keep history intact; the daily operating list contains only actionable upcoming tickets.
+  const isQuoteRequest=(bk:Booking)=>bk.type==="private_charter"&&!bk.ticketCode;
   const isUpcomingTicket = (bk: Booking) => {
+    if(isQuoteRequest(bk))return false;
     const status = normalizeBookingStatus(bk.status, bk.paymentReported);
     if (["completed", "no_show", "cancelled"].includes(status)) return false;
     const date = normalizeToISODate(bk.travelDate);
@@ -574,8 +577,8 @@ export default function OperatorPanel({
   const archiveEligible=(b:Booking)=>closedTicket(b)&&(ticketScope==="trash"?archivedTicket(b):!archivedTicket(b));
   useEffect(()=>{setSelectedBookingIds([]);setBulkDeleteConfirm(false);setDeleteConfirmId(null)},[ticketScope,searchTerm,statusFilter,typeFilter,dateFilter]);
   useEffect(()=>{setArchiveOverrides(prev=>{const next={...prev};let changed=false;for(const b of bookings){if(Object.prototype.hasOwnProperty.call(next,b.id)&&(next[b.id]??null)===(b.adminArchivedAt??null)){delete next[b.id];changed=true;}}return changed?next:prev;})},[bookings]);
-  const scopedBookings = bookings.filter(bk => pendingOnly||focusedTrip ? !archivedTicket(bk) : ticketScope === "trash" ? archivedTicket(bk) : !archivedTicket(bk)&&(ticketScope === "upcoming" ? isUpcomingTicket(bk) : !isUpcomingTicket(bk)));
-  const openBooking=(id:string)=>{const b=bookings.find(x=>x.id===id||x.ticketCode===id);setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm(b?.ticketCode||id);setTypeFilter("all");setStatusFilter("all");setDateFilter("");setPendingOnly(false);setFocusedTrip(null);setTicketScope(b&&archivedTicket(b)?"trash":b&&!isUpcomingTicket(b)?"history":"upcoming");setFocusNotice(b?"Đang mở vé "+(b.ticketCode||b.id):"Chưa tìm thấy vé "+id+". Bấm đồng bộ để kiểm tra.");};
+  const scopedBookings = bookings.filter(bk => !isQuoteRequest(bk)&&(pendingOnly||focusedTrip ? !archivedTicket(bk) : ticketScope === "trash" ? archivedTicket(bk) : !archivedTicket(bk)&&(ticketScope === "upcoming" ? isUpcomingTicket(bk) : !isUpcomingTicket(bk))));
+  const openBooking=(id:string)=>{const b=bookings.find(x=>x.id===id||x.ticketCode===id||x.charterRequestCode===id);if(b&&isQuoteRequest(b)){setFocusedCharter(b.id);setActiveModuleId("charter_quotes");return;}setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm(b?.ticketCode||id);setTypeFilter("all");setStatusFilter("all");setDateFilter("");setPendingOnly(false);setFocusedTrip(null);setTicketScope(b&&archivedTicket(b)?"trash":b&&!isUpcomingTicket(b)?"history":"upcoming");setFocusNotice(b?"Đang mở vé "+(b.ticketCode||b.id):"Chưa tìm thấy vé "+id+". Bấm đồng bộ để kiểm tra.");};
   const routeKey=(v:string)=>v==="MC_HN"||String(v).startsWith("Mộc Châu")?"MC_HN":"HN_MC";
   const openTrip=(date:string,time:string,route:string,type?:string)=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setStatusFilter("all");setTypeFilter("all");setDateFilter(date);setPendingOnly(false);setFocusedTrip({date,time,route,type});setFocusNotice("Chi tiết chuyến "+route+" · "+time+" · "+date);};
   const openPending=(status?:"pending_admin_confirmation"|"payment_invalid")=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setTypeFilter("all");setDateFilter("");setStatusFilter(status||"all");setFocusedTrip(null);setPendingOnly(true);setFocusNotice("Đơn cần xử lý (bao gồm cả vé đã quá giờ chưa đối chiếu)");};
@@ -756,6 +759,11 @@ export default function OperatorPanel({
   // Handle single status updates (Accept Payment / Cancel / Complete / No-Show)
   const handleUpdateStatus = async (bookingId: string, nextStatus: Booking["status"]) => {
     const ticket = bookings.find(b => b.id === bookingId);
+    if(ticket&&isQuoteRequest(ticket)){
+      if(nextStatus!=="cancelled"){setFocusedCharter(ticket.id);setActiveModuleId("charter_quotes");return;}
+      if(!window.confirm("Hủy yêu cầu báo giá chưa phát hành vé này?"))return;
+      try{await adminManageCharterApi({bookingId,action:"cancel"});await onRefreshServerState();setFocusedCharter(bookingId);setActiveModuleId("charter_quotes");}catch(e){alert((e as Error).message||"Không hủy được yêu cầu.");}return;
+    }
     if (ticket?.ticketCode) {
       if (nextStatus === "confirmed" || nextStatus === "success") { handleOpenDepositModal(ticket); return; }
       try {
@@ -1480,10 +1488,11 @@ export default function OperatorPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3">
-            {([{id:"upcoming",label:"Đơn mới & chưa đi",count:bookings.filter(isUpcomingTicket).length},{id:"history",label:"Lịch sử",count:bookings.filter(b=>!isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"trash",label:"Thùng rác",count:bookings.filter(archivedTicket).length}] as const).map(t=><button key={t.id} type="button" onClick={()=>{resetFocus();setTicketScope(t.id);setBookingsSubView("legacy_list");}} className={`min-h-[42px] px-3 rounded-xl font-bold text-xs ${ticketScope===t.id?"bg-emerald-800 text-white":"bg-stone-100"}`}>{t.label} ({t.count})</button>)}
+            {([{id:"upcoming",label:"Đơn mới & chưa đi",count:bookings.filter(isUpcomingTicket).length},{id:"history",label:"Lịch sử",count:bookings.filter(b=>!isQuoteRequest(b)&&!isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"trash",label:"Thùng rác",count:bookings.filter(b=>!isQuoteRequest(b)&&archivedTicket(b)).length}] as const).map(t=><button key={t.id} type="button" onClick={()=>{resetFocus();setTicketScope(t.id);setBookingsSubView("legacy_list");}} className={`min-h-[42px] px-3 rounded-xl font-bold text-xs ${ticketScope===t.id?"bg-emerald-800 text-white":"bg-stone-100"}`}>{t.label} ({t.count})</button>)}
             <span className="w-full text-xs text-stone-500">{ticketScope==="trash"?"Vé đã xóa khỏi danh sách quản trị. Có thể khôi phục; doanh thu và lịch sử khách hàng được giữ nguyên.":"Có thể chỉnh sửa hoặc xóa vé hoàn thành, không đến, đã hủy. Vé chưa đi và chờ đối soát được bảo vệ."}</span>
             {archiveMessage&&<p role="status" className="w-full text-xs font-bold text-emerald-800">{archiveMessage}</p>}
           </div>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex flex-wrap gap-2 items-center justify-between"><div><p className="font-black text-sm text-emerald-950">Yêu cầu bao xe chưa phát hành vé ({bookings.filter(b=>isQuoteRequest(b)&&!b.charterArchivedAt&&!closedTicket(b)).length})</p><p className="text-xs text-stone-600">Báo giá, chỉnh sửa, hủy, xóa và khôi phục yêu cầu tại đây. Không tính là vé chờ thanh toán.</p></div><button type="button" onClick={()=>handleSelectModule("charter_quotes")} className="min-h-[44px] px-3 rounded-xl bg-emerald-900 text-white text-xs font-bold">Quản lý yêu cầu bao xe →</button></div>
           {focusNotice&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex flex-wrap items-center gap-3 text-xs font-bold text-emerald-950"><span>{focusNotice} · {filteredBookings.length} vé · {filteredBookings.reduce((n,b)=>n+Number(b.seatCount||b.seatNumbers?.length||1),0)} ghế</span><button type="button" onClick={resetFocus} className="underline">Bỏ lọc</button></div>}
           {focusedTrip&&<div className="rounded-xl border bg-white p-3 text-xs space-y-2"><p className="font-black">Danh sách hành khách chuyến này</p>{filteredBookings.map(b=><div key={b.id} className="border-t pt-2"><b>{b.ticketCode||b.id} · {b.passengerName} · {b.seatCount||b.seatNumbers?.length||1} ghế</b><p>{b.passengerPhone} · Đón: {b.pickupPoint||"Chưa có"} · Trả: {b.dropoffPoint||"Chưa có"}</p><p>{getBookingStatusMeta(b.status,b.paymentReported).label} · Xe: {b.vehiclePlate||"Chưa phân công"} · TX: {b.driverName||"Chưa phân công"}</p><button type="button" onClick={()=>openBooking(b.id)} className="underline text-emerald-800">Mở vé</button></div>)}</div>}
           {bookingsSubView === "operations" ? (
