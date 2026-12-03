@@ -1,0 +1,15 @@
+/* V19.3 – exclusive category selector, one compact scrolling row. */
+#mcGroups193{display:flex;align-items:center;gap:5px;width:100%;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;pointer-events:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#aab9a2 transparent;padding:2px 1px 5px;flex:0 0 100%;touch-action:pan-x;-webkit-overflow-scrolling:touch}
+body.mc193 .map13top{flex-wrap:wrap}
+body.mc193 #quickFilters{display:none!important}
+body.mc193 .mcGroup193{display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 auto;min-height:36px!important;white-space:nowrap;font-size:12px!important;font-weight:650;padding:6px 10px!important;line-height:1.2;border:1px solid #c5cdbb!important;border-radius:999px!important;color:#315e50!important;background:#f0eee3!important;box-shadow:0 2px 5px #263f2918!important;margin:0!important}
+body.mc193 .mcGroup193[aria-pressed=true]{background:#315e50!important;color:#fff!important;border-color:#315e50!important}
+body.mc193 .mcGroup193:focus-visible{outline:2px solid #2679cf;outline-offset:-2px}
+body.mc193 #filters{max-height:none;display:flex;flex-wrap:wrap;gap:6px}
+@media(max-width:850px){
+body.mc193.mc192 .map13top{grid-template-columns:minmax(0,1fr) auto auto!important}
+body.mc193 #mcGroups193{grid-column:1/-1;min-width:0;max-width:100%;padding:0 0 4px;}
+body.mc193.mc192 #mcSearch192{overflow:hidden;text-overflow:ellipsis;display:block!important;text-align:left}
+body.mc193.mc192 #mapToggle13{padding:7px 7px!important}
+body.mc193.mc192 .maplibregl-ctrl-top-right{top:101px!important}
+}
