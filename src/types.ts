@@ -213,6 +213,13 @@ export interface Destination {
 }
 
 export interface GuideArticle {
+  seoTitle?:string;
+  metaDescription?:string;
+  slug?:string;
+  imageAlt?:string;
+  albumAlts?:string[];
+  updatedAt?:string;
+
   id: string;
   isPublished?:boolean;
   isDeleted?:boolean;
