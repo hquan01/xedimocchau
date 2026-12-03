@@ -184,7 +184,7 @@ export function createCharterQuoteRequest(payload: {
 export function adminSetCharterQuoteApi(payload: { bookingId: string; quoteAmount: number; quoteMessage?: string }): Promise<{ success: boolean; booking: Booking }> {
   return apiJson("/api/admin/bookings/charter-quote", { method: "POST", body: JSON.stringify(payload) }, true);
 }
-export async function confirmCharterQuoteApi(payload: { requestCode: string; passengerPhone: string }): Promise<{ success: boolean; booking: Booking }> {
+export async function confirmCharterQuoteApi(payload: { requestCode: string; passengerPhone: string; decision:"accept"|"decline";quoteAmount:number;quoteSentAt?:string }): Promise<{ success: boolean; booking: Booking }> {
   const result = await apiJson<{ success: boolean; booking: Booking }>("/api/bookings/charter-confirm", { method: "POST", body: JSON.stringify(payload) });
   rememberGuestLookupToken(result.booking.id, result.booking.lookupToken);
   return result;
@@ -318,6 +318,7 @@ export function adminConfirmPaymentApi(payload: {
   bookingIds: string[];
   transactionCode: string;
   actualAmountReceived: number;
+  manualVerified?:boolean;
   bankReceivedAt?: string;
   operatorNotes?: string;
 }): Promise<{
@@ -830,3 +831,5 @@ export function adminArchiveBookingsApi(bookingIds:string[],action:"archive"|"re
 
 export type HistoryBookingFields=Pick<Booking,"passengerName"|"pickupPoint"|"dropoffPoint"|"operatorNotes">;
 export function adminEditHistoryBookingApi(bookingId:string,patch:Partial<HistoryBookingFields>,expected:HistoryBookingFields){return apiJson<{success:boolean;booking:Booking}>("/api/admin/bookings/edit-history",{method:"POST",body:JSON.stringify({bookingId,patch,expected})},true);}
+
+export function adminIssueCharterApi(bookingId:string){return apiJson<{success:boolean;booking:Booking}>("/api/admin/bookings/charter-issue",{method:"POST",body:JSON.stringify({bookingId})},true);}

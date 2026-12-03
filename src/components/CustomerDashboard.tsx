@@ -50,6 +50,7 @@ import { getCustomerTripReminders } from "../lib/tripReminders";
 import { requestPassengerChangeApi, saveMemberProfileApi } from "../lib/bookingApi";
 import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
 import MemberPushPanel from "./MemberPushPanel";
+import CharterQuoteActions from "./CharterQuoteActions";
 import MemberWalletPanel from "./MemberWalletPanel";
 import {MyServiceTickets} from "./ServiceOrderPanel";
 import {fetchMemberWalletApi,type MemberWalletView} from "../lib/bookingApi";
@@ -302,6 +303,11 @@ export default function CustomerDashboard({
     b.userId === currentUser.id
   );
 
+  const [hiddenHistory,setHiddenHistory]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem("member-hidden:"+currentUser.id)||"[]")}catch{return []}});
+  const [showHidden,setShowHidden]=useState(false);
+  const [expandedHistory,setExpandedHistory]=useState<string[]>([]);
+  const isClosed=(b:Booking)=>["completed","cancelled","no_show"].includes(normalizeBookingStatus(b.status,b.paymentReported));
+  const toggleHide=(b:Booking)=>{if(!isClosed(b))return;const hidden=hiddenHistory.includes(b.id);if(!hidden&&!window.confirm("Ẩn vé cũ khỏi lịch sử trên thiết bị này? Không xóa dữ liệu nhà xe."))return;setHiddenHistory(p=>{const next=hidden?p.filter(id=>id!==b.id):[...new Set([...p,b.id])];try{localStorage.setItem("member-hidden:"+currentUser.id,JSON.stringify(next))}catch{}return next})};
   const tripReminders = useMemo(() => getCustomerTripReminders(userBookings), [userBookings]);
   const activeReservedCredits = useMemo(
     () => reservedCredits.filter((c) => c.status === "active"),
@@ -822,11 +828,12 @@ export default function CustomerDashboard({
                 </div>
               ) : (
                 <div className="space-y-4">
-                  {userBookings.map((bk, idx) => {
+                  <div className="flex justify-between items-center gap-2 text-xs"><span>Vé cũ được thu gọn mặc định.</span><button type="button" onClick={()=>setShowHidden(v=>!v)} className="min-h-[44px] font-bold text-emerald-900 underline">{showHidden?"Ẩn vé đã ẩn":"Xem vé đã ẩn"}</button></div>
+                  {[...userBookings].sort((a,b)=>Number(isClosed(a))-Number(isClosed(b))).filter(b=>!isClosed(b)||showHidden||!hiddenHistory.includes(b.id)).map((bk, idx) => {
                     const statusMeta = getBookingStatusMeta(bk.status, bk.paymentReported);
                     const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
                     const expired = isHoldExpired(bk);
-                    const ticketCodeDisplay = bk.ticketCode || `#${(bk.id || "").substring(0, 8).toUpperCase()}`;
+                    const ticketCodeDisplay = bk.ticketCode || bk.charterRequestCode || `#${(bk.id || "").substring(0, 8).toUpperCase()}`;
                     const relatedLegs = bk.roundTripGroupId
                       ? userBookings.filter((x) => x.roundTripGroupId === bk.roundTripGroupId)
                       : [bk];
@@ -845,6 +852,8 @@ export default function CustomerDashboard({
                       canonical === "no_show" ||
                       canonical === "payment_invalid";
 
+                    if(bk.type==="private_charter"&&bk.charterQuoteStatus!=="accepted"&&!isClosed(bk))return <div key={bk.id} className="border rounded-2xl bg-white p-3 space-y-2"><p className="font-black">Bao xe riêng · {ticketCodeDisplay}</p><p className="text-xs">{bk.travelDate} {bk.departureTime} · {bk.pickupPoint} → {bk.dropoffPoint}</p><CharterQuoteActions key={bk.id+":"+bk.charterQuoteStatus+":"+bk.charterQuoteSentAt} quote={{code:bk.charterRequestCode||"",phone:bk.passengerPhone,status:bk.charterQuoteStatus,amount:bk.charterQuoteAmount,sentAt:bk.charterQuoteSentAt,message:bk.charterQuoteMessage}} onChange={async()=>{await onRefreshServerState?.()}} onHome={()=>{window.location.href="/"}}/></div>;
+                    if(isClosed(bk)&&!expandedHistory.includes(bk.id))return <div key={bk.id} className="border rounded-xl p-3 bg-white flex flex-wrap gap-2 items-center"><div className="flex-1 min-w-0"><p className="font-black text-sm">{ticketCodeDisplay}</p><p className="text-xs text-stone-600">{bk.travelDate} · {bk.charterQuoteStatus==="declined"?"Đã từ chối báo giá":statusMeta.shortLabel}</p></div><button type="button" onClick={()=>setExpandedHistory(p=>[...p,bk.id])} className="min-h-[44px] px-3 rounded-lg border text-xs font-bold">Xem chi tiết</button><button type="button" onClick={()=>toggleHide(bk)} className="min-h-[44px] px-2 text-xs text-red-700 font-bold">{hiddenHistory.includes(bk.id)?"Khôi phục":"Ẩn vé"}</button>{bk.charterQuoteStatus==="declined"&&<a href="/" className="min-h-[44px] flex items-center text-xs font-bold text-emerald-900">Về trang chủ</a>}</div>;
                     return (
                       <div
                         key={bk.id || `user_bk_${idx}`}
@@ -865,7 +874,7 @@ export default function CustomerDashboard({
                                 ? "VÉ XE QT LIMOUSINE VIP"
                                 : bk.type === "shared_car"
                                   ? "VÉ XE GHÉP 7 CHỖ"
-                                  : "VOUCHER COMBO XE + PHÒNG"}
+                                  : bk.type==="private_charter"?"VÉ BAO XE RIÊNG":"VOUCHER COMBO XE + PHÒNG"}
                             </span>
                             {bk.roundTripGroupId && (
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/20 text-[10px]">
@@ -879,6 +888,7 @@ export default function CustomerDashboard({
                           </span>
                         </div>
 
+                        {isClosed(bk)&&<div className="px-3 pt-2 flex gap-2"><button type="button" onClick={()=>setExpandedHistory(p=>p.filter(id=>id!==bk.id))} className="min-h-[44px] text-xs font-bold underline">Thu gọn</button><button type="button" onClick={()=>toggleHide(bk)} className="min-h-[44px] text-xs font-bold text-red-700">{hiddenHistory.includes(bk.id)?"Khôi phục":"Ẩn vé khỏi lịch sử"}</button></div>}
                         <div className="p-4 grid grid-cols-1 md:grid-cols-4 gap-4 items-start">
                           <div className="md:col-span-3 space-y-2 text-xs">
                             <div className="flex flex-wrap items-center gap-2 font-black text-stone-900">
@@ -1052,30 +1062,6 @@ export default function CustomerDashboard({
                               </a>
                             )}
 
-                            {isPastOrInactive && onDeleteBooking && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (confirmDeleteId === bk.id) {
-                                    onDeleteBooking(bk.id);
-                                    showToast("Đã xóa vé khỏi lịch sử thiết bị! 🗑️");
-                                    setConfirmDeleteId(null);
-                                  } else {
-                                    setConfirmDeleteId(bk.id);
-                                    setTimeout(() => setConfirmDeleteId(null), 4000);
-                                  }
-                                }}
-                                className={`w-full block text-center text-[10px] font-bold pt-2 border-t border-stone-100 mt-2 transition-colors cursor-pointer ${
-                                  confirmDeleteId === bk.id
-                                    ? "text-white bg-red-600 hover:bg-red-700 py-1 rounded-md"
-                                    : "text-red-600 hover:text-red-800 hover:underline"
-                                }`}
-                              >
-                                {confirmDeleteId === bk.id
-                                  ? "⚠️ Bấm thêm lần nữa để Xóa"
-                                  : "Xóa vé khỏi lịch sử"}
-                              </button>
-                            )}
                           </div>
                         </div>
                       </div>

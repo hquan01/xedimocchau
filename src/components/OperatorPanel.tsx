@@ -359,6 +359,7 @@ export default function OperatorPanel({
   const [editingDepositBooking, setEditingDepositBooking] = useState<Booking | null>(null);
   const [editDepositAmount, setEditDepositAmount] = useState<number>(0);
   const [editTransactionCode, setEditTransactionCode] = useState("");
+  const [editManualVerified,setEditManualVerified]=useState(false);
   const [editOperatorNotes, setEditOperatorNotes] = useState<string>("");
   const [editDriverName, setEditDriverName] = useState<string>("");
   const [editDriverPhone, setEditDriverPhone] = useState<string>("");
@@ -375,8 +376,8 @@ export default function OperatorPanel({
 
   const handleOpenDepositModal = (bk: Booking) => {
     setEditingDepositBooking(bk);
-    setEditDepositAmount(bk.depositAmount || 0);
-    setEditTransactionCode("");
+    setEditDepositAmount(bk.depositAmount || bk.actualAmountReceived || bk.requiredDepositAmount || Math.round((bk.totalPrice||0)*0.5));
+    setEditTransactionCode(bk.transactionCode||"");setEditManualVerified(false);
     setEditOperatorNotes(bk.operatorNotes || "");
     setEditDriverName(bk.driverName || "");
     setEditDriverPhone(bk.driverPhone || "");
@@ -389,11 +390,11 @@ export default function OperatorPanel({
     setIsSavingDepositNotes(true);
     try {
       if (editingDepositBooking.ticketCode) {
-        if (!editTransactionCode.trim() || editDepositAmount <= 0) {
-          alert("Nhập số tiền thực nhận và mã giao dịch ngân hàng để xác nhận cọc.");
+        if ((!editTransactionCode.trim()&&!editManualVerified) || editDepositAmount <= 0) {
+          alert("Nhập tiền thực nhận và mã giao dịch hoặc xác nhận đã đối chiếu thủ công.");
           return;
         }
-        await adminConfirmPaymentApi({bookingIds: [editingDepositBooking.id], transactionCode: editTransactionCode.trim(), actualAmountReceived: editDepositAmount, operatorNotes: editOperatorNotes.trim()});
+        await adminConfirmPaymentApi({bookingIds: [editingDepositBooking.id], transactionCode: editTransactionCode.trim(), manualVerified:editManualVerified, actualAmountReceived: editDepositAmount, operatorNotes: editOperatorNotes.trim()});
         await onRefreshServerState();
         setEditingDepositBooking(null);
         return;
@@ -2674,7 +2675,7 @@ export default function OperatorPanel({
                       </div>
                     </div>
 
-                    {editingDepositBooking.ticketCode && <div className="space-y-1.5"><label className="block text-xs font-black text-emerald-900">Mã giao dịch ngân hàng (bắt buộc)</label><input value={editTransactionCode} onChange={e=>setEditTransactionCode(e.target.value)} placeholder="Mã giao dịch thực tế" className="w-full rounded-xl border p-3 text-sm"/><p className="text-xs text-amber-800">Chỉ xác nhận sau khi đối chiếu tiền đã vào tài khoản. Phân xe/lái xe được thực hiện ở mục điều phối.</p></div>}
+                    {editingDepositBooking.ticketCode && <div className="space-y-1.5"><label className="block text-xs font-black text-emerald-900">Mã giao dịch ngân hàng</label><input value={editTransactionCode} onChange={e=>setEditTransactionCode(e.target.value)} placeholder="Mã giao dịch thực tế" className="w-full rounded-xl border p-3 text-sm"/><label className="flex gap-2 items-start text-xs font-bold text-emerald-900"><input type="checkbox" checked={editManualVerified} onChange={e=>setEditManualVerified(e.target.checked)}/> Tôi đã đối chiếu tiền thực nhận. Nếu không có mã ngân hàng, dùng mã đối soát nội bộ.</label><p className="text-xs text-amber-800">Chỉ xác nhận sau khi đối chiếu tiền đã vào tài khoản. Phân xe/lái xe được thực hiện ở mục điều phối.</p></div>}
                     {/* Remaining Calculation Preview */}
                     <div className="pt-2 border-t border-stone-200 flex justify-between items-center">
                       <div>

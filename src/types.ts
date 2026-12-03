@@ -85,7 +85,7 @@ export interface Booking {
   type: 'limousine' | 'combo' | 'shared_car' | 'private_charter';
   charterRequestCode?: string;
   charterVehicle?: string;
-  charterQuoteStatus?: 'pending_quote' | 'quoted' | 'accepted' | 'declined';
+  charterQuoteStatus?: 'pending_quote' | 'quoted' | 'customer_accepted' | 'accepted' | 'declined';
   charterQuoteAmount?: number;
   charterQuoteMessage?: string;
   charterQuoteSentAt?: string;

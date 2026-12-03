@@ -104,6 +104,7 @@ export default function TripOperationsPanel({
   const [selectedConfirmIds, setSelectedConfirmIds] = useState<string[]>([]);
   const [txCode, setTxCode] = useState<string>("");
   const [actualAmount, setActualAmount] = useState<number>(0);
+  const [manualVerified,setManualVerified]=useState(false);
   const [bankReceivedAt, setBankReceivedAt] = useState<string>("");
   const [txNote, setTxNote] = useState<string>("");
   const [txError, setTxError] = useState<string>("");
@@ -297,9 +298,9 @@ export default function TripOperationsPanel({
     setConfirmTarget(bk);
     setConfirmLegs(targets);
     setSelectedConfirmIds(targets.map((t) => t.id));
-    setTxCode(bk.transactionCode || "");
+    setTxCode(bk.transactionCode || "");setManualVerified(false);
     const suggestedDeposit = targets.reduce(
-      (s, x) => s + Math.round((x.totalPrice || 0) * 0.5),
+      (s, x) => s + (x.requiredDepositAmount??Math.round((x.totalPrice || 0) * 0.5)),
       0
     );
     setActualAmount(bk.actualAmountReceived || suggestedDeposit);
@@ -310,8 +311,8 @@ export default function TripOperationsPanel({
 
   const handleConfirmPaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!txCode.trim()) {
-      setTxError("Bắt buộc nhập Mã giao dịch ngân hàng để chống trùng lặp.");
+    if (!txCode.trim()&&!manualVerified) {
+      setTxError("Nhập mã giao dịch hoặc tích xác nhận đã đối chiếu tiền thực nhận.");
       return;
     }
     if (actualAmount <= 0) {
@@ -327,7 +328,7 @@ export default function TripOperationsPanel({
     try {
       const res = await adminConfirmPaymentApi({
         bookingIds: selectedConfirmIds,
-        transactionCode: txCode.trim(),
+        transactionCode: txCode.trim(),manualVerified,
         actualAmountReceived: Number(actualAmount),
         bankReceivedAt: bankReceivedAt ? new Date(bankReceivedAt).toISOString() : undefined,
         operatorNotes: txNote.trim() || undefined,
@@ -1007,11 +1008,11 @@ export default function TripOperationsPanel({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-[11px] font-bold text-stone-700 block mb-1">
-                    Mã giao dịch ngân hàng (bắt buộc) *
+                    Mã giao dịch ngân hàng
                   </label>
                   <input
                     type="text"
-                    required
+                    required={!manualVerified}
                     value={txCode}
                     onChange={(e) => setTxCode(e.target.value)}
                     placeholder="VD: FT26334..."
@@ -1025,8 +1026,8 @@ export default function TripOperationsPanel({
                   <input
                     type="number"
                     required
-                    min={1000}
-                    step={1000}
+                    min={1}
+                    step={1}
                     value={actualAmount}
                     onChange={(e) => setActualAmount(Number(e.target.value) || 0)}
                     className="w-full px-3 py-2.5 border border-stone-300 rounded-xl text-xs font-mono font-bold"
@@ -1034,6 +1035,7 @@ export default function TripOperationsPanel({
                 </div>
               </div>
 
+              <label className="flex gap-2 items-start text-xs font-bold text-emerald-900 rounded-xl bg-emerald-50 p-3"><input type="checkbox" checked={manualVerified} onChange={e=>setManualVerified(e.target.checked)}/> Tôi đã kiểm tra sao kê và xác nhận tiền thực nhận. Nếu không có mã ngân hàng, lưu mã đối soát nội bộ.</label>
               <div>
                 <label className="text-[11px] font-bold text-stone-700 block mb-1">
                   Thời điểm nhận tiền trên sao kê
