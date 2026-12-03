@@ -4,6 +4,9 @@ import {ServiceTicket,ServiceRequestForm} from '../components/ServiceOrderPanel'
 import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
 import NotificationCenter from '../components/NotificationCenter';
 import CommunityReview from '../components/CommunityReview';
+import GuideLibrary from '../components/GuideLibrary';
+import TravelWeatherCard from '../components/TravelWeatherCard';
+import {TravelFooter,QuickContact} from '../components/TravelContact';
 import type {ServiceKind} from '../lib/serviceRequests';
 import { onAuthStateChanged } from 'firebase/auth';
 import { fetchMyBookingsApi, fetchMemberWalletApi, fetchMemberCouponsApi, type MemberWalletView, fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
@@ -555,7 +558,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   }, []);
 
   // Navigation & Auth
-  const tabFromPath = () => /^\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : /^\/member(?:\/|$)/.test(window.location.pathname) ? 'member' : window.location.hash === '#account' ? 'account' : window.location.hash === '#booking' ? 'booking' : window.location.hash === '#explore' ? 'explore' : window.location.hash === '#map' ? 'map' : window.location.hash === '#review' ? 'review' : 'home';
+  const tabFromPath = () => /^\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : /^\/member(?:\/|$)/.test(window.location.pathname) ? 'member' : window.location.hash === '#account' ? 'account' : window.location.hash === '#booking' ? 'booking' : window.location.hash === '#explore' ? 'explore' : window.location.hash === '#map' ? 'map' : window.location.hash === '#review' ? 'review' : (window.location.hash === '#guide' || /^\/cam-nang\/?$/.test(window.location.pathname)) ? 'guide' : 'home';
   const [activeTab, setActiveTab] = useState(tabFromPath);
   useEffect(() => { if((role === 'admin' || ownerLoginHint) && activeTab === 'member') {setActiveTab('admin');window.history.replaceState({},'', '/admin');} }, [role,ownerLoginHint,activeTab]);
   useEffect(() => { const sync = () => setActiveTab(tabFromPath()); window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
@@ -567,20 +570,6 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [currentMemberPhone, setCurrentMemberPhone] = useState(null);
   const [memberSubTab, setMemberSubTab] = useState('tickets');
   const [toast, setToast] = useState(null);
-
-  // Live Weather Mộc Châu
-  const [weather, setWeather] = useState({
-    loading: true,
-    temp: 19,
-    feelsLike: 18,
-    humidity: 76,
-    wind: 7,
-    rainProb: 15,
-    desc: 'Ít mây, mát mẻ',
-    syncedAt: 'Đang đồng bộ...',
-    daily: [],
-  });
-  const [weatherExpanded, setWeatherExpanded] = useState(false);
 
   // Persisted core data
   const [pricing, setPricing] = useState(saved?.pricing || DEFAULT_PRICING);
@@ -599,7 +588,6 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [ecosystem, setEcosystem] = useState(saved?.ecosystem || INITIAL_ECOSYSTEM);
   const [trustPartners, setTrustPartners] = useState(saved?.trustPartners || INITIAL_TRUST_PARTNERS);
   const [zaloGroups] = useState(INITIAL_ZALO_GROUPS);
-  const [bannerIdx, setBannerIdx] = useState(0);
   const [readingArticle, setReadingArticle] = useState(null);
 
   // Travel Plan state (persisted)
@@ -757,47 +745,6 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       // ignore
     }
   }, [pricing, holidays, tripOverrides, offlineLocks, tickets, customers, promos, ecosystem, trustPartners, plan]);
-
-  // Fetch real-time weather for Mộc Châu (20.85, 104.64)
-  const fetchWeather = async () => {
-    try {
-      const res = await fetch(
-        'https://api.open-meteo.com/v1/forecast?latitude=20.85&longitude=104.64&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FBangkok&forecast_days=5'
-      );
-      const data = await res.json();
-      const cur = data?.current;
-      const daily = data?.daily;
-      if (cur && daily) {
-        const now = new Date();
-        const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-        setWeather({
-          loading: false,
-          temp: Math.round(cur.temperature_2m),
-          feelsLike: Math.round(cur.apparent_temperature),
-          humidity: Math.round(cur.relative_humidity_2m),
-          wind: Math.round(cur.wind_speed_10m),
-          rainProb: daily.precipitation_probability_max?.[0] ?? 10,
-          desc: weatherDesc(cur.weather_code),
-          syncedAt: `Đồng bộ trực tiếp lúc ${hhmm}`,
-          daily: daily.time.map((dt, idx) => ({
-            date: dt,
-            min: Math.round(daily.temperature_2m_min[idx]),
-            max: Math.round(daily.temperature_2m_max[idx]),
-            rain: daily.precipitation_probability_max[idx] ?? 0,
-            desc: weatherDesc(daily.weather_code[idx]),
-          })),
-        });
-      }
-    } catch {
-      setWeather((w) => ({ ...w, loading: false, syncedAt: 'Dữ liệu dự phòng Mộc Châu' }));
-    }
-  };
-
-  useEffect(() => {
-    fetchWeather();
-    const timer = setInterval(() => setBannerIdx((i) => (i + 1) % INITIAL_BANNERS.length), 6000);
-    return () => clearInterval(timer);
-  }, []);
 
   const resetTransientInputs = (keepContact = false) => {
     if (!keepContact) {
@@ -1463,178 +1410,32 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {/* =============================================================== */}
       {role==="admin"&&activeTab!=="admin"&&<NotificationCenter notifications={[]} onMarkAsRead={()=>{}} onMarkAllAsRead={()=>{}} onDeleteNotification={()=>{}} onDeleteAll={()=>{}} onOpenAdminModule={(moduleId,relatedId,kind)=>{switchTab("admin");const q=new URLSearchParams({module:moduleId,relatedId:relatedId||"",kind:kind||""});window.history.replaceState({},"","/admin?"+q.toString());}}/>}
       {confirmationNotice&&role!=="admin"&&<div role="status" className="max-w-7xl mx-auto mt-2 px-3"><div className="rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 px-3 py-3 flex flex-wrap items-center gap-2 text-sm"><b className="flex-1">{confirmationNotice}</b><button type="button" onClick={()=>{setConfirmationNotice(null);switchTab(role==="member"?"member":"account");}} className="rounded-lg bg-emerald-900 text-white px-3 py-2 font-bold">Xem vé</button><button type="button" onClick={()=>setConfirmationNotice(null)} aria-label="Đóng thông báo">✕</button></div></div>}
-      {activeTab==="map"&&<main className="max-w-[1600px] mx-auto px-2 sm:px-4 pt-2 space-y-2"><div className="sticky top-14 z-20 bg-[#FAFAF7] flex flex-wrap justify-between items-center gap-2 px-2 py-2 rounded-xl"><button type="button" onClick={()=>switchTab("home")} className="min-h-[44px] rounded-xl border border-emerald-200 bg-white px-3 text-sm font-black text-emerald-900">← Trang chủ</button><div className="flex-1 min-w-[125px]"><h1 className="text-sm sm:text-lg font-black text-[#064E3B]">Bản đồ du lịch Mộc Châu – Vân Hồ</h1><p className="hidden sm:block text-xs text-stone-600">Khám phá địa điểm · lập lịch trình · xem đường đi</p></div><a className="text-xs font-bold text-emerald-800 underline" href="/ban-do-du-lich/index.html" target="_blank" rel="noreferrer">Toàn màn hình</a></div><iframe title="Bản đồ du lịch Mộc Châu V19.1" src="/ban-do-du-lich/index.html?v=191" allow="geolocation; clipboard-read; clipboard-write" className="w-full rounded-2xl border border-emerald-200 bg-white" style={{height:"max(480px, calc(100dvh - 200px))"}}/></main>}
+      {activeTab==="map"&&<main className="max-w-[1600px] mx-auto px-2 sm:px-4 pt-2 space-y-2"><div className="sticky top-14 z-20 bg-[#FAFAF7] flex flex-wrap justify-between items-center gap-2 px-2 py-2 rounded-xl"><button type="button" onClick={()=>switchTab("home")} className="min-h-[44px] rounded-xl border border-emerald-200 bg-white px-3 text-sm font-black text-emerald-900">← Trang chủ</button><div className="flex-1 min-w-[125px]"><h1 className="text-sm sm:text-lg font-black text-[#064E3B]">Bản đồ du lịch Mộc Châu – Vân Hồ</h1><p className="hidden sm:block text-xs text-stone-600">Khám phá địa điểm · lập lịch trình · xem đường đi</p></div><a className="text-xs font-bold text-emerald-800 underline" href="/ban-do-du-lich/index.html" target="_blank" rel="noreferrer">Toàn màn hình</a></div><iframe title="Bản đồ du lịch Mộc Châu V19.2" src="/ban-do-du-lich/index.html?v=192" allow="geolocation; clipboard-read; clipboard-write" className="w-full rounded-2xl border border-emerald-200 bg-white" style={{height:"max(240px, calc(100dvh - 175px))"}}/></main>}
       {activeTab==="review"&&<CommunityReview onHome={()=>switchTab("home")} onMap={()=>switchTab("map")}/>}
       {activeTab === 'home' && (
-        <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 space-y-4">
-          {/* DỰ BÁO THỜI TIẾT MỘC CHÂU THỜI GIAN THỰC (GỌN ĐẦU TRANG, MỞ RỘNG 5 NGÀY) */}
-          <section className="bg-white rounded-3xl border border-emerald-200 p-3.5 sm:p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                  <Sun className="w-6 h-6" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-base sm:text-lg font-black text-stone-900">{weather.temp}°C</span>
-                    <span className="text-xs font-extrabold text-[#064E3B]">Mộc Châu • {weather.desc}</span>
-                  </div>
-                  <p className="text-[11px] text-stone-500">
-                    Cảm nhận {weather.feelsLike}°C • Ẩm {weather.humidity}% • Mưa {weather.rainProb}% • {weather.syncedAt}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={fetchWeather}
-                  className="min-h-[34px] px-2.5 rounded-xl bg-stone-100 text-stone-700 text-[11px] font-bold inline-flex items-center gap-1"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Làm mới</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWeatherExpanded((v) => !v)}
-                  className="min-h-[34px] px-3 rounded-xl bg-emerald-50 text-[#064E3B] text-[11px] font-extrabold inline-flex items-center gap-1"
-                >
-                  <span>{weatherExpanded ? 'Thu gọn' : 'Xem 5 ngày'}</span>
-                  {weatherExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
+        <main className="max-w-5xl mx-auto px-3 sm:px-5 pt-3 space-y-5">
+          <section className="relative overflow-hidden rounded-3xl bg-[#064E3B] text-white p-5 sm:p-8">
+            <div aria-hidden="true" className="absolute right-0 bottom-0 opacity-15 pointer-events-none"><svg viewBox="0 0 260 160" className="w-52 sm:w-72"><path fill="currentColor" d="M0 160V123L70 44l41 46 55-66 94 107v29z"/><path fill="#a7e4c5" d="M0 160v-31l58-27 54 28 63-38 85 40v28z"/></svg></div>
+            <div className="relative space-y-3 max-w-2xl">
+              <p className="text-[11px] tracking-wider font-bold text-emerald-100 uppercase">Xe Đi Mộc Châu · QT Limousine</p>
+              <h1 className="text-2xl sm:text-4xl leading-tight font-black tracking-tight">Đi Mộc Châu dễ hơn</h1>
+              <p className="text-sm text-emerald-100 leading-relaxed">Đặt xe Hà Nội – Mộc Châu, khám phá điểm đến và chuẩn bị hành trình trong một nơi.</p>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onClick={()=>{handleSelectService('limousine');switchTab('booking')}} className="min-h-[48px] rounded-xl bg-amber-300 text-emerald-950 font-black text-sm flex justify-center items-center gap-1.5"><Bus size={18}/> Đặt vé xe</button>
+                <button type="button" onClick={()=>switchTab('map')} className="min-h-[48px] rounded-xl border border-white/40 bg-white/10 text-white font-black text-sm flex justify-center items-center gap-1.5"><MapPin size={18}/> Bản đồ du lịch</button>
               </div>
             </div>
-
-            {weatherExpanded && (
-              <div className="mt-3 pt-3 border-t border-stone-100 space-y-2.5">
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                  {(weather.daily || []).map((d) => (
-                    <div key={d.date} className="p-2.5 rounded-2xl bg-[#FAFAF7] border border-stone-200 text-center text-xs">
-                      <p className="font-black text-[#064E3B]">{formatDisplayDate(d.date).slice(0, 5)}</p>
-                      <p className="font-black text-stone-900 mt-0.5">{d.min}° – {d.max}°C</p>
-                      <p className="text-[10px] text-stone-500">{d.desc}</p>
-                      <p className="text-[10px] text-sky-700 font-bold">Mưa {d.rain}%</p>
-                    </div>
-                  ))}
-                </div>
-                <p className="text-[11px] text-emerald-900 bg-emerald-50 p-2.5 rounded-xl font-semibold">
-                  Lưu ý lộ trình QL6 & Trang phục: Buổi tối và sáng sớm Mộc Châu se lạnh, quý khách nên mang áo khoác nhẹ; hoa cải trắng & mùa cam chín đang đẹp.
-                </p>
-              </div>
-            )}
           </section>
-
-          {/* BANNER XOAY VÒNG + NÚT ĐẶT VÉ NHANH NGAY MÀN HÌNH ĐẦU */}
-          <section className={`rounded-3xl bg-gradient-to-br ${INITIAL_BANNERS[bannerIdx].bg} text-white p-5 sm:p-7 shadow-md space-y-3`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="px-2.5 py-1 rounded-full bg-white/15 text-[10px] font-black tracking-wide">
-                {INITIAL_BANNERS[bannerIdx].badge}
-              </span>
-              <div className="flex gap-1.5">
-                {INITIAL_BANNERS.map((b, i) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setBannerIdx(i)}
-                    className={`h-2 rounded-full transition-all ${bannerIdx === i ? 'w-6 bg-amber-300' : 'w-2 bg-white/40'}`}
-                  />
-                ))}
-              </div>
-            </div>
-            <h1 className="text-xl sm:text-3xl font-black leading-tight">{INITIAL_BANNERS[bannerIdx].title}</h1>
-            <p className="text-xs sm:text-sm text-emerald-100 max-w-2xl">{INITIAL_BANNERS[bannerIdx].subtitle}</p>
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  const act = INITIAL_BANNERS[bannerIdx].action;
-                  if (act === 'travel_plan') {
-                    setExploreSubTab('plan');
-                    switchTab('explore');
-                  } else {
-                    handleSelectService(act);
-                    switchTab('booking');
-                  }
-                }}
-                className="min-h-[44px] px-5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-stone-950 font-black text-xs sm:text-sm shadow"
-              >
-                {INITIAL_BANNERS[bannerIdx].cta} →
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setExploreSubTab('trust');
-                  switchTab('explore');
-                }}
-                className="min-h-[44px] px-4 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-extrabold text-xs inline-flex items-center gap-1.5"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>Check Uy Tín Đối Tác</span>
-              </button>
-            </div>
+          <section className="bg-white border border-stone-200 rounded-2xl p-3 flex gap-3 items-center">
+            <span className="w-11 h-11 rounded-xl bg-emerald-50 flex items-center justify-center shrink-0 text-emerald-800"><MessageCircle size={22}/></span>
+            <div className="min-w-0 flex-1"><h2 className="font-black text-sm text-emerald-950">Review & cộng đồng</h2><p className="text-[11px] text-stone-500">Hỏi đáp, chia sẻ kinh nghiệm và tham gia nhóm.</p></div>
+            <button type="button" onClick={()=>switchTab('review')} className="min-h-[44px] shrink-0 px-3 rounded-xl bg-emerald-50 text-emerald-900 font-black text-xs">Khám phá →</button>
           </section>
-
-          {/* 4 LỐI VÀO NHANH + GIÁ MINH BẠCH */}
-          <section className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-            {[
-              { title: 'QT Limousine VIP', sub: '280k thường • 300k cuối tuần', tag: '23 chuyến/ngày', onClick: () => { handleSelectService('limousine'); switchTab('booking'); } },
-              { title: 'Xe ghép 24/24', sub: '320k thường • 350k cuối tuần', tag: 'Đón tận nhà HN 0đ', onClick: () => { handleSelectService('shared'); switchTab('booking'); } },
-              { title: 'Travel Plan Mộc Châu', sub: 'Lịch trình • Outfit • Story 9:16', tag: 'Miễn phí 100%', onClick: () => { setExploreSubTab('plan'); switchTab('explore'); } },
-              { title: 'Đón Sân Bay Nội Bài', sub: 'Cố định 450.000đ/khách', tag: 'Limo & Xe ghép', onClick: () => { handleSelectService('limousine'); setOutHnMode('AIRPORT'); switchTab('booking'); } },
-            ].map((c) => (
-              <button
-                key={c.title}
-                type="button"
-                onClick={c.onClick}
-                className="bg-white rounded-3xl border border-stone-200 hover:border-[#064E3B] p-3.5 text-left shadow-sm transition space-y-1"
-              >
-                <span className="inline-block px-2 py-0.5 rounded-lg bg-emerald-50 text-[#064E3B] text-[10px] font-black">{c.tag}</span>
-                <p className="font-black text-stone-900 text-xs sm:text-sm">{c.title}</p>
-                <p className="text-[11px] text-stone-500">{c.sub}</p>
-              </button>
-            ))}
-          </section>
-
-          {/* ĐÁNH GIÁ KHÁCH HÀNG THẬT */}
-          <section className="space-y-2.5">
-            <h2 className="text-sm sm:text-base font-black text-[#064E3B]">Khách hàng nói gì về QT Limousine</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {INITIAL_REVIEWS.map((r) => (
-                <div key={r.id} className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <p className="font-black text-stone-900">{r.name}</p>
-                    <span className="text-amber-500 font-black">{'★'.repeat(r.rating)}</span>
-                  </div>
-                  <p className="text-[10px] font-bold text-[#064E3B]">{r.route}</p>
-                  <p className="text-stone-600 leading-relaxed">“{r.text}”</p>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* CẨM NANG DU LỊCH MỘC CHÂU */}
-          <section className="space-y-2.5">
-            <h2 className="text-sm sm:text-base font-black text-[#064E3B]">Cẩm nang du lịch Mộc Châu</h2>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {INITIAL_ARTICLES.map((art) => (
-                <article
-                  key={art.id}
-                  onClick={() => setReadingArticle(art)}
-                  className="bg-white rounded-3xl border border-stone-200 overflow-hidden shadow-sm hover:border-[#064E3B] cursor-pointer transition flex flex-col"
-                >
-                  <div className="aspect-video w-full bg-stone-200 overflow-hidden">
-                    <img src={art.cover} alt={art.title} className="w-full h-full object-cover" />
-                  </div>
-                  <div className="p-4 space-y-1.5 flex-1">
-                    <span className="text-[10px] font-black text-[#064E3B] bg-emerald-50 px-2 py-0.5 rounded-lg">{art.category}</span>
-                    <h3 className="font-black text-xs sm:text-sm text-stone-900">{art.title}</h3>
-                    <p className="text-[11px] text-stone-500 line-clamp-2">{art.summary}</p>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </section>
+          <TravelWeatherCard/>
+          <GuideLibrary onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>
         </main>
       )}
+      {activeTab==="guide"&&<GuideLibrary all onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>}
 
       {/* =============================================================== */}
       {/* TAB 2: ĐẶT VÉ XE (GỌN THẺ VÉ SAU ĐẶT + STICKY BOTTOM BAR)       */}
@@ -3149,8 +2950,10 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
         </div>
       )}
 
+      {["home","guide","explore","review","account"].includes(activeTab)&&<TravelFooter/>}
+      {role!=="admin"&&["home","guide","explore","review","account"].includes(activeTab)&&<QuickContact/>}
       {/* MOBILE BOTTOM NAVIGATION */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t border-stone-200 flex h-14 text-[10px] font-extrabold overflow-x-auto">
+      <nav className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t border-stone-200 flex min-h-[56px] pb-[env(safe-area-inset-bottom,0px)] text-[10px] font-extrabold overflow-x-auto">
         {[
           { id: 'home', label: 'Trang chủ', icon: Sun },
           { id: 'booking', label: 'Đặt vé', icon: Bus },
@@ -3164,7 +2967,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
-            <button key={item.id} type="button" onClick={() => switchTab(item.id)} className={`flex flex-1 flex-col items-center justify-center gap-0.5 ${active ? 'text-[#064E3B]' : 'text-stone-500'}`}>
+            <button key={item.id} type="button" onClick={() => switchTab(item.id)} className={`flex flex-1 min-w-[48px] min-h-[56px] flex-col items-center justify-center gap-0.5 px-0.5 text-center leading-tight ${active ? 'text-[#064E3B] bg-emerald-50' : 'text-stone-500'}`}>
               <Icon className="w-4 h-4" />
               <span>{item.label}</span>
             </button>

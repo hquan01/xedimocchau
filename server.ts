@@ -3,6 +3,7 @@ import { phoneAuthRouter } from "./src/server/phoneAuthRoutes";
 import { growthMetricsRouter } from "./src/server/growthMetricsRoutes";
 import { tiktokRecentRouter } from "./src/server/tiktokRecentRoutes";
 import { bookingRouter, runDailyBackupIfDue } from "./src/server/bookingRoutes";
+import { travelWeatherRouter } from "./src/server/travelWeatherRoutes";
 import path from "path";
 import dotenv from "dotenv";
 import { GoogleGenAI, Type } from "@google/genai";
@@ -226,6 +227,7 @@ app.use("/api/auth", phoneAuthRouter);
 app.use("/api/content", growthMetricsRouter);
 // TikTok Display API is only called when the owner grants a server-side token.
 app.use("/api/tiktok", tiktokRecentRouter);
+app.use("/api/travel-weather", travelWeatherRouter);
 app.use("/api", bookingRouter);
 
 // Initialize Google Gen AI

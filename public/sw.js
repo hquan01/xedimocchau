@@ -1,5 +1,5 @@
 // Service worker for PWA support, Web Push notifications & resilient mobile asset caching
-const CACHE_NAME = 'xedimocchau-static-v4';
+const CACHE_NAME = 'xedimocchau-static-v5';
 const PRECACHE_URLS = [
   '/brand-xedimocchau-icon-192.png',
   '/brand-xedimocchau-header.png',

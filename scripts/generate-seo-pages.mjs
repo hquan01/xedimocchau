@@ -21,7 +21,7 @@ const photos={
 const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const safeJson=o=>JSON.stringify(o).replace(/</g,'\\u003c');
 const pages=[];
-const nav='<a href="/">Trang chủ</a> <a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Đặt xe Limousine</a> <a href="/cam-nang/kinh-nghiem-du-lich-moc-chau-tu-tuc">Cẩm nang</a>';
+const nav='<a href="/">Trang chủ</a> <a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Đặt xe Limousine</a> <a href="/#guide">Tất cả cẩm nang</a>';
 const css=`
 :root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f7faf7;color:#17382b;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.7}a{color:#146c49}a:hover{text-decoration:underline}
 header{background:#fff;border-bottom:1px solid #dfeee6}header .inner{max-width:1060px;margin:auto;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}header img{width:200px;max-width:44vw;height:auto}nav{display:flex;flex-wrap:wrap;gap:14px}nav a{font-weight:650;text-decoration:none;font-size:13px}
