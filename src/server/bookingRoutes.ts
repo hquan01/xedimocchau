@@ -2224,6 +2224,37 @@ bookingRouter.post("/admin/bookings/confirm-payment", async (req: Request, res: 
   }
 });
 
+// Archiving is a reversible administrative list action, never a financial deletion.
+bookingRouter.post("/admin/bookings/archive", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req,res);
+  if(!admin)return;
+  const ids:unknown=req.body?.bookingIds;
+  const action:unknown=req.body?.action;
+  if(!Array.isArray(ids)||ids.length<1||ids.length>200||ids.some(id=>typeof id!=="string"||!id.trim()||id.length>200)||!["archive","restore"].includes(String(action)))return res.status(400).json({error:"Chọn từ 1 đến 200 vé và thao tác hợp lệ."});
+  const unique=[...new Set<string>(ids)];
+  try{
+    const rows=await withStoreLock(store=>{
+      const tickets=unique.map(id=>{
+        const b=Object.prototype.hasOwnProperty.call(store.bookings,id)?store.bookings[id]:undefined;
+        if(!b)throw Object.assign(new Error("Không tìm thấy vé trên máy chủ. Đồng bộ vé cũ trước khi thao tác."),{statusCode:404});
+        if(normalizeBookingStatus(b.status,b.paymentReported)!=="completed")throw Object.assign(new Error("Chỉ vé đã hoàn thành mới được chuyển vào thùng rác hoặc khôi phục."),{statusCode:409});
+        return b;
+      });
+      const now=new Date().toISOString();
+      let count=0;
+      for(const b of tickets){
+        if(action==="archive"&&!b.adminArchivedAt){b.adminArchivedAt=now;count++;}
+        if(action==="restore"&&b.adminArchivedAt){b.adminArchivedAt=null;count++;}
+      }
+      if(count)appendAuditLog(store,{actor:admin.email||admin.uid,action:action==="archive"?"Chuyển vé hoàn thành vào thùng rác":"Khôi phục vé hoàn thành",target:tickets.map(b=>b.ticketCode||b.id).join(", ").slice(0,4000),status:"success",detail:"Thay đổi danh sách quản trị: "+count+" vé. Giữ nguyên dữ liệu tài chính."});
+      return tickets;
+    });
+    // The canonical store is authoritative. Mirror the flag without deleting bookings.
+    await Promise.allSettled(rows.map(b=>mirrorBookingToFirestore(b)));
+    return res.json({success:true,bookings:rows});
+  }catch(err:any){return res.status(Number(err?.statusCode)||500).json({error:err?.message||"Không thể cập nhật thùng rác."});}
+});
+
 bookingRouter.post("/admin/bookings/set-status", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
@@ -2247,6 +2278,7 @@ bookingRouter.post("/admin/bookings/set-status", async (req: Request, res: Respo
       const nowIso = new Date().toISOString();
       const prev = bk.status;
       bk.status = status;
+      if(status!=="completed")bk.adminArchivedAt=null;
       if (note?.trim()) {
         bk.operatorNotes = note.trim();
       }

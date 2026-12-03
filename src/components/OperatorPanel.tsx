@@ -8,7 +8,7 @@ import { INITIAL_DRIVERS } from "../data/drivers";
 import { INITIAL_VEHICLES } from "../data/config";
 import { CustomerProfileNoteRecord, buildCustomerDossiers } from "../lib/customerProfiles";
 import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMeta, isConfirmedOrCompleted, isHoldingSeats, normalizeBookingStatus } from "../lib/bookingStatus";
-import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi } from "../lib/bookingApi";
+import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi, adminArchiveBookingsApi } from "../lib/bookingApi";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
 import DailyWorkPanel from "./operator/DailyWorkPanel";
 import TravelMapManagement from "./operator/TravelMapManagement";
@@ -319,7 +319,10 @@ export default function OperatorPanel({
   const [statusFilter, setStatusFilter] = useState<"all" | "awaiting_payment" | "pending_admin_confirmation" | "payment_invalid" | "confirmed" | "completed" | "no_show" | "cancelled">("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "limousine" | "shared_car" | "private_charter" | "combo">("all");
   const [dateFilter, setDateFilter] = useState("");
-  const [ticketScope, setTicketScope] = useState<"upcoming" | "history">("upcoming");
+  const [ticketScope, setTicketScope] = useState<"upcoming" | "history" | "trash">("upcoming");
+  const [archiveBusy,setArchiveBusy]=useState(false);
+  const [archiveMessage,setArchiveMessage]=useState("");
+  const [archiveOverrides,setArchiveOverrides]=useState<Record<string,string|null>>({});
   const [clockNow, setClockNow] = useState(Date.now());
   useEffect(() => { const timer = window.setInterval(() => setClockNow(Date.now()), 30000); return () => window.clearInterval(timer); }, []);
   const [viewMode, setViewMode] = useState<"grouped" | "table">("grouped");
@@ -561,8 +564,13 @@ export default function OperatorPanel({
     // Old confirmed or unresolved tickets stay in History, never in the active departure list.
     return Number.isFinite(departure) && departure > clockNow;
   };
-  const scopedBookings = bookings.filter(bk => pendingOnly||focusedTrip ? true : ticketScope === "upcoming" ? isUpcomingTicket(bk) : !isUpcomingTicket(bk));
-  const openBooking=(id:string)=>{const b=bookings.find(x=>x.id===id||x.ticketCode===id);setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm(b?.ticketCode||id);setTypeFilter("all");setStatusFilter("all");setDateFilter("");setPendingOnly(false);setFocusedTrip(null);setTicketScope(b&&!isUpcomingTicket(b)?"history":"upcoming");setFocusNotice(b?"Đang mở vé "+(b.ticketCode||b.id):"Chưa tìm thấy vé "+id+". Bấm đồng bộ để kiểm tra.");};
+  const completedTicket=(b:Booking)=>normalizeBookingStatus(b.status,b.paymentReported)==="completed";
+  const archivedTicket=(b:Booking)=>completedTicket(b)&&Boolean(Object.prototype.hasOwnProperty.call(archiveOverrides,b.id)?archiveOverrides[b.id]:b.adminArchivedAt);
+  const archiveEligible=(b:Booking)=>completedTicket(b)&&(ticketScope==="trash"?archivedTicket(b):!archivedTicket(b));
+  useEffect(()=>{setSelectedBookingIds([]);setBulkDeleteConfirm(false);setDeleteConfirmId(null)},[ticketScope,searchTerm,statusFilter,typeFilter,dateFilter]);
+  useEffect(()=>{setArchiveOverrides(prev=>{const next={...prev};let changed=false;for(const b of bookings){if(Object.prototype.hasOwnProperty.call(next,b.id)&&(next[b.id]??null)===(b.adminArchivedAt??null)){delete next[b.id];changed=true;}}return changed?next:prev;})},[bookings]);
+  const scopedBookings = bookings.filter(bk => pendingOnly||focusedTrip ? !archivedTicket(bk) : ticketScope === "trash" ? archivedTicket(bk) : !archivedTicket(bk)&&(ticketScope === "upcoming" ? isUpcomingTicket(bk) : !isUpcomingTicket(bk)));
+  const openBooking=(id:string)=>{const b=bookings.find(x=>x.id===id||x.ticketCode===id);setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm(b?.ticketCode||id);setTypeFilter("all");setStatusFilter("all");setDateFilter("");setPendingOnly(false);setFocusedTrip(null);setTicketScope(b&&archivedTicket(b)?"trash":b&&!isUpcomingTicket(b)?"history":"upcoming");setFocusNotice(b?"Đang mở vé "+(b.ticketCode||b.id):"Chưa tìm thấy vé "+id+". Bấm đồng bộ để kiểm tra.");};
   const routeKey=(v:string)=>v==="MC_HN"||String(v).startsWith("Mộc Châu")?"MC_HN":"HN_MC";
   const openTrip=(date:string,time:string,route:string,type?:string)=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setStatusFilter("all");setTypeFilter("all");setDateFilter(date);setPendingOnly(false);setFocusedTrip({date,time,route,type});setFocusNotice("Chi tiết chuyến "+route+" · "+time+" · "+date);};
   const openPending=(status?:"pending_admin_confirmation"|"payment_invalid")=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setTypeFilter("all");setDateFilter("");setStatusFilter(status||"all");setFocusedTrip(null);setPendingOnly(true);setFocusNotice("Đơn cần xử lý (bao gồm cả vé đã quá giờ chưa đối chiếu)");};
@@ -768,21 +776,25 @@ export default function OperatorPanel({
     onUpdateBookingStatus(bookingId, nextStatus as "pending" | "success" | "completed" | "cancelled");
   };
 
-  // Handle booking deletion to free up storage
-  const handleDeleteBooking = (bookingId: string) => {
-    if (bookings.find(b => b.id === bookingId)?.ticketCode) { alert("Vé máy chủ được giữ để đối soát; dùng chức năng hủy vé thay vì xóa."); setDeleteConfirmId(null); return; }
-    onDeleteBooking(bookingId);
-    setDeleteConfirmId(null);
-    setSelectedBookingIds(prev => prev.filter(id => id !== bookingId));
+  // Reversible deletion from the admin list; the canonical booking stays intact.
+  const archiveBookings=async(ids:string[],action:"archive"|"restore")=>{
+    if(archiveBusy||!ids.length)return;
+    if(ids.length>200){alert("Chọn tối đa 200 vé mỗi lần.");return;}
+    const targets=ids.map(id=>bookings.find(b=>b.id===id));
+    if(targets.some(b=>!b||!completedTicket(b)||(action==="archive"?archivedTicket(b):!archivedTicket(b)))){alert("Chỉ vé đã hoàn thành và đúng trạng thái mới được thao tác.");return;}
+    if(!window.confirm(action==="archive"?`Chuyển ${ids.length} vé đã hoàn thành vào thùng rác? Lịch sử khách hàng, doanh thu và điểm hội viên vẫn giữ nguyên.`:`Khôi phục ${ids.length} vé vào Lịch sử?`))return;
+    setArchiveBusy(true);setArchiveMessage("");
+    try{
+      const result=await adminArchiveBookingsApi(ids,action);
+      setArchiveOverrides(prev=>({...prev,...Object.fromEntries(result.bookings.map(b=>[b.id,b.adminArchivedAt??null]))}));
+      setArchiveMessage(action==="archive"?`Đã chuyển ${ids.length} vé vào Thùng rác.`:`Đã khôi phục ${ids.length} vé.`);
+      setSelectedBookingIds(prev=>prev.filter(id=>!ids.includes(id)));setDeleteConfirmId(null);setBulkDeleteConfirm(false);
+      await onRefreshServerState();
+    }catch(err){alert((err as Error)?.message||"Không thể cập nhật vé.");}finally{setArchiveBusy(false);}
   };
-
-  // Bulk deletion of multiple selected bookings
-  const handleBulkDeleteBookings = () => {
-    if (bookings.some(b => selectedBookingIds.includes(b.id) && b.ticketCode)) { alert("Không xóa vé máy chủ để bảo toàn đối soát tiền cọc."); setBulkDeleteConfirm(false); return; }
-    onBulkDeleteBookings(selectedBookingIds);
-    setSelectedBookingIds([]);
-    setBulkDeleteConfirm(false);
-  };
+  const handleDeleteBooking=(bookingId:string)=>void archiveBookings([bookingId],ticketScope==="trash"?"restore":"archive");
+  const handleBulkDeleteBookings=()=>void archiveBookings(selectedBookingIds,ticketScope==="trash"?"restore":"archive");
+  const archiveControl=(bk:Booking)=>archiveEligible(bk)?<button type="button" disabled={archiveBusy} onClick={()=>handleDeleteBooking(bk.id)} className={"min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 "+(ticketScope==="trash"?"bg-emerald-50 border-emerald-200 text-emerald-900":"bg-red-50 border-red-200 text-red-700")}>{ticketScope==="trash"?<Check className="w-4 h-4"/>:<Trash2 className="w-4 h-4"/>}{ticketScope==="trash"?"Khôi phục":"Xóa vé"}</button>:null;
 
   // Toggle seat blocking:
   const getBlockedItemForSeat = (seatId: string) => {
@@ -1462,7 +1474,11 @@ export default function OperatorPanel({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3"><button type="button" onClick={() => {resetFocus();setTicketScope("upcoming"); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "upcoming" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Đơn mới &amp; chưa đi ({bookings.filter(isUpcomingTicket).length})</button><button type="button" onClick={() => {resetFocus();setTicketScope("history"); setBookingsSubView("legacy_list");}} className={`px-4 py-2 rounded-xl font-bold text-xs ${ticketScope === "history" ? "bg-emerald-800 text-white" : "bg-stone-100"}`}>Lịch sử ({bookings.filter(b => !isUpcomingTicket(b)).length})</button><span className="text-xs text-stone-500">Chỉ hiện chuyến chưa đến giờ chạy. Vé quá giờ, đã đi, đã hủy hoặc còn cần đối soát được giữ trong Lịch sử.</span></div>
+          <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3">
+            {([{id:"upcoming",label:"Đơn mới & chưa đi",count:bookings.filter(isUpcomingTicket).length},{id:"history",label:"Lịch sử",count:bookings.filter(b=>!isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"trash",label:"Thùng rác",count:bookings.filter(archivedTicket).length}] as const).map(t=><button key={t.id} type="button" onClick={()=>{resetFocus();setTicketScope(t.id);setBookingsSubView("legacy_list");}} className={`min-h-[42px] px-3 rounded-xl font-bold text-xs ${ticketScope===t.id?"bg-emerald-800 text-white":"bg-stone-100"}`}>{t.label} ({t.count})</button>)}
+            <span className="w-full text-xs text-stone-500">{ticketScope==="trash"?"Vé đã xóa khỏi danh sách quản trị. Có thể khôi phục; doanh thu và lịch sử khách hàng được giữ nguyên.":"Chỉ vé đã hoàn thành được xóa khỏi danh sách. Vé chưa đi, chờ đối soát và vé hủy được bảo vệ."}</span>
+            {archiveMessage&&<p role="status" className="w-full text-xs font-bold text-emerald-800">{archiveMessage}</p>}
+          </div>
           {focusNotice&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex flex-wrap items-center gap-3 text-xs font-bold text-emerald-950"><span>{focusNotice} · {filteredBookings.length} vé · {filteredBookings.reduce((n,b)=>n+Number(b.seatCount||b.seatNumbers?.length||1),0)} ghế</span><button type="button" onClick={resetFocus} className="underline">Bỏ lọc</button></div>}
           {focusedTrip&&<div className="rounded-xl border bg-white p-3 text-xs space-y-2"><p className="font-black">Danh sách hành khách chuyến này</p>{filteredBookings.map(b=><div key={b.id} className="border-t pt-2"><b>{b.ticketCode||b.id} · {b.passengerName} · {b.seatCount||b.seatNumbers?.length||1} ghế</b><p>{b.passengerPhone} · Đón: {b.pickupPoint||"Chưa có"} · Trả: {b.dropoffPoint||"Chưa có"}</p><p>{getBookingStatusMeta(b.status,b.paymentReported).label} · Xe: {b.vehiclePlate||"Chưa phân công"} · TX: {b.driverName||"Chưa phân công"}</p><button type="button" onClick={()=>openBooking(b.id)} className="underline text-emerald-800">Mở vé</button></div>)}</div>}
           {bookingsSubView === "operations" ? (
@@ -1626,6 +1642,7 @@ export default function OperatorPanel({
             );
           })()}
 
+          {(ticketScope==="history"||ticketScope==="trash")&&sortedBookings.some(archiveEligible)&&<div className="px-4 py-3 flex flex-wrap items-center gap-2 border-b bg-stone-50"><button type="button" disabled={archiveBusy} onClick={()=>setSelectedBookingIds(sortedBookings.filter(archiveEligible).slice(0,200).map(b=>b.id))} className="min-h-[40px] px-3 border rounded-xl bg-white text-xs font-bold text-emerald-900">Chọn tất cả vé {ticketScope==="trash"?"đã xóa":"hoàn thành"} đang lọc (tối đa 200)</button><span className="text-xs text-stone-500">{sortedBookings.filter(archiveEligible).length} vé có thể xử lý</span></div>}
           {/* Bulk actions banner if any is selected */}
           {selectedBookingIds.length > 0 && (
             <div className="p-4 bg-amber-50 border-b border-amber-100 flex flex-col sm:flex-row justify-between items-center gap-3 animate-fadeIn" id="bulk_actions_bar">
@@ -1638,12 +1655,12 @@ export default function OperatorPanel({
               <div className="flex items-center space-x-2">
                 {bulkDeleteConfirm ? (
                   <div className="flex items-center bg-white p-1 rounded-xl border border-red-200">
-                    <span className="text-[10px] text-red-600 font-bold px-2">Xóa vĩnh viễn {selectedBookingIds.length} vé?</span>
+                    <span className="text-[10px] text-red-600 font-bold px-2">{ticketScope==="trash"?"Khôi phục":"Chuyển vào thùng rác"} {selectedBookingIds.length} vé?</span>
                     <button
                       onClick={handleBulkDeleteBookings}
                       className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white font-extrabold text-[10px] rounded-lg transition-all cursor-pointer"
                     >
-                      Đồng ý xóa
+                      {ticketScope==="trash"?"Khôi phục":"Đồng ý xóa"}
                     </button>
                     <button
                       onClick={() => setBulkDeleteConfirm(false)}
@@ -1658,7 +1675,7 @@ export default function OperatorPanel({
                     className="px-3.5 py-1.5 bg-red-50 hover:bg-red-100 border border-red-200 text-red-600 font-extrabold text-[11px] rounded-xl flex items-center space-x-1 shadow-xs cursor-pointer transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5 text-red-600" />
-                    <span>Xóa tất cả {selectedBookingIds.length} vé đã chọn</span>
+                    <span>{ticketScope==="trash"?"Khôi phục":"Xóa"} {selectedBookingIds.length} vé đã chọn</span>
                   </button>
                 )}
                 
@@ -1769,8 +1786,10 @@ export default function OperatorPanel({
                         </div>
                       )}
 
+                      {archiveEligible(bk)&&<label className="flex gap-2 items-center text-xs font-bold text-stone-700"><input type="checkbox" disabled={archiveBusy} checked={selectedBookingIds.includes(bk.id)} onChange={e=>setSelectedBookingIds(prev=>e.target.checked?[...new Set([...prev,bk.id])].slice(0,200):prev.filter(id=>id!==bk.id))}/> Chọn vé</label>}
                       {/* Quick Mobile Action Buttons */}
                       <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-stone-100">
+                        {archiveControl(bk)}
                         {isPendingStage && (
                           <button
                             onClick={() => setBookingsSubView("operations")}
@@ -1796,19 +1815,19 @@ export default function OperatorPanel({
                             </button>
                           </>
                         )}
-                        <button
+                        {ticketScope!=="trash"&&<button
                           onClick={() => handleOpenDepositModal(bk)}
                           className="py-2 px-3 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold transition-colors cursor-pointer"
                         >
                           Ghi chú & Cọc
-                        </button>
-                        <button
+                        </button>}
+                        {ticketScope!=="trash"&&<button
                           onClick={() => handleUpdateStatus(bk.id, "cancelled")}
                           className="py-2 px-2.5 border border-stone-200 text-stone-500 hover:text-red-600 rounded-xl text-xs transition-colors cursor-pointer"
                           title="Hủy vé"
                         >
                           <X className="w-3.5 h-3.5" />
-                        </button>
+                        </button>}
                       </div>
                     </div>
                   );
@@ -1823,12 +1842,13 @@ export default function OperatorPanel({
                     <th className="py-3 px-4 text-center w-12">
                       <input
                         type="checkbox"
-                        checked={sortedBookings.length > 0 && sortedBookings.every(b => selectedBookingIds.includes(b.id))}
+                        disabled={archiveBusy||!sortedBookings.some(archiveEligible)}
+                        checked={sortedBookings.some(archiveEligible) && sortedBookings.filter(archiveEligible).every(b => selectedBookingIds.includes(b.id))}
                         onChange={(e) => {
                           if (e.target.checked) {
                             setSelectedBookingIds(prev => {
                               const newSelections = [...prev];
-                              sortedBookings.forEach(b => {
+                              sortedBookings.filter(archiveEligible).slice(0,200).forEach(b => {
                                 if (!newSelections.includes(b.id)) {
                                   newSelections.push(b.id);
                                 }
@@ -1946,10 +1966,10 @@ export default function OperatorPanel({
                                   <td className="py-3.5 px-4 text-center w-12">
                                     <input
                                       type="checkbox"
-                                      checked={selectedBookingIds.includes(bk.id)}
+                                      disabled={archiveBusy||!archiveEligible(bk)} checked={selectedBookingIds.includes(bk.id)}
                                       onChange={(e) => {
                                         if (e.target.checked) {
-                                          setSelectedBookingIds(prev => [...prev, bk.id]);
+                                          setSelectedBookingIds(prev => [...new Set([...prev, bk.id])].slice(0,200));
                                         } else {
                                           setSelectedBookingIds(prev => prev.filter(id => id !== bk.id));
                                         }
@@ -2232,40 +2252,7 @@ export default function OperatorPanel({
                                         return null;
                                       })()}
                                       
-                                      {/* Permanent Storage Deletion Button */}
-                                      {deleteConfirmId === bk.id ? (
-                                        <div className="flex items-center bg-red-100 border border-red-300 p-0.5 rounded-lg animate-fadeIn ml-1 text-[10px]">
-                                          <button
-                                            type="button"
-                                            onClick={() => handleDeleteBooking(bk.id)}
-                                            className="px-1.5 py-1 bg-red-700 hover:bg-red-800 text-white font-extrabold rounded-md shadow-xs transition-colors cursor-pointer text-[9px]"
-                                          >
-                                            Xóa thật
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => setDeleteConfirmId(null)}
-                                            className="ml-1 text-[9px] font-bold text-stone-600 hover:text-stone-900 px-0.5 hover:underline cursor-pointer"
-                                          >
-                                            Hủy
-                                          </button>
-                                        </div>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            setDeleteConfirmId(bk.id);
-                                            setTimeout(() => {
-                                              setDeleteConfirmId(prev => prev === bk.id ? null : prev);
-                                            }, 4000);
-                                          }}
-                                          className="p-1 px-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg transition-colors cursor-pointer flex items-center gap-0.5 ml-1"
-                                          title="Xóa vĩnh viễn vé này"
-                                        >
-                                          <Trash2 className="w-3.5 h-3.5 text-red-600" />
-                                          <span className="text-[10px] font-bold">Xóa vé</span>
-                                        </button>
-                                      )}
+                                      {archiveControl(bk)}
                                     </div>
                                   </td>
                                 </tr>
@@ -2285,10 +2272,10 @@ export default function OperatorPanel({
                           <td className="py-3.5 px-4 text-center w-12">
                             <input
                               type="checkbox"
-                              checked={selectedBookingIds.includes(bk.id)}
+                              disabled={archiveBusy||!archiveEligible(bk)} checked={selectedBookingIds.includes(bk.id)}
                               onChange={(e) => {
                                 if (e.target.checked) {
-                                  setSelectedBookingIds(prev => [...prev, bk.id]);
+                                  setSelectedBookingIds(prev => [...new Set([...prev, bk.id])].slice(0,200));
                                 } else {
                                   setSelectedBookingIds(prev => prev.filter(id => id !== bk.id));
                                 }
@@ -2571,40 +2558,7 @@ export default function OperatorPanel({
                                 return null;
                               })()}
                               
-                              {/* Permanent Storage Deletion Button */}
-                              {deleteConfirmId === bk.id ? (
-                                <div className="flex items-center bg-red-100 border border-red-300 p-0.5 rounded-lg animate-fadeIn ml-1 text-[10px]">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteBooking(bk.id)}
-                                    className="px-1.5 py-1 bg-red-700 hover:bg-red-800 text-white font-extrabold rounded-md shadow-xs transition-colors cursor-pointer text-[9px]"
-                                  >
-                                    Xóa thật
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setDeleteConfirmId(null)}
-                                    className="ml-1 text-[9px] font-bold text-stone-600 hover:text-stone-900 px-0.5 hover:underline cursor-pointer"
-                                  >
-                                    Hủy
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setDeleteConfirmId(bk.id);
-                                    setTimeout(() => {
-                                      setDeleteConfirmId(prev => prev === bk.id ? null : prev);
-                                    }, 4000);
-                                  }}
-                                  className="p-1 px-1.5 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 rounded-lg transition-colors cursor-pointer flex items-center gap-0.5 ml-1"
-                                  title="Xóa vĩnh viễn vé này"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5 text-red-600" />
-                                  <span className="text-[10px] font-bold">Xóa vé</span>
-                                </button>
-                              )}
+                              {archiveControl(bk)}
                             </div>
                           </td>
                         </tr>

@@ -79,6 +79,7 @@ export interface PassengerChangeRequest {
 
 export interface Booking {
   id: string;
+  adminArchivedAt?: string | null; // Admin list only; preserve financial and customer history
   ticketCode?: string; // Sequential QTYYYYMMDDNNN generated immediately on booking submit
   userId?: string;
   type: 'limousine' | 'combo' | 'shared_car' | 'private_charter';
