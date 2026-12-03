@@ -44,6 +44,7 @@ import ServiceInquiryManagement from "./operator/ServiceInquiryManagement";
 import PrivateCharterQuotesManagement from "./operator/PrivateCharterQuotesManagement";
 import { ServiceInquiry, subscribeServiceInquiries } from "../lib/serviceRequests";
 import SiteContentStudio from "./operator/SiteContentStudio";
+import TrustManagement from "./operator/TrustManagement";
 import FinanceReconciliationManagement from "./operator/FinanceReconciliationManagement";
 import type { AdminAuditLogEntry, DebtRecord } from "../types";
 
@@ -3729,6 +3730,7 @@ export default function OperatorPanel({
       )}
 
       {activeModuleId === "travel_map" && <TravelMapManagement/>}
+      {activeModuleId === "trust_management" && <TrustManagement />}
       {activeModuleId === "site_appearance" && <SiteContentStudio articles={articles} />}
 
       {/* Module: Nhà hàng & Ẩm thực */}
