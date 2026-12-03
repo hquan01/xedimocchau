@@ -71,8 +71,10 @@ export const defaultSiteContent: SiteContent = {
 export function useSiteContent(){
   const [content,setContent]=useState<SiteContent>(defaultSiteContent);
   const [error,setError]=useState('');
-  useEffect(()=>onSnapshot(doc(db,'site_content','public'),snap=>{
-    if(!snap.exists()) return;
+  const [ready,setReady]=useState(false);
+  useEffect(()=>onSnapshot(doc(db,'site_content','public'),{includeMetadataChanges:true},snap=>{
+    if(snap.metadata.fromCache)return;
+    if(!snap.exists()){setReady(true);return;}
     const raw=snap.data() as Partial<SiteContent>;
     setContent({...defaultSiteContent,...raw,
       logoUrl:raw.logoUrl === '/mocchau-logo-v4.png'
@@ -87,9 +89,9 @@ export function useSiteContent(){
       stories:Array.isArray(raw.stories)?raw.stories:defaultSiteContent.stories,
       heroSlides:Array.isArray(raw.heroSlides)?raw.heroSlides:defaultSiteContent.heroSlides,
       attractionTickets:Array.isArray(raw.attractionTickets)?raw.attractionTickets:defaultSiteContent.attractionTickets});
-    setError('');
-  },e=>{console.warn('Public content defaults used',e);setError('Không tải được cấu hình; đang sử dụng nội dung mặc định.')}),[]);
-  return {content,error};
+    setError('');setReady(true);
+  },e=>{console.warn('Public content unavailable',e);setError('Không tải được cấu hình đã xuất bản.')}),[]);
+  return {content,error,ready};
 }
 
 /** Legacy inline photos are migrated to individual image documents on publication.
