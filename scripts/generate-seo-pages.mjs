@@ -126,5 +126,5 @@ for(const item of servicePages){
 const sitemap=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`+
  ['',...pages].map(p=>`  <url><loc>${base+p||base+'/'}${p?'':'/'}</loc></url>`).join('\n')+
  '\n</urlset>\n';
-await writeFile(path.join(root,'public/sitemap.xml'),sitemap);
+// Dynamic sitemap is served by the CMS API; do not generate a stale static sitemap.
 console.log(`Generated ${pages.length} static SEO pages and sitemap with verified public URLs.`);
