@@ -841,3 +841,8 @@ export function saveManagedTravelApi(kind:string,changes:unknown[]){return apiJs
 export function fetchMemberDirectoryApi(){return apiJson<{members:User[];warning?:string}>("/api/admin/members/directory",{},true);}
 
 export function adminDeleteMemberApi(payload:{uid:string;currentAdminPassword:string}){return apiJson<{success:boolean}>("/api/admin/members/delete",{method:"POST",body:JSON.stringify(payload)},true);}
+
+export type TrustRecord={id:string;code:string;category:string;name:string;phone:string;page:string;bank:string;note:string;isPublished:boolean};
+export function lookupTrustApi(query:string){return apiJson<{items:TrustRecord[]}>("/api/trust/lookup",{method:"POST",body:JSON.stringify({query})});}
+export function adminTrustRecordsApi(){return apiJson<{items:TrustRecord[]}>("/api/admin/trust-records",{},true);}
+export function adminSaveTrustApi(payload:{action:"save";row:TrustRecord}|{action:"delete";id:string}){return apiJson<{items:TrustRecord[]}>("/api/admin/trust-records",{method:"POST",body:JSON.stringify(payload)},true);}
