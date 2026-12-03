@@ -80,7 +80,7 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
     new URLSearchParams(window.location.search).get("bai-viet")
   );
   const [requestedAdminModule, setRequestedAdminModule] = useState<string | null>(null);
-  const [requestedAdminTarget,setRequestedAdminTarget]=useState<{moduleId:string;relatedId?:string;kind?:string;nonce:number}|null>(null);
+  const [requestedAdminTarget,setRequestedAdminTarget]=useState<{moduleId:string;relatedId?:string;kind?:string;nonce:number}|null>(()=>{const q=new URLSearchParams(window.location.search),moduleId=q.get("module")||"",relatedId=q.get("relatedId")||"",kind=q.get("kind")||"";if(!["limousine_bookings","charter_quotes","service_orders","limousine_coupons"].includes(moduleId))return null;return {moduleId,relatedId:relatedId.slice(0,200),kind:kind.slice(0,80),nonce:Date.now()};});
   useSEO(activeTab);
   const [limousineSubTab, setLimousineSubTab] = useState<"limousine" | "shared" | "charter">("limousine");
   const [isMotorbikeOpen, setIsMotorbikeOpen] = useState(false);

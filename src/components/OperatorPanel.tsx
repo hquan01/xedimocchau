@@ -11,6 +11,7 @@ import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMet
 import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi } from "../lib/bookingApi";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
 import DailyWorkPanel from "./operator/DailyWorkPanel";
+import TravelMapManagement from "./operator/TravelMapManagement";
 import MemberAccountActions from "./operator/MemberAccountActions";
 import ComboManagement from "./operator/ComboManagement";
 import PricingManagement from "./operator/PricingManagement";
@@ -3767,6 +3768,7 @@ export default function OperatorPanel({
         </div>
       )}
 
+      {activeModuleId === "travel_map" && <TravelMapManagement/>}
       {activeModuleId === "site_appearance" && <SiteContentStudio articles={articles} />}
 
       {/* Module: Nhà hàng & Ẩm thực */}

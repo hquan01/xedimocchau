@@ -151,6 +151,15 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     icon: "Compass",
     modules: [
       {
+        id:"travel_map",
+        name:"Bản đồ du lịch Mộc Châu",
+        shortName:"Bản đồ du lịch",
+        group:"travel_ecosystem",
+        description:"Quản lý tọa độ, icon, ảnh, đối tác và mùa công khai trên bản đồ V19",
+        icon:"MapPin",
+        keywords:["ban do","map","toa do","dia diem","lich trinh"]
+      },
+      {
         id: "destinations",
         name: "Địa điểm tham quan",
         shortName: "Địa điểm",

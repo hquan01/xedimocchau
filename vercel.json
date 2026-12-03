@@ -30,6 +30,10 @@
       "destination": "/dich-vu/:slug.html"
     },
     {
+      "source": "/ban-do-du-lich/:path*",
+      "destination": "/ban-do-du-lich/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

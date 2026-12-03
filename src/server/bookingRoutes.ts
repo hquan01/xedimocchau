@@ -115,6 +115,8 @@ interface BookingEngineStore {
   pushScheduleSent:Record<string,string>;
   adminAlertState:Record<string,{read?:boolean;hidden?:boolean;at:string}>;
   serviceRequests:Record<string,ServiceOrder>;
+  mapPlaces?: TravelMapPlace[];
+  mapRevision?: number;
   ticketSequences: Record<string, number>; // keyed by YYYYMMDD in VN time
   bookings: Record<string, Booking>;
   tripOps: Record<string, TripOperationConfig>;
@@ -150,6 +152,8 @@ function createInitialStore(): BookingEngineStore {
     pushScheduleSent:{},
     adminAlertState:{},
     serviceRequests:{},
+    mapPlaces:[],
+    mapRevision:0,
     ticketSequences: {},
     bookings: {},
     tripOps: {},
@@ -406,7 +410,7 @@ function backupWithoutCredentials(store:BookingEngineStore) {
 }
 bookingRouter.use(async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    if (process.env.VERCEL && /^\/(bookings|trips|locations|cron|members|admin|push|services)(\/|$)/.test(_req.path)) {
+    if (process.env.VERCEL && /^\/(bookings|trips|locations|cron|members|admin|push|services|map)(\/|$)/.test(_req.path)) {
       const snapshot = await loadEncryptedGitHubStore();
       requestAuthRecords.set(_req,snapshot.adminAuth);
       storeCache = snapshot;
@@ -1929,6 +1933,66 @@ bookingRouter.post("/admin/services/status",async(req,res)=>{
     if(order.customerUid)await sendOwnerPush("member:"+order.customerUid,{title:status==="confirmed"?"Đơn dịch vụ đã xác nhận":"Đơn dịch vụ đã cập nhật",message:"Mở Hội viên để xem vé, giá và lịch sử dụng.",url:"/member",tag:"service-"+order.id});
     return res.json({order});
   }catch(e:any){return res.status(Number(e?.statusCode)||500).json({error:e?.message||"Không cập nhật được đơn."});}
+});
+
+
+const travelMapCategories = new Set(["sight","season","stay","hotel","farm","food","cafe","resort","camp","village","cloud","orchard","garden","nightmarket","walk","tourpark","cave","viewpoint","culture","forest","waterfall","tea","bridge"]);
+const travelMapBusiness = new Set(["stay","hotel","farm","food","cafe","resort","camp"]);
+interface TravelMapPlace {
+  id:string; name:string; category:string; icon:string; iconMode:"auto"|"manual"; lat:number; lng:number;
+  active:boolean; partner:boolean; start:string; end:string; description:string; highlights:string;
+  price:string; hours:string; condition:string; photos:{url:string;caption:string;credit:string;source:string;license:string;date:string}[]; contact:string; source:string;
+}
+const mapText=(value:unknown,max:number)=>typeof value==="string"?value.trim().slice(0,max):"";
+function mapHttps(value:unknown){const v=mapText(value,2048);if(!v)return "";try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password?v:"";}catch{return "";}}
+function mapDate(value:unknown){const v=mapText(value,10);if(v&&(!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v+"T00:00:00Z").toISOString().slice(0,10)!==v))throw Error("Ngày không hợp lệ.");return v;}
+function mapInRegion(p:{lat:number;lng:number}){return Number.isFinite(p.lat)&&Number.isFinite(p.lng)&&p.lat>=20.54&&p.lat<=21.18&&p.lng>=104.24&&p.lng<=105.10;}
+function validateTravelMap(input:unknown):TravelMapPlace[]{
+  if(!Array.isArray(input)||input.length>1000)throw Error("Danh sách tối đa 1.000 điểm.");
+  if(Buffer.byteLength(JSON.stringify(input),"utf8")>350000)throw Error("Dữ liệu bản đồ quá lớn (350 KB). Dùng URL HTTPS cho ảnh hoặc giảm kích thước ảnh.");
+  const ids=new Set<string>();
+  return input.map((p:any)=>{
+    if(!p||typeof p!=="object"||!mapText(p.name,120)||!travelMapCategories.has(p.category)||typeof p.lat!=="number"||typeof p.lng!=="number"||!mapInRegion(p))throw Error("Tên, loại hoặc tọa độ ngoài vùng Mộc Châu – Vân Hồ không hợp lệ.");
+    const id=mapText(p.id,100)||randomBytes(12).toString("hex");if(ids.has(id))throw Error("Trùng mã địa điểm: "+id);ids.add(id);
+    const start=mapDate(p.start),end=mapDate(p.end);if(start&&end&&start>end)throw Error("Ngày kết thúc trước ngày bắt đầu.");
+    if(p.photos!==undefined&&(!Array.isArray(p.photos)||p.photos.length>8))throw Error("Mỗi điểm tối đa 8 ảnh.");
+    const photos=(p.photos||[]).map((ph:any)=>{const raw=typeof ph?.url==="string"?ph.url:"";const url=/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(raw)&&raw.length<=300000?raw:mapHttps(raw);if(!url)throw Error("Ảnh không hợp lệ: dùng URL HTTPS hoặc ảnh nén.");return {url,caption:mapText(ph.caption,250),credit:mapText(ph.credit,250),source:mapHttps(ph.source),license:mapHttps(ph.license),date:mapDate(ph.date)};});
+    return {id,name:mapText(p.name,120),category:p.category,icon:mapText(p.icon,50),iconMode:p.iconMode==="manual"?"manual":"auto",lat:p.lat,lng:p.lng,active:p.active===true,partner:p.partner===true,start,end,description:mapText(p.description,4000),highlights:mapText(p.highlights,1200),price:mapText(p.price,200),hours:mapText(p.hours,200),condition:mapText(p.condition,500),photos,contact:mapText(p.contact,500),source:mapHttps(p.source)};
+  });
+}
+bookingRouter.get("/map/places",(_req,res)=>{
+  res.set("Cache-Control","public, max-age=0, s-maxage=60");
+  const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Ho_Chi_Minh",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+  return res.json((loadStoreFromDisk().mapPlaces||[]).filter(p=>p.active&&mapInRegion(p)&&travelMapCategories.has(p.category)&&(!travelMapBusiness.has(p.category)||p.partner)&&(!p.start||p.start<=today)&&(!p.end||p.end>=today)));
+});
+bookingRouter.get("/admin/map/places",async(req,res)=>{
+  res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
+  const s=loadStoreFromDisk();return res.json({places:s.mapPlaces||[],revision:s.mapRevision||0});
+});
+bookingRouter.post("/admin/map/places",async(req,res)=>{
+  if(!await requireAdmin(req,res))return;
+  let places:TravelMapPlace[];try{places=validateTravelMap(req.body?.places);}catch(e:any){return res.status(400).json({error:e.message});}
+  try{
+    const result=await withStoreLock(s=>{
+      if(!Number.isSafeInteger(req.body?.revision)||req.body.revision!==(s.mapRevision||0))throw Object.assign(new Error("Bản đồ đã được thay đổi ở thiết bị khác. Tải lại dữ liệu trước khi lưu."),{statusCode:409});
+      s.mapPlaces=places;s.mapRevision=(s.mapRevision||0)+1;return {places:s.mapPlaces,revision:s.mapRevision};
+    });return res.json(result);
+  }catch(e:any){return res.status(Number(e.statusCode)||503).json({error:e.message||"Không lưu được bản đồ."});}
+});
+const mapResolveRate=new Map<string,{at:number;count:number}>();
+const mapShortUrl=(value:unknown)=>typeof value==="string"&&/^https:\/\/(?:maps\.app\.goo\.gl\/[A-Za-z0-9_-]{3,100}|goo\.gl\/maps\/[A-Za-z0-9_-]{3,100})\/?(?:\?[A-Za-z0-9_=&%.,+~-]{0,500})?$/.test(value);
+function mapFullUrl(value:string){try{const u=new URL(value);return value.length<=16000&&u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&["google.com","www.google.com","google.com.vn","www.google.com.vn","maps.google.com","maps.google.com.vn"].includes(u.hostname)&&(/^\/maps(?:\/|$)/.test(u.pathname)||u.hostname.startsWith("maps.google."));}catch{return false;}}
+bookingRouter.post("/map/resolve",async(req,res)=>{
+  res.set("Cache-Control","no-store");
+  const origin=req.get("Origin"),site=req.get("Sec-Fetch-Site");
+  if(site&&site!=="same-origin"&&site!=="none"||origin&&(()=>{try{return new URL(origin).host!==req.get("host");}catch{return true;}})())return res.status(403).json({error:"Yêu cầu khác nguồn bị từ chối."});
+  let url=req.body?.url;if(!mapShortUrl(url))return res.status(400).json({error:"Chỉ chấp nhận link chia sẻ Google Maps hợp lệ."});
+  const now=Date.now(),key=req.ip||"unknown";
+  for(const [k,v] of mapResolveRate)if(now-v.at>=60000)mapResolveRate.delete(k);
+  const r=mapResolveRate.get(key)||{at:now,count:0};if(r.count>=12){res.set("Retry-After","60");return res.status(429).json({error:"Quá nhiều yêu cầu, thử lại sau."});}r.count++;mapResolveRate.set(key,r);
+  try{for(let i=0;i<3;i++){const response=await fetch(url,{redirect:"manual",signal:AbortSignal.timeout(6000),headers:{"User-Agent":"Mozilla/5.0 (compatible; MapsLinkResolver/1.0)"}});const next=response.headers.get("location");await response.body?.cancel().catch(()=>{});if(response.status<300||response.status>=400||!next)break;const target=new URL(next,url).href;if(mapFullUrl(target))return res.json({url:target});if(!mapShortUrl(target))break;url=target;}}
+  catch{/* never fetch a destination outside the short-link allowlist */}
+  return res.status(422).json({error:"Google chưa trả tọa độ đầy đủ. Hãy dán tọa độ ghim hoặc link đầy đủ."});
 });
 
 bookingRouter.get("/admin/state", async (req: Request, res: Response) => {

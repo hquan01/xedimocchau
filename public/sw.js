@@ -1,5 +1,5 @@
 // Service worker for PWA support, Web Push notifications & resilient mobile asset caching
-const CACHE_NAME = 'xedimocchau-static-v3';
+const CACHE_NAME = 'xedimocchau-static-v4';
 const PRECACHE_URLS = [
   '/brand-xedimocchau-icon-192.png',
   '/brand-xedimocchau-header.png',
@@ -92,7 +92,11 @@ self.addEventListener('push', (event) => {
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const targetPath = (event.notification.data && event.notification.data.url) || '/admin';
-  const targetUrl = new URL(targetPath, self.location.origin).href;
+  let target = new URL(targetPath,self.location.origin);
+  if(target.origin!==self.location.origin)target=new URL("/",self.location.origin);
+  const bookingId=event.notification.data?.bookingId;
+  if(target.pathname==="/admin"&&bookingId&&!target.searchParams.has("relatedId")){target.searchParams.set("module","limousine_bookings");target.searchParams.set("relatedId",bookingId);target.searchParams.set("kind","booking_new");}
+  const targetUrl=target.href;
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {

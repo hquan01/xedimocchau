@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { auth } from '../firebase';
-import {ServiceLookup,ServiceRequestForm} from '../components/ServiceOrderPanel';
+import {ServiceTicket,ServiceRequestForm} from '../components/ServiceOrderPanel';
+import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
+import NotificationCenter from '../components/NotificationCenter';
 import type {ServiceKind} from '../lib/serviceRequests';
 import { onAuthStateChanged } from 'firebase/auth';
-import { fetchMemberWalletApi, fetchMemberCouponsApi, type MemberWalletView, fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
+import { fetchMyBookingsApi, fetchMemberWalletApi, fetchMemberCouponsApi, type MemberWalletView, fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
 import {
   Phone,
   MessageCircle,
@@ -552,7 +554,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   }, []);
 
   // Navigation & Auth
-  const tabFromPath = () => /^\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : /^\/member(?:\/|$)/.test(window.location.pathname) ? 'member' : window.location.hash === '#account' ? 'account' : window.location.hash === '#booking' ? 'booking' : window.location.hash === '#explore' ? 'explore' : 'home';
+  const tabFromPath = () => /^\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : /^\/member(?:\/|$)/.test(window.location.pathname) ? 'member' : window.location.hash === '#account' ? 'account' : window.location.hash === '#booking' ? 'booking' : window.location.hash === '#explore' ? 'explore' : window.location.hash === '#map' ? 'map' : 'home';
   const [activeTab, setActiveTab] = useState(tabFromPath);
   useEffect(() => { if((role === 'admin' || ownerLoginHint) && activeTab === 'member') {setActiveTab('admin');window.history.replaceState({},'', '/admin');} }, [role,ownerLoginHint,activeTab]);
   useEffect(() => { const sync = () => setActiveTab(tabFromPath()); window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
@@ -722,6 +724,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [guestCodeLookup, setGuestCodeLookup] = useState('');
   const [guestPhoneLookup, setGuestPhoneLookup] = useState('');
   const [guestLookupTickets, setGuestLookupTickets] = useState([]);
+  const [guestServiceOrders,setGuestServiceOrders]=useState<ServiceInquiry[]>([]);
+  const [confirmationNotice,setConfirmationNotice]=useState<string|null>(null);
   const [guestLookupPreviews, setGuestLookupPreviews] = useState([]);
   const [guestLookupLoading, setGuestLookupLoading] = useState(false);
   const [guestLookupError, setGuestLookupError] = useState('');
@@ -1155,6 +1159,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     const codeQ = guestCodeLookup.trim().replace(/\s+/g,'').toUpperCase();
     const phoneQ = guestPhoneLookup.trim();
     setGuestLookupTickets([]);
+    setGuestServiceOrders([]);
     setGuestLookupPreviews([]);
     setGuestLookupError('');
     setGuestLookupLoading(false);
@@ -1164,8 +1169,12 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     const handle = window.setTimeout(async () => {
       setGuestLookupLoading(true);
       try {
-        const result = await lookupBookingsApi({ ticketCode: codeQ, phone: phoneQ });
+        const [vehicle,services] = await Promise.allSettled([lookupBookingsApi({ticketCode:codeQ,phone:phoneQ}),lookupServiceOrders(codeQ,phoneQ)]);
         if (!active) return;
+        if(services.status==="fulfilled")setGuestServiceOrders(services.value.orders||[]);
+        if(vehicle.status==="rejected"){if(services.status==="rejected"||!services.value.orders?.length)throw vehicle.reason;return;}
+        const result=vehicle.value;
+        if(services.status==="rejected"&&!(result.bookings||[]).length&&!(result.previews||[]).length)setGuestLookupError("Chưa tra cứu được đơn dịch vụ. Vui lòng thử lại.");
         const rows = (result.bookings || []).map(toServerTicket);
         setGuestLookupPreviews(result.previews || []);
         setGuestLookupTickets(rows);
@@ -1178,25 +1187,53 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     }, 350);
     return () => { active = false; window.clearTimeout(handle); };
   }, [guestCodeLookup, guestPhoneLookup, guestLookupAttempt]);
-  // Refresh this browser's existing tickets via code + phone; never query by phone alone.
+  // Refresh pending bookings on every public tab, not only the ticket page.
   useEffect(() => {
-    if (activeTab !== 'account') return;
-    let live = true;
+    if (role === 'admin') return;
+    let live = true, busy=false;
     const refresh = async () => {
-      const candidates = tickets.filter(t => t.serverBookingId && t.ticketCode && t.passengerPhone).slice(0, 10);
+      if(busy||!live)return;
+      const candidates = tickets.filter(t => t.serverBookingId && t.ticketCode && t.passengerPhone && ![TICKET_STATUSES.CONFIRMED,TICKET_STATUSES.COMPLETED,TICKET_STATUSES.CANCELLED].includes(t.status)).slice(0, 10);
+      if(!candidates.length)return;
+      busy=true;
       const results = await Promise.allSettled(candidates.map(t => lookupBookingsApi({ticketCode: t.ticketCode, phone: t.passengerPhone})));
-      if (!live) return;
+      busy=false;if (!live) return;
       const fresh = results.flatMap(r => r.status === 'fulfilled' ? (r.value.bookings || []).map(toServerTicket) : []);
       if (!fresh.length) return;
       const confirmed = fresh.find(b => b.status === TICKET_STATUSES.CONFIRMED && candidates.some(t => t.id === b.id && t.status !== b.status));
-      if (confirmed) showToast('success', 'Vé ' + confirmed.ticketCode + ' đã được nhà xe xác nhận!');
+      if (confirmed) {const msg='Vé '+confirmed.ticketCode+' đã được nhà xe xác nhận!';setConfirmationNotice(msg);showToast('success',msg);}
       setTickets(prev => prev.map(t => fresh.find(b => b.id === t.id) || t));
       setGuestLookupTickets(prev => prev.map(t => fresh.find(b => b.id === t.id) || t));
     };
     void refresh();
-    const timer = window.setInterval(refresh, 30000);
-    return () => { live = false; window.clearInterval(timer); };
-  }, [activeTab, tickets.map(t => t.id + ':' + t.status + ':' + (t.charterQuoteStatus || '')).join('|')]);
+    const timer = window.setInterval(refresh, 15000);
+    window.addEventListener("focus",refresh);
+    return () => { live = false; window.clearInterval(timer);window.removeEventListener("focus",refresh); };
+  }, [role, tickets.map(t => t.id + ':' + t.status + ':' + (t.charterQuoteStatus || '')).join('|')]);
+
+  // Members may have booked from a different phone. Check their authenticated
+  // server tickets rather than storing another account's private details locally.
+  useEffect(()=>{
+    if(role!=="member"||!auth.currentUser)return;
+    const uid=auth.currentUser.uid;let live=true,busy=false;const seen=new Map<string,string>();let first=true;
+    const check=async()=>{if(busy||!live||auth.currentUser?.uid!==uid)return;busy=true;try{
+      const result=await fetchMyBookingsApi();if(!live||auth.currentUser?.uid!==uid)return;
+      for(const b of result.bookings||[]){
+        const confirmed=b.status==="confirmed";
+        const recent=b.confirmedAt&&Date.now()-Date.parse(b.confirmedAt)<24*3600_000;
+        const key="qt-confirm-notice:"+uid+":"+b.id;
+        let shown=false;try{shown=sessionStorage.getItem(key)==="1"}catch{}
+        if(confirmed&&!shown&&((!first&&seen.get(b.id)!=="confirmed")||(first&&recent))){
+          try{sessionStorage.setItem(key,"1")}catch{}
+          setConfirmationNotice("Vé "+(b.ticketCode||b.id)+" đã được nhà xe xác nhận!");
+        }
+        seen.set(b.id,b.status);
+      }first=false;
+    }catch{/* the member dashboard separately displays synchronization failures */}finally{busy=false}};
+    void check();const timer=window.setInterval(check,20000);window.addEventListener("focus",check);
+    return()=>{live=false;window.clearInterval(timer);window.removeEventListener("focus",check);};
+  },[role,auth.currentUser?.uid]);
+  useEffect(()=>{setConfirmationNotice(null);},[role,auth.currentUser?.uid]);
 
   const guestLookupResult = useMemo(() => ({
     list: guestLookupTickets,
@@ -1377,6 +1414,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
               { id: 'home', label: 'Trang chủ' },
               { id: 'booking', label: 'Đặt vé xe' },
               { id: 'explore', label: 'Khám phá & Travel Plan' },
+              { id: 'map', label: 'Bản đồ du lịch Mộc Châu' },
               { id: 'account', label: activeCustomer ? `Hội viên (${activeCustomer.name.split(' ').slice(-1)[0]})` : 'Vé & Tài khoản' },
               ...(role === 'admin' || ownerLoginHint || activeTab === 'admin' ? [{ id: 'admin', label: 'Quản lý' }] : []),
               ...((role === 'member' && !ownerLoginHint) || (activeTab === 'member' && role !== 'admin') ? [{ id: 'member', label: 'Hội viên' }] : []),
@@ -1421,6 +1459,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {/* =============================================================== */}
       {/* TAB 1: TRANG CHỦ (MOBILE-FIRST, GỌN THỜI TIẾT, ĐẶT VÉ NHANH)    */}
       {/* =============================================================== */}
+      {role==="admin"&&activeTab!=="admin"&&<NotificationCenter notifications={[]} onMarkAsRead={()=>{}} onMarkAllAsRead={()=>{}} onDeleteNotification={()=>{}} onDeleteAll={()=>{}} onOpenAdminModule={(moduleId,relatedId,kind)=>{switchTab("admin");const q=new URLSearchParams({module:moduleId,relatedId:relatedId||"",kind:kind||""});window.history.replaceState({},"","/admin?"+q.toString());}}/>}
+      {confirmationNotice&&role!=="admin"&&<div role="status" className="max-w-7xl mx-auto mt-2 px-3"><div className="rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 px-3 py-3 flex flex-wrap items-center gap-2 text-sm"><b className="flex-1">{confirmationNotice}</b><button type="button" onClick={()=>{setConfirmationNotice(null);switchTab(role==="member"?"member":"account");}} className="rounded-lg bg-emerald-900 text-white px-3 py-2 font-bold">Xem vé</button><button type="button" onClick={()=>setConfirmationNotice(null)} aria-label="Đóng thông báo">✕</button></div></div>}
+      {activeTab==="map"&&<main className="max-w-[1600px] mx-auto px-2 sm:px-4 pt-3 space-y-2"><div className="flex flex-wrap justify-between items-center gap-2 px-2"><div><h1 className="text-lg sm:text-xl font-black text-[#064E3B]">Bản đồ du lịch Mộc Châu – Vân Hồ</h1><p className="text-xs text-stone-600">Khám phá địa điểm · lập lịch trình · xem đường đi</p></div><a className="text-xs font-bold text-emerald-800 underline" href="/ban-do-du-lich/index.html" target="_blank" rel="noreferrer">Mở toàn màn hình</a></div><iframe title="Bản đồ du lịch Mộc Châu V19" src="/ban-do-du-lich/index.html" allow="geolocation; clipboard-read; clipboard-write" className="w-full rounded-2xl border border-emerald-200 bg-white" style={{height:"max(580px, calc(100dvh - 170px))"}}/></main>}
       {activeTab === 'home' && (
         <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 space-y-4">
           {/* DỰ BÁO THỜI TIẾT MỘC CHÂU THỜI GIAN THỰC (GỌN ĐẦU TRANG, MỞ RỘNG 5 NGÀY) */}
@@ -2549,7 +2590,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {serviceRequest&&<ServiceRequestForm name={serviceRequest.name} kind={serviceRequest.kind} onClose={()=>setServiceRequest(null)}/>}
       {activeTab === 'account' && (
         <main className="max-w-5xl mx-auto px-3 sm:px-5 pt-3 space-y-4 text-xs">
-          <ServiceLookup/>
+
           {!activeCustomer ? (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               {/* ĐĂNG NHẬP / ĐĂNG KÝ / QUÊN MK */}
@@ -2567,20 +2608,21 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                   <p className="text-[11px] text-stone-500">Chỉ cần nhập <strong>mã vé / mã yêu cầu hoặc số điện thoại đặt vé</strong>. Nhập cả hai nếu cần xem chi tiết hoặc thực hiện thao tác với vé.</p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input type="text" placeholder="Mã vé / mã yêu cầu (VD: QT... hoặc YC...)..." value={guestCodeLookup} onChange={(e) => setGuestCodeLookup(e.target.value.toUpperCase())} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] uppercase font-bold" />
+                  <input type="text" placeholder="Mã vé / mã yêu cầu (QT, YC, DV, DVV...)" value={guestCodeLookup} onChange={(e) => setGuestCodeLookup(e.target.value.toUpperCase())} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] uppercase font-bold" />
                   <input type="tel" placeholder="Nhập số điện thoại đã gửi yêu cầu / đặt vé..." value={guestPhoneLookup} onChange={(e) => setGuestPhoneLookup(e.target.value)} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] font-bold" />
                 </div>
                 <button type="button" disabled={guestLookupLoading} onClick={() => {if(!guestCodeLookup.trim() && !guestPhoneLookup.trim()){setGuestLookupError('Vui lòng nhập mã vé hoặc số điện thoại.');return;} if(guestPhoneLookup.trim() && !/^(?:0|84|\+84)[35789]\d{8}$/.test(guestPhoneLookup.replace(/[\s.()-]/g,''))){setGuestLookupError('Số điện thoại chưa đúng định dạng.');return;}setGuestLookupAttempt(n=>n+1);}} className="w-full py-3 rounded-xl bg-[#064E3B] text-white font-black disabled:opacity-50">{guestLookupLoading ? 'Đang tra cứu…' : 'Tra cứu vé'}</button>
                 {guestLookupError && <p role="alert" className="p-3 rounded-xl bg-red-50 text-red-800 border border-red-200">{guestLookupError}</p>}
                 {guestLookupPreviews.length > 0 ? (<div className="space-y-2"><p className="text-xs text-stone-500">Tìm thấy vé. Thông tin riêng tư được ẩn khi chỉ nhập một thông tin.</p>{guestLookupPreviews.map(p => <div key={p.key} className="p-3 rounded-xl border border-emerald-100 bg-emerald-50 flex flex-wrap justify-between gap-2"><div><strong className="text-emerald-900">{p.displayCode}</strong><p className="text-xs text-stone-600">{p.type === 'shared_car' ? 'Xe ghép' : p.type === 'private_charter' ? 'Bao xe riêng' : 'Limousine'}</p></div><span className="font-bold text-sm text-emerald-900">{p.type === 'private_charter' && p.charterQuoteStatus === 'quoted' ? 'Đã có báo giá' : ({awaiting_payment:'Chờ thanh toán',pending_admin_confirmation:'Chờ Admin xác nhận',payment_invalid:'Cần đối chiếu cọc',confirmed:'Đã xác nhận',completed:'Đã hoàn thành',cancelled:'Đã hủy',no_show:'Không đến'}[p.status] || 'Đang xử lý')}</span></div>)}</div>) : guestLookupResult.list.length === 0 ? (
                   <p className="p-4 rounded-2xl bg-[#FAFAF7] border border-stone-200 text-center text-stone-500">
-                    {guestLookupLoading ? 'Đang tra cứu dữ liệu vé trên máy chủ…' : 'Nhập mã vé hoặc số điện thoại đã đặt để tra cứu.'}
+                    {guestLookupLoading ? 'Đang tra cứu dữ liệu vé trên máy chủ…' : guestServiceOrders.length ? 'Tìm thấy đơn dịch vụ bên dưới.' : 'Nhập mã vé hoặc số điện thoại đã đặt để tra cứu.'}
                   </p>
                 ) : (
                   <div className="space-y-3">
                     {guestLookupResult.list.map((t) => renderTicketCard(t, { hideAddress: guestLookupResult.phoneOnly }))}
                   </div>
                 )}
+                {guestServiceOrders.length>0&&<div className="space-y-2"><h3 className="font-black text-emerald-900">Đơn và vé dịch vụ</h3>{guestServiceOrders.map((o,i)=><ServiceTicket key={o.id+":"+i} order={o}/>)}</div>}
               </div>
               {tickets.length > 0 && <section className="lg:col-span-12 space-y-3"><h2 className="text-base font-black text-[#064E3B]">Lịch sử vé trên thiết bị này</h2><p className="text-stone-500">Đăng nhập hội viên để xem lịch sử theo tài khoản. Trạng thái vé được đồng bộ khi mở trang.</p>{[...tickets].sort((a,b) => (b.date + ' ' + b.time).localeCompare(a.date + ' ' + a.time)).map(t => renderTicketCard(t, {hideAddress:false}))}</section>}
             </div>
@@ -3122,6 +3164,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           { id: 'home', label: 'Trang chủ', icon: Sun },
           { id: 'booking', label: 'Đặt vé', icon: Bus },
           { id: 'explore', label: 'Khám phá', icon: Compass },
+          { id: 'map', label: 'Bản đồ', icon: Compass },
           { id: 'account', label: 'Vé & TK', icon: User },
           ...(role === 'admin' || ownerLoginHint || activeTab === 'admin' ? [{id:'admin',label:'Quản lý',icon:Settings}] : []),
           ...((role === 'member' && !ownerLoginHint) || (activeTab === 'member' && role !== 'admin') ? [{id:'member',label:'Hội viên',icon:User}] : []),

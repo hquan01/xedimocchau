@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   AlertTriangle,
   Bell,
@@ -40,27 +40,32 @@ export default function NotificationCenter({
   const [pushEndpoint, setPushEndpoint] = useState<string | null>(null);
   const [pushMsg, setPushMsg] = useState("");
   const [loadingAlerts, setLoadingAlerts] = useState(false);
+  const [alertError,setAlertError]=useState("");
+  const [incoming,setIncoming]=useState<AdminAlertItem|null>(null);
+  const busy=useRef(false),seen=useRef<Set<string>>(new Set());
+  const first=useRef(true);
 
   const refreshAlerts = useCallback(async () => {
-    setLoadingAlerts(true);
+    if(busy.current)return;
+    busy.current=true;setLoadingAlerts(true);
     try {
-      const [res, endpoint] = await Promise.all([
-        fetchAdminAlertsApi().catch(() => ({ alerts: [] })),
-        getCurrentPushEndpoint(),
-      ]);
-      setAlerts(res.alerts || []);
-      setPushEndpoint(endpoint);
-    } finally {
-      setLoadingAlerts(false);
-    }
+      const res=await fetchAdminAlertsApi(),rows=res.alerts||[];
+      setAlerts(rows);setAlertError("");
+      const recent=rows.filter(a=>!a.isRead&&["booking_new","payment_proof","exception_ticket"].includes(a.type)&&!seen.current.has(a.id)&&(!first.current||Date.now()-Date.parse(a.timestamp)<24*3600_000));
+      let item:AdminAlertItem|undefined;
+      for(const a of recent){seen.current.add(a.id);let already=false;try{already=sessionStorage.getItem("qt-admin-alert:"+a.id)==="1";if(!already)sessionStorage.setItem("qt-admin-alert:"+a.id,"1");}catch{}if(!already&&!item)item=a;}
+      first.current=false;
+      if(item){setIncoming(item);if(document.hidden&&"Notification" in window&&Notification.permission==="granted"&&"serviceWorker" in navigator){const notice=item;void navigator.serviceWorker.getRegistration().then(reg=>reg?.showNotification(notice.title,{body:notice.message,tag:notice.type==="booking_new"?"booking-new-"+notice.relatedId:notice.id,data:{url:"/admin?module="+encodeURIComponent(notice.targetModule||"limousine_bookings")+"&relatedId="+encodeURIComponent(notice.relatedId||"")+"&kind="+notice.type}})).catch(()=>{});}}
+    }catch(e:any){setAlertError(e.message||"Không đồng bộ được thông báo.");}
+    finally {busy.current=false;setLoadingAlerts(false);}
+    void getCurrentPushEndpoint().then(setPushEndpoint).catch(()=>{});
   }, []);
 
   useEffect(() => {
     void refreshAlerts();
-    const timer = setInterval(() => {
-      void refreshAlerts();
-    }, 60_000);
-    return () => clearInterval(timer);
+    const timer = setInterval(()=>void refreshAlerts(),15000);
+    window.addEventListener("focus",refreshAlerts);
+    return () => {clearInterval(timer);window.removeEventListener("focus",refreshAlerts);};
   }, [refreshAlerts]);
 
   const unreadCount = notifications.filter(n=>!n.isRead).length+alerts.filter(a=>!a.isRead).length;
@@ -107,6 +112,8 @@ export default function NotificationCenter({
 
   return (
     <div className="fixed bottom-20 right-4 sm:bottom-8 sm:right-8 z-[100]" id="notification_center_root">
+      {incoming&&!isOpen&&<div role="alert" className="fixed top-16 right-3 sm:right-6 z-[110] max-w-[calc(100vw-24px)] w-80 rounded-2xl border-2 border-amber-300 bg-white p-4 shadow-2xl text-sm space-y-2"><div className="flex items-center justify-between"><strong className="text-emerald-900">🔔 {incoming.title}</strong><button type="button" aria-label="Đóng thông báo" onClick={()=>setIncoming(null)}>✕</button></div><p className="text-stone-700">{incoming.message}</p><button type="button" className="bg-emerald-900 text-white rounded-xl px-3 py-2 font-bold w-full" onClick={()=>{const a=incoming;setIncoming(null);void updateAlerts([a.id],"read");onOpenAdminModule?.(a.targetModule||"limousine_bookings",a.relatedId,a.type);}}>Mở công việc cần xử lý</button></div>}
+      {alertError&&!isOpen&&<button type="button" className="mb-2 block rounded-lg bg-red-100 text-red-800 text-xs px-2 py-1" onClick={()=>{setIsOpen(true);void refreshAlerts()}}>Lỗi đồng bộ thông báo</button>}
       {/* Badge Button */}
       <button
         type="button"
@@ -206,6 +213,7 @@ export default function NotificationCenter({
                 )}
               </div>
 
+              {alertError&&<div role="alert" className="p-3 text-xs text-red-800 bg-red-50">{alertError}</div>}
               {pushMsg && (
                 <div className="px-5 py-2 bg-emerald-50 text-emerald-900 text-[11px] font-bold border-b border-emerald-100">
                   {pushMsg}

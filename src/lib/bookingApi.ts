@@ -822,3 +822,6 @@ export function fetchMemberCouponsApi(){return apiJson<{coupons:Coupon[]}>("/api
 export function saveAdminCouponsApi(coupons:Coupon[]){return apiJson<{coupons:Coupon[]}>("/api/admin/coupons",{method:"POST",body:JSON.stringify({coupons})},true);}
 
 export function updateAdminAlertStateApi(ids:string[],action:"read"|"delete"){return apiJson<{success:boolean}>("/api/admin/alerts/state",{method:"POST",body:JSON.stringify({ids,action})},true);}
+
+export function fetchTravelMapAdminApi(){return apiJson<{places:any[];revision:number}>("/api/admin/map/places",{},true);}
+export function saveTravelMapAdminApi(places:any[],revision:number){return apiJson<{places:any[];revision:number}>("/api/admin/map/places",{method:"POST",body:JSON.stringify({places,revision})},true);}
