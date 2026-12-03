@@ -2060,6 +2060,38 @@ bookingRouter.post("/map/resolve",async(req,res)=>{
   return res.status(422).json({error:"Google chưa trả tọa độ đầy đủ. Hãy dán tọa độ ghim hoặc link đầy đủ."});
 });
 
+// Trust records are private to the admin directory; public clients receive exact lookup matches only.
+const defaultTrustRecords=[{id:"tp1",code:"QT-OFFICIAL-01",category:"Nhà xe & Vé",name:"Mộc Châu Travel – QT Limousine (xedimocchau.com)",phone:"0971050324",page:"xedimocchau.com • Zalo 0971050324",bank:"MB Bank • 567866663456 • TRAN HONG QUAN",note:"Đơn vị vận hành chính chủ QT Limousine.",isPublished:true}];
+const trustRecords=(store:BookingEngineStore)=>Object.values(store.managedTravel?.trust||Object.fromEntries(defaultTrustRecords.map(r=>[r.id,r])));
+const trustNorm=(v:unknown)=>String(v||"").normalize("NFC").trim().toLowerCase().replace(/\s+/g," ");
+const trustDigits=(v:unknown)=>String(v||"").replace(/[\s.()+-]/g,"").replace(/^84(?=\d{9}$)/,"0");
+const trustUrl=(v:unknown)=>trustNorm(v).replace(/^https?:\/\//,"").replace(/^www\./,"").replace(/\/$/,"");
+const trustRate=new Map<string,{at:number;count:number}>();
+bookingRouter.post("/trust/lookup",(req,res)=>{
+ res.set("Cache-Control","no-store");const q=trustNorm(req.body?.query);
+ if(q.length<3||q.length>250)return res.status(400).json({error:"Nhập đầy đủ tên, số điện thoại, số tài khoản hoặc mã xác thực."});
+ const now=Date.now(),key=req.ip||"unknown";for(const [k,v] of trustRate)if(now-v.at>60000)trustRate.delete(k);
+ const rate=trustRate.get(key)||{at:now,count:0};if(rate.count>=20)return res.status(429).json({error:"Quá nhiều lượt tra cứu. Vui lòng thử lại sau."});rate.count++;trustRate.set(key,rate);
+ const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+ const items=trustRecords(store).filter(r=>r.isPublished!==false&&(
+ [r.name,r.code,r.page,...String(r.page||"").split("•")].some(v=>trustNorm(v)===q||trustUrl(v)===trustUrl(q))||
+ (/^[+\d\s.()-]+$/.test(q)&&trustDigits(q).length>=8&&[r.phone,...String(r.bank||"").split("•")].some(v=>trustDigits(v)===trustDigits(q)))
+ ));
+ return res.json({items});
+});
+bookingRouter.get("/admin/trust-records",async(req,res)=>{
+ res.set("Cache-Control","no-store");const admin=await requireAdmin(req,res);if(!admin)return;
+ return res.json({items:trustRecords(requestBookingSnapshots.get(req)||loadStoreFromDisk())});
+});
+bookingRouter.post("/admin/trust-records",async(req,res)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const {action,row,id}=req.body||{};const key=action==="delete"?id:row?.id;
+ if(typeof key!=="string"||!/^[A-Za-z0-9_-]{1,100}$/.test(key)||["__proto__","constructor","prototype"].includes(key)||!["save","delete"].includes(action))return res.status(400).json({error:"Thao tác không hợp lệ."});
+ const fields=["code","category","name","phone","page","bank","note"];
+ if(action==="save"&&(!row||fields.some(k=>typeof row[k]!=="string"||row[k].length>1000)||!row.name.trim()||!row.code.trim()||typeof row.isPublished!=="boolean"))return res.status(400).json({error:"Nhập tên, mã xác thực và thông tin hợp lệ."});
+ try{const items=await withStoreLock(s=>{const rows=Object.fromEntries(trustRecords(s).map(r=>[r.id,r]));if(action==="delete")delete rows[key];else rows[key]={id:key,...Object.fromEntries(fields.map(k=>[k,row[k].trim()])),isPublished:row.isPublished};s.managedTravel||={};s.managedTravel.trust=rows;appendAuditLog(s,{actor:admin.email||admin.uid,action:"Quản lý Check uy tín",target:key,status:"success",detail:action});return Object.values(rows)});return res.json({items});}catch(e:any){return res.status(503).json({error:e.message||"Không lưu được dữ liệu."});}
+});
+
 const managedKinds=["articles","destinations","explore"];
 bookingRouter.get("/map/content", (req,res)=>{
  res.set("Cache-Control","no-store");
