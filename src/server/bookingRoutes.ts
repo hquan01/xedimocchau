@@ -458,6 +458,25 @@ function getFirebaseAdminServices() {
   };
 }
 
+// Public published site configuration; independent of booking storage.
+bookingRouter.get("/site-content/public",async(req:Request,res:Response)=>{
+ res.set("Cache-Control","no-store");
+ try{
+  const svc=getFirebaseAdminServices();
+  let data:any;
+  if(svc){const snap=await svc.db.collection("site_content").doc("public").get();if(!snap.exists)return res.status(404).json({error:"Not published"});data=snap.data();}
+  else{
+   const url="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(firebaseConfig.projectId)+"/databases/"+encodeURIComponent(firebaseConfig.firestoreDatabaseId||"(default)")+"/documents/site_content/public?key="+encodeURIComponent(firebaseConfig.apiKey);
+   const r=await fetch(url,{signal:AbortSignal.timeout(8000)});
+   if(!r.ok)return res.status(r.status===404?404:503).json({error:"Published content unavailable"});
+   const decode=(v:any):any=>v.stringValue??v.booleanValue??(v.integerValue!==undefined?Number(v.integerValue):v.doubleValue!==undefined?Number(v.doubleValue):v.arrayValue?(v.arrayValue.values||[]).map(decode):v.mapValue?Object.fromEntries(Object.entries(v.mapValue.fields||{}).map(([k,x])=>[k,decode(x)])):null);
+   const j=await r.json();data=Object.fromEntries(Object.entries(j.fields||{}).map(([k,v])=>[k,decode(v)]));
+  }
+  const keys=["siteName","tagline","logoUrl","heroImageUrl","heroTitle","heroDescription","heroTarget","heroVisible","heroCtaLabel","heroAdvertising","linkVersion","hotline","zaloUrl","messengerUrl","tiles","stories","heroSlides","attractionTickets","featuredMode","featuredPinTarget","featuredPinUntil","featuredTrendingDays","tiktokProfileUrl","tiktokVideoLinks","socialImageUrl"];
+  return res.json({content:Object.fromEntries(keys.filter(k=>data[k]!==undefined).map(k=>[k,data[k]]))});
+ }catch{return res.status(503).json({error:"Published content unavailable"});}
+});
+
 // Serve public CMS images independently of the booking data store.
 bookingRouter.get("/site-media/:id",async(req:Request,res:Response)=>{
  const id=req.params.id;
