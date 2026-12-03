@@ -8,7 +8,7 @@ import { INITIAL_DRIVERS } from "../data/drivers";
 import { INITIAL_VEHICLES } from "../data/config";
 import { CustomerProfileNoteRecord, buildCustomerDossiers } from "../lib/customerProfiles";
 import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMeta, isConfirmedOrCompleted, isHoldingSeats, normalizeBookingStatus } from "../lib/bookingStatus";
-import { adminSaveCustomerNoteApi, adminSetBookingStatusApi } from "../lib/bookingApi";
+import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminRemoveUnpaidBookingApi, adminDeleteMemberApi } from "../lib/bookingApi";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
 import ComboManagement from "./operator/ComboManagement";
 import PricingManagement from "./operator/PricingManagement";
@@ -288,6 +288,7 @@ export default function OperatorPanel({
   const panelTab = modulePanels[activeModuleId as keyof typeof modulePanels] ?? null;
   const [activeContentTab, setActiveContentTab] = useState<"destinations" | "articles">("destinations");
   const [userToDelete, setUserToDelete] = useState<any>(null);
+  const [removingMember, setRemovingMember] = useState(false);
 
   const handleSelectModule = (modId: string) => {
     setActiveModuleId(modId);
@@ -693,6 +694,10 @@ export default function OperatorPanel({
 
   // Handle single status updates (Accept Payment / Cancel / Complete / No-Show)
   const handleUpdateStatus = async (bookingId: string, nextStatus: Booking["status"]) => {
+    if (nextStatus === "cancelled") {
+      try { await adminRemoveUnpaidBookingApi(bookingId, "cancel"); await onRefreshServerState(); } catch (err) { alert((err as Error).message); }
+      return;
+    }
     if (nextStatus === "no_show" || nextStatus === "confirmed") {
       try {
         await adminSetBookingStatusApi({ bookingId, status: nextStatus });
@@ -706,17 +711,26 @@ export default function OperatorPanel({
   };
 
   // Handle booking deletion to free up storage
-  const handleDeleteBooking = (bookingId: string) => {
-    onDeleteBooking(bookingId);
-    setDeleteConfirmId(null);
-    setSelectedBookingIds(prev => prev.filter(id => id !== bookingId));
+  const handleDeleteBooking = async (bookingId: string) => {
+    try {
+      await adminRemoveUnpaidBookingApi(bookingId, "delete");
+      await onDeleteBooking(bookingId);
+      await onRefreshServerState();
+      setDeleteConfirmId(null);
+      setSelectedBookingIds(prev => prev.filter(id => id !== bookingId));
+    } catch (err) { alert((err as Error).message); }
   };
 
-  // Bulk deletion of multiple selected bookings
-  const handleBulkDeleteBookings = () => {
-    onBulkDeleteBookings(selectedBookingIds);
-    setSelectedBookingIds([]);
+  const handleBulkDeleteBookings = async () => {
+    const failed: string[] = [];
+    for (const id of selectedBookingIds) {
+      try { await adminRemoveUnpaidBookingApi(id, "delete"); await onDeleteBooking(id); }
+      catch { failed.push(id); }
+    }
+    await onRefreshServerState();
+    setSelectedBookingIds(failed);
     setBulkDeleteConfirm(false);
+    if (failed.length) alert(failed.length + " đơn chưa xóa được hoặc cần đối soát thanh toán.");
   };
 
   // Toggle seat blocking:
@@ -3434,7 +3448,7 @@ export default function OperatorPanel({
                                       onClick={() => setUserToDelete(u)}
                                       className="text-red-600 font-bold hover:underline cursor-pointer"
                                     >
-                                      Hủy TK
+                                      Xóa tài khoản
                                     </button>
                                   </div>
                                 ))}
@@ -3789,22 +3803,17 @@ export default function OperatorPanel({
                 Không
               </button>
               <button 
-                onClick={() => {
-                  import("../lib/firebaseUtils").then(({ getLocalList, setLocalList }) => {
-                    const current = getLocalList<any>("users", []);
-                    const filtered = current.filter(user => user.id !== userToDelete.id);
-                    setLocalList("users", filtered);
-                    window.dispatchEvent(new Event("xedimocchau_db_update"));
-                  });
-                  import("../firebase").then(({ auth, db }) => {
-                    import("firebase/firestore").then(({ doc, deleteDoc }) => {
-                      if (auth.currentUser) {
-                        deleteDoc(doc(db, "users", userToDelete.id)).catch(console.error);
-                      }
-                    });
-                  });
-                  alert("Đã xóa tài khoản thành công!");
-                  setUserToDelete(null);
+                disabled={removingMember}
+                onClick={async () => {
+                  setRemovingMember(true);
+                  try {
+                    await adminDeleteMemberApi(userToDelete.id);
+                    const {getLocalList,setLocalList} = await import("../lib/firebaseUtils");
+                    setLocalList("users",getLocalList<any>("users",[]).filter(u=>u.id!==userToDelete.id));
+                    setUserToDelete(null);
+                    alert("Đã xóa tài khoản đăng nhập hội viên. Lịch sử giao dịch được giữ lại.");
+                  } catch (err) { alert((err as Error).message); }
+                  finally { setRemovingMember(false); }
                 }}
                 className="px-4 py-2 font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-colors cursor-pointer"
               >
