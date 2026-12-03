@@ -4,11 +4,12 @@ import {useSiteContent} from "../lib/siteContent";
 import {publicImage,validBannerTarget} from "../lib/publicMedia";
 type Slide={id:string;imageUrl:string;title:string;description:string;target:string;visible:boolean;ctaLabel?:string;advertising?:boolean};
 export default function HomeBanner({onTarget}:{onTarget:(target:string)=>void}){
- const {content}=useSiteContent();
+ const {content,ready,error}=useSiteContent();
  const slides=useMemo<Slide[]>(()=>{
+  if(!ready)return [];
   const first={id:"main",imageUrl:content.heroImageUrl,title:content.heroTitle,description:content.heroDescription,target:content.heroTarget||"guide",visible:content.heroVisible!==false,ctaLabel:content.heroCtaLabel,advertising:content.heroAdvertising};
   return [first,...(content.heroSlides||[])].filter(s=>s.visible===true&&publicImage(s.imageUrl)&&typeof s.title==="string"&&s.title.trim()&&validBannerTarget(s.target));
- },[content]);
+ },[content,ready]);
  const [index,setIndex]=useState(0),[paused,setPaused]=useState(false),[interacting,setInteracting]=useState(false),[reduced,setReduced]=useState(false),[hidden,setHidden]=useState(false),[failed,setFailed]=useState<string[]>([]);
  const start=useRef<{x:number;y:number}|null>(null),swiped=useRef(false);
  useEffect(()=>{const q=window.matchMedia("(prefers-reduced-motion: reduce)");const update=()=>setReduced(q.matches);update();q.addEventListener?.("change",update);return()=>q.removeEventListener?.("change",update)},[]);
@@ -18,6 +19,7 @@ export default function HomeBanner({onTarget}:{onTarget:(target:string)=>void}){
  useEffect(()=>{setIndex(0);setFailed([])},[slides]);
  useEffect(()=>{if(total<2||paused||interacting||reduced||hidden)return;const id=window.setInterval(()=>setIndex(i=>(i+1)%total),5000);return()=>window.clearInterval(id)},[total,paused,interacting,reduced,hidden]);
  const move=(offset:number)=>{setIndex(i=>(i+offset+total)%total)};
+ if(!ready)return <section aria-label="Banner quảng bá" aria-busy={!error} className="overflow-hidden rounded-[22px] border border-emerald-900/10 bg-white"><div className="aspect-[16/9] sm:aspect-[2.8/1] bg-[#e6eee5] flex items-center justify-center text-sm text-emerald-900" role="status">{error?"Chưa tải được banner đã xuất bản.":"Đang tải banner…"}</div><div className="h-20 bg-white"/></section>;
  if(!s)return null;
  return <section aria-label="Banner quảng bá" aria-roledescription="carousel" className="overflow-hidden rounded-[22px] bg-white border border-emerald-900/10 shadow-sm" onFocus={e=>{if(e.target.matches(":focus-visible"))setInteracting(true)}} onBlur={()=>setInteracting(false)}>
  <div className="relative bg-[#e6eee5]">
