@@ -848,6 +848,6 @@ export function adminTrustRecordsApi(){return apiJson<{items:TrustRecord[]}>("/a
 export function adminSaveTrustApi(payload:{action:"save";row:TrustRecord}|{action:"delete";id:string}){return apiJson<{items:TrustRecord[]}>("/api/admin/trust-records",{method:"POST",body:JSON.stringify(payload)},true);}
 
 /** CMS uses the existing verified admin session, never a public write endpoint. */
-export function fetchAdminCmsApi(kind:"site"|"community"){return apiJson<any>("/api/admin/cms/"+kind);}
+export function fetchAdminCmsApi(kind:"site"|"community"|"articles"|"destinations"){return apiJson<any>("/api/admin/cms/"+kind);}
 export function saveAdminCmsApi(kind:"site"|"community",body:unknown){return apiJson<any>("/api/admin/cms/"+kind,{method:"POST",body:JSON.stringify(body)});}
 export function uploadCmsImageApi(image:string){return apiJson<{url:string}>("/api/admin/cms-image",{method:"POST",body:JSON.stringify({image})});}
