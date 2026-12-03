@@ -3,6 +3,7 @@ import { auth } from '../firebase';
 import {ServiceTicket,ServiceRequestForm} from '../components/ServiceOrderPanel';
 import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
 import NotificationCenter from '../components/NotificationCenter';
+import CommunityReview from '../components/CommunityReview';
 import type {ServiceKind} from '../lib/serviceRequests';
 import { onAuthStateChanged } from 'firebase/auth';
 import { fetchMyBookingsApi, fetchMemberWalletApi, fetchMemberCouponsApi, type MemberWalletView, fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
@@ -554,7 +555,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   }, []);
 
   // Navigation & Auth
-  const tabFromPath = () => /^\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : /^\/member(?:\/|$)/.test(window.location.pathname) ? 'member' : window.location.hash === '#account' ? 'account' : window.location.hash === '#booking' ? 'booking' : window.location.hash === '#explore' ? 'explore' : window.location.hash === '#map' ? 'map' : 'home';
+  const tabFromPath = () => /^\/admin(?:\/|$)/.test(window.location.pathname) ? 'admin' : /^\/member(?:\/|$)/.test(window.location.pathname) ? 'member' : window.location.hash === '#account' ? 'account' : window.location.hash === '#booking' ? 'booking' : window.location.hash === '#explore' ? 'explore' : window.location.hash === '#map' ? 'map' : window.location.hash === '#review' ? 'review' : 'home';
   const [activeTab, setActiveTab] = useState(tabFromPath);
   useEffect(() => { if((role === 'admin' || ownerLoginHint) && activeTab === 'member') {setActiveTab('admin');window.history.replaceState({},'', '/admin');} }, [role,ownerLoginHint,activeTab]);
   useEffect(() => { const sync = () => setActiveTab(tabFromPath()); window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
@@ -1409,12 +1410,13 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             </div>
           </button>
 
-          <nav className="hidden md:flex items-center gap-1 text-xs">
+          <nav className="hidden md:flex items-center gap-1 text-xs min-w-0 overflow-x-auto whitespace-nowrap">
             {[
               { id: 'home', label: 'Trang chủ' },
               { id: 'booking', label: 'Đặt vé xe' },
               { id: 'explore', label: 'Khám phá & Travel Plan' },
-              { id: 'map', label: 'Bản đồ du lịch Mộc Châu' },
+              { id: 'map', label: 'Bản đồ du lịch' },
+              { id: 'review', label: 'Review' },
               { id: 'account', label: activeCustomer ? `Hội viên (${activeCustomer.name.split(' ').slice(-1)[0]})` : 'Vé & Tài khoản' },
               ...(role === 'admin' || ownerLoginHint || activeTab === 'admin' ? [{ id: 'admin', label: 'Quản lý' }] : []),
               ...((role === 'member' && !ownerLoginHint) || (activeTab === 'member' && role !== 'admin') ? [{ id: 'member', label: 'Hội viên' }] : []),
@@ -1461,7 +1463,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {/* =============================================================== */}
       {role==="admin"&&activeTab!=="admin"&&<NotificationCenter notifications={[]} onMarkAsRead={()=>{}} onMarkAllAsRead={()=>{}} onDeleteNotification={()=>{}} onDeleteAll={()=>{}} onOpenAdminModule={(moduleId,relatedId,kind)=>{switchTab("admin");const q=new URLSearchParams({module:moduleId,relatedId:relatedId||"",kind:kind||""});window.history.replaceState({},"","/admin?"+q.toString());}}/>}
       {confirmationNotice&&role!=="admin"&&<div role="status" className="max-w-7xl mx-auto mt-2 px-3"><div className="rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 px-3 py-3 flex flex-wrap items-center gap-2 text-sm"><b className="flex-1">{confirmationNotice}</b><button type="button" onClick={()=>{setConfirmationNotice(null);switchTab(role==="member"?"member":"account");}} className="rounded-lg bg-emerald-900 text-white px-3 py-2 font-bold">Xem vé</button><button type="button" onClick={()=>setConfirmationNotice(null)} aria-label="Đóng thông báo">✕</button></div></div>}
-      {activeTab==="map"&&<main className="max-w-[1600px] mx-auto px-2 sm:px-4 pt-3 space-y-2"><div className="flex flex-wrap justify-between items-center gap-2 px-2"><div><h1 className="text-lg sm:text-xl font-black text-[#064E3B]">Bản đồ du lịch Mộc Châu – Vân Hồ</h1><p className="text-xs text-stone-600">Khám phá địa điểm · lập lịch trình · xem đường đi</p></div><a className="text-xs font-bold text-emerald-800 underline" href="/ban-do-du-lich/index.html" target="_blank" rel="noreferrer">Mở toàn màn hình</a></div><iframe title="Bản đồ du lịch Mộc Châu V19" src="/ban-do-du-lich/index.html" allow="geolocation; clipboard-read; clipboard-write" className="w-full rounded-2xl border border-emerald-200 bg-white" style={{height:"max(580px, calc(100dvh - 170px))"}}/></main>}
+      {activeTab==="map"&&<main className="max-w-[1600px] mx-auto px-2 sm:px-4 pt-2 space-y-2"><div className="sticky top-14 z-20 bg-[#FAFAF7] flex flex-wrap justify-between items-center gap-2 px-2 py-2 rounded-xl"><button type="button" onClick={()=>switchTab("home")} className="min-h-[44px] rounded-xl border border-emerald-200 bg-white px-3 text-sm font-black text-emerald-900">← Trang chủ</button><div className="flex-1 min-w-[125px]"><h1 className="text-sm sm:text-lg font-black text-[#064E3B]">Bản đồ du lịch Mộc Châu – Vân Hồ</h1><p className="hidden sm:block text-xs text-stone-600">Khám phá địa điểm · lập lịch trình · xem đường đi</p></div><a className="text-xs font-bold text-emerald-800 underline" href="/ban-do-du-lich/index.html" target="_blank" rel="noreferrer">Toàn màn hình</a></div><iframe title="Bản đồ du lịch Mộc Châu V19.1" src="/ban-do-du-lich/index.html?v=191" allow="geolocation; clipboard-read; clipboard-write" className="w-full rounded-2xl border border-emerald-200 bg-white" style={{height:"max(480px, calc(100dvh - 200px))"}}/></main>}
+      {activeTab==="review"&&<CommunityReview onHome={()=>switchTab("home")} onMap={()=>switchTab("map")}/>}
       {activeTab === 'home' && (
         <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 space-y-4">
           {/* DỰ BÁO THỜI TIẾT MỘC CHÂU THỜI GIAN THỰC (GỌN ĐẦU TRANG, MỞ RỘNG 5 NGÀY) */}
@@ -2088,19 +2091,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
               </div>
 
               {serviceCat === 'Cộng đồng Zalo' ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {zaloGroups.map((g) => (
-                    <div key={g.id} className="bg-white rounded-3xl border border-stone-200 p-4 flex items-center justify-between gap-3 shadow-sm">
-                      <div>
-                        <p className="font-black text-sm text-[#064E3B]">{g.name}</p>
-                        <p className="text-stone-500 mt-0.5">{g.members}</p>
-                      </div>
-                      <a href={g.link} target="_blank" rel="noreferrer" className="min-h-[38px] px-4 rounded-xl bg-[#064E3B] text-white font-black inline-flex items-center shrink-0">
-                        Tham gia
-                      </a>
-                    </div>
-                  ))}
-                </div>
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-2"><h3 className="font-black text-emerald-900">Review & Cộng đồng Mộc Châu</h3><p className="text-xs text-stone-600">Xem các nhóm cộng đồng đang hoạt động do nhà xe quản lý.</p><button type="button" className="rounded-xl bg-[#064E3B] text-white px-4 min-h-[44px] font-bold" onClick={()=>switchTab("review")}>Mở tab Review</button></div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {ecosystem
@@ -3159,12 +3150,13 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       )}
 
       {/* MOBILE BOTTOM NAVIGATION */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t border-stone-200 flex h-14 text-[10px] font-extrabold">
+      <nav className="fixed bottom-0 left-0 right-0 z-30 md:hidden bg-white border-t border-stone-200 flex h-14 text-[10px] font-extrabold overflow-x-auto">
         {[
           { id: 'home', label: 'Trang chủ', icon: Sun },
           { id: 'booking', label: 'Đặt vé', icon: Bus },
           { id: 'explore', label: 'Khám phá', icon: Compass },
-          { id: 'map', label: 'Bản đồ', icon: Compass },
+          { id: 'map', label: 'Bản đồ', icon: MapPin },
+          { id: 'review', label: 'Review', icon: MessageCircle },
           { id: 'account', label: 'Vé & TK', icon: User },
           ...(role === 'admin' || ownerLoginHint || activeTab === 'admin' ? [{id:'admin',label:'Quản lý',icon:Settings}] : []),
           ...((role === 'member' && !ownerLoginHint) || (activeTab === 'member' && role !== 'admin') ? [{id:'member',label:'Hội viên',icon:User}] : []),

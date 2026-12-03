@@ -1,0 +1,45 @@
+/* V19.1: mobile-only layout; keep geographic anchors, data and routing intact. */
+#mcPhoneSearch191,#mcPhoneActions191,#mcPhoneList191{display:none}
+@media(max-width:850px){
+body.mcPhone191 .maptop{top:8px!important;left:8px!important;right:8px!important;z-index:5!important}
+body.mcPhone191 .map13top{display:grid!important;grid-template-columns:minmax(0,1fr) auto auto;gap:6px!important;margin-bottom:5px!important;width:100%;align-items:center}
+body.mcPhone191 #mcPhoneSearch191,body.mcPhone191 #mapToggle13,body.mcPhone191 #perspective171{display:flex!important;align-items:center;justify-content:center;min-height:44px!important;padding:7px 10px!important;margin:0!important;font-size:12px!important;white-space:nowrap;border:1px solid #c4cbb8!important;border-radius:12px!important;background:#f1efe4!important;color:#355f4c!important;box-shadow:0 2px 8px #293e301c!important}
+body.mcPhone191 #mcPhoneSearch191{justify-content:flex-start;gap:6px;text-align:left;min-width:0;font-weight:700}
+body.mcPhone191 #mapTrip13,body.mcPhone191 #panelToggle171,body.mcPhone191 .map15quick{display:none!important}
+body.mcPhone191 #mapControls13{pointer-events:auto;background:#f1efe8f7;border:1px solid #cbd0be;border-radius:13px;padding:9px;max-height:min(48dvh,330px);overflow:auto;box-shadow:0 4px 18px #23372c28}
+body.mcPhone191 #mapControls13 .tag,body.mcPhone191 #mapSearchBar{display:none!important}
+body.mcPhone191 #mcPhoneActions191{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:7px}
+body.mcPhone191 #mcPhoneActions191 button{min-height:44px;padding:7px;font-size:12px;background:#e3e7d9;color:#355f4c;border:1px solid #c4cbb8}
+body.mcPhone191 #mapControls13 .mapbuttons{margin:7px 0 0;gap:5px}
+body.mcPhone191 #mapControls13 .mapbuttons button{min-height:44px;font-size:11px;padding:7px}
+body.mcPhone191 .maplibregl-ctrl-top-right{top:64px!important;right:3px!important;z-index:3}
+body.mcPhone191 .maplibregl-ctrl-top-right .maplibregl-ctrl{margin:0 6px 0 0!important}
+body.mcPhone191 .maplibregl-ctrl-group button{width:34px!important;height:38px!important}
+body.mcPhone191 #overflow172{display:none!important}
+body.mcPhone191 .maplegend{display:none!important}
+body.mcPhone191 #mcPhoneList191{position:absolute;display:flex;align-items:center;justify-content:center;gap:6px;bottom:27px;left:9px;min-height:44px;padding:7px 13px;background:#f0eee2;color:#355f4c;border:1px solid #b8c5b2;border-radius:13px;z-index:5;box-shadow:0 3px 12px #233c3028;font-size:12px;font-weight:750;pointer-events:auto}
+body.mcPhone191 .mapwrap:has(#quickCard:not([hidden])) #mcPhoneList191{display:none!important}
+body.mcPhone191 #quickCard{bottom:27px!important;left:8px!important;right:8px!important;width:auto!important;max-height:32dvh!important;overflow:auto}
+body.mcPhone191 .pin[data-category].phone191{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:flex-end!important;width:max-content!important;max-width:106px!important;min-width:0!important;min-height:0!important;gap:0!important;background:none!important;border:0!important;padding:0!important;box-shadow:none!important;filter:none!important;overflow:visible!important}
+body.mcPhone191 .pin[data-category].phone191 img{width:var(--phoneSize191,36px)!important;height:var(--phoneSize191,36px)!important;max-width:none!important;margin:0!important;object-fit:contain!important;flex:none!important}
+body.mcPhone191 .pin[data-category].phone191 span:first-of-type{max-width:104px!important;width:max-content!important;white-space:normal!important;overflow-wrap:anywhere!important;font-size:10px!important;font-weight:650!important;line-height:1.14!important;padding:3px 5px!important;margin:0!important;border-radius:6px!important;box-shadow:none!important;text-align:center!important;background:#eeecddf5!important;color:#355344!important;border:1px solid #c9ceba!important}
+body.mcPhone191 .pin[data-category].phone191.selected span:first-of-type{background:#355f4c!important;color:#fff9e9!important;border-color:#355f4c!important}
+body.mcPhone191 .pin[data-category].phone191 span:not(:first-of-type){display:none!important}
+body.mcPhone191 .pin[data-category].phone191:not(.selected) .metric185{display:none!important}
+body.mcPhone191 .pin[data-category].phone191.icon191 span,body.mcPhone191 .pin[data-category].phone191.icon191 .metric185{display:none!important}
+body.mcPhone191 .pin[data-category].phone191.dot191{width:12px!important;height:12px!important;border:2px solid #f0eee0!important;border-radius:50%!important;background:#557b56!important;box-shadow:0 0 0 1px #557b56!important}
+body.mcPhone191 .pin[data-category].phone191.dot191 img{display:none!important}
+body.mcPhone191 .pin[data-category].phone191:after{display:none!important}
+body.mcPhone191 .center184.phone191{gap:1px!important;max-width:99px!important;min-height:0!important}
+body.mcPhone191 .center184.phone191 svg{width:var(--phoneSize191,25px)!important;height:var(--phoneSize191,25px)!important}
+body.mcPhone191 .center184.phone191 strong{font-size:10px!important;max-width:97px!important;padding:3px 5px!important;line-height:1.15!important;box-shadow:none!important}
+body.mcPhone191 .center184.phone191 .centerDist184{display:none!important}
+body.mcPhone191 .center184.phone191.icon191 strong{display:none!important}
+body.mcPhone191 .center184.phone191.dot191{width:13px!important;height:13px!important;border:2px solid #fff4d8!important;background:#a78149!important;border-radius:50%!important}
+body.mcPhone191 .center184.phone191.dot191 svg,body.mcPhone191 .center184.phone191.dot191:after{display:none!important}
+body.mcPhone191 .phone191[hidden],body.mcPhone191 #mcPhoneList191[hidden]{display:none!important}
+body.mcPhone191 #mobileNav button{min-height:48px!important;font-size:11px!important;padding:5px 2px!important}
+body.mcPhone191 .maptop #originstatus{max-width:calc(100% - 42px)!important;font-size:10px!important}
+body.mcPhone191 .maptop #mapRouteStatus{max-width:calc(100% - 42px)!important;max-height:42px!important;font-size:10px!important}
+}
+@media(max-width:850px){body.mcPhone191 .pin[data-category].phone191[hidden],body.mcPhone191 .center184.phone191[hidden]{display:none!important}}

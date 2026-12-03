@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ZaloGroup } from "../../types";
+import {communityLink} from "../../lib/communityLink";
 import { 
   Users, 
   Plus, 
@@ -103,8 +104,8 @@ export default function ZaloCommunityManagement({
 
   const handleSaveGroup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName.trim() || !formZaloUrl.trim()) {
-      alert("Vui lòng nhập Tên nhóm và Đường dẫn Zalo!");
+    if (!formName.trim() || !communityLink(formZaloUrl)) {
+      alert("Nhập tên nhóm và link mời Zalo hoặc Facebook hợp lệ (HTTPS).");
       return;
     }
 
@@ -220,10 +221,10 @@ export default function ZaloCommunityManagement({
             <span className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center font-bold text-sm">
               💬
             </span>
-            <h2 className="text-xl font-black text-stone-900">Quản Lý Nhóm Zalo Cộng Đồng</h2>
+            <h2 className="text-xl font-black text-stone-900">Quản lý nhóm cộng đồng Review</h2>
           </div>
           <p className="text-xs text-stone-500 mt-1">
-            Quản trị các phòng Zalo du lịch Mộc Châu, đổi link mời, chỉnh sửa mô tả, ẩn/hiện hoặc sắp xếp thứ tự hiển thị trên trang chủ và trang /cong-dong.
+            Quản lý nhóm Zalo và Facebook, link mời, mô tả, ẩn/hiện và thứ tự hiển thị trên tab Review.
           </p>
         </div>
 
@@ -232,7 +233,7 @@ export default function ZaloCommunityManagement({
           className="px-5 py-2.5 bg-[#0068FF] hover:bg-blue-700 text-white font-extrabold rounded-xl text-xs flex items-center gap-2 shadow-md transition-all cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
-          <span>Thêm Nhóm Zalo Mới</span>
+          <span>Thêm nhóm cộng đồng</span>
         </button>
       </div>
 
@@ -271,8 +272,8 @@ export default function ZaloCommunityManagement({
         {filteredGroups.length === 0 ? (
           <div className="p-12 text-center">
             <Users className="w-12 h-12 text-stone-300 mx-auto mb-3" />
-            <h3 className="text-sm font-extrabold text-stone-700">Chưa có nhóm Zalo nào phù hợp</h3>
-            <p className="text-xs text-stone-400 mt-1">Hãy bấm "Thêm Nhóm Zalo Mới" để tạo nhóm đầu tiên.</p>
+            <h3 className="text-sm font-extrabold text-stone-700">Chưa có nhóm cộng đồng nào phù hợp</h3>
+            <p className="text-xs text-stone-400 mt-1">Hãy bấm "Thêm nhóm cộng đồng" để tạo nhóm đầu tiên.</p>
           </div>
         ) : (
           <div className="divide-y divide-stone-100">
@@ -352,11 +353,11 @@ export default function ZaloCommunityManagement({
                 {/* Right: Actions */}
                 <div className="flex items-center gap-2 w-full md:w-auto justify-end pt-2 md:pt-0 border-t md:border-t-0 border-stone-100">
                   <a
-                    href={group.zaloUrl}
+                    href={communityLink(group.zaloUrl)?.href||"#"}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold flex items-center gap-1 transition-colors"
-                    title="Mở thử link Zalo này"
+                    title="Mở thử link nhóm"
                   >
                     <span>Mở link</span>
                     <ExternalLink className="w-3 h-3 text-stone-500" />
@@ -428,7 +429,7 @@ export default function ZaloCommunityManagement({
           <div className="bg-white w-full max-w-lg rounded-3xl p-6 sm:p-8 shadow-2xl border border-stone-200 animate-scale-up max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-stone-100 mb-5">
               <h3 className="text-base sm:text-lg font-black text-stone-900 flex items-center gap-2">
-                <span>{editingGroup ? "✏️ Chỉnh Sửa Nhóm Zalo" : "➕ Thêm Nhóm Zalo Mới"}</span>
+                <span>{editingGroup ? "✏️ Chỉnh sửa nhóm cộng đồng" : "➕ Thêm nhóm cộng đồng"}</span>
               </h3>
               <button
                 onClick={() => setIsModalOpen(false)}
@@ -441,7 +442,7 @@ export default function ZaloCommunityManagement({
             <form onSubmit={handleSaveGroup} className="space-y-4">
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                  Tên nhóm Zalo <span className="text-red-500">*</span>
+                  Tên nhóm cộng đồng <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -484,18 +485,18 @@ export default function ZaloCommunityManagement({
 
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase mb-1">
-                  Đường link Zalo (Mời vào nhóm) <span className="text-red-500">*</span>
+                  Link nhóm Zalo hoặc Facebook <span className="text-red-500">*</span>
                 </label>
                 <input
                   type="url"
                   value={formZaloUrl}
                   onChange={(e) => setFormZaloUrl(e.target.value)}
-                  placeholder="https://zalo.me/g/..."
+                  placeholder="https://zalo.me/g/... hoặc https://www.facebook.com/groups/..."
                   className="w-full p-3 bg-stone-50 border border-stone-200 rounded-xl text-xs font-mono text-blue-700 focus:outline-none focus:border-blue-600"
                   required
                 />
                 <span className="text-[10px] text-stone-400 mt-1 block">
-                  Link tham gia do Quản trị viên nhóm Zalo tạo trong mục cài đặt nhóm.
+                  Dán link mời thật của nhóm Zalo hoặc Facebook.
                 </span>
               </div>
 
@@ -561,7 +562,7 @@ export default function ZaloCommunityManagement({
                     </div>
                   </div>
                   <span className="px-3 py-1.5 bg-[#0068FF] text-white text-[11px] font-bold rounded-lg shrink-0">
-                    Vào Zalo ngay
+                    Tham gia nhóm
                   </span>
                 </div>
               </div>
