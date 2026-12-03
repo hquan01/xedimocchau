@@ -91,9 +91,8 @@ export function useSiteContent(){
   return {content,error};
 }
 
-/** A data URI is a restricted, size-capped fallback when Firebase Storage refuses uploads.
- * Photos remain in the published Firestore document and are not browser-only drafts.
- * Firebase documents have a hard 1 MiB limit, so reserve headroom for titles/metadata.
+/** Legacy inline photos are migrated to individual image documents on publication.
+ * Keep the single site-content document below the Firestore 1 MiB limit.
  */
 const INLINE_IMAGE_MAX_CHARS = 170_000;
 const PUBLISHED_CONFIG_MAX_BYTES = 850_000;
@@ -116,6 +115,17 @@ async function requireContentEditor(){
   throw new Error('Tài khoản chưa được cấp quyền quản trị Firebase.');
 }
 
+// When Storage is unavailable, put each compressed photo in its own public
+// config document, rather than filling the single site-content document.
+async function persistCompactImage(data:string):Promise<string>{
+  if(!embeddedImage(data))throw new Error('Ảnh nén không hợp lệ hoặc quá lớn.');
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
+  const id='cms_image_'+Array.from(new Uint8Array(digest),x=>x.toString(16).padStart(2,'0')).join('');
+  const imageRef=doc(db,'configs',id);
+  await deadline(setDoc(imageRef,{image:data}),20000,'Không lưu được ảnh vào kho dự phòng. Kiểm tra mạng rồi thử lại.');
+  return '/api/site-media/'+id;
+}
+
 export async function publishSiteContent(content:SiteContent){
   const user=await requireContentEditor();
   const allImages=[content.logoUrl,content.heroImageUrl,
@@ -125,18 +135,27 @@ export async function publishSiteContent(content:SiteContent){
     content.attractionTickets?.some(x=>x.sourceUrl&&!/^https:\/\//i.test(x.sourceUrl))){
     throw new Error('Ảnh phải là đường dẫn nội bộ, HTTPS hoặc ảnh đã tải từ thiết bị.');
   }
-  const bytes=new TextEncoder().encode(JSON.stringify(content)).byteLength;
-  if(bytes>PUBLISHED_CONFIG_MAX_BYTES){
-    throw new Error('Bản nháp chứa quá nhiều ảnh nhúng. Hãy dùng ảnh nhỏ hơn hoặc liên kết ảnh HTTPS cho một số banner trước khi xuất bản.');
-  }
-  await setDoc(doc(db,'site_content','public'),{...content,linkVersion:2,updatedAt:serverTimestamp(),updatedBy:user.uid});
+  // Migrate older inline pictures on the next publish; deduplicate identical images.
+  const cache=new Map<string,string>();
+  const externalize=async(src:string)=>{
+    if(!src.startsWith('data:'))return src;
+    const existing=cache.get(src);if(existing)return existing;
+    const url=await persistCompactImage(src);
+    cache.set(src,url);return url;
+  };
+  const next:SiteContent={...content,logoUrl:await externalize(content.logoUrl),heroImageUrl:await externalize(content.heroImageUrl),stories:[],heroSlides:[]};
+  for(const story of content.stories)next.stories.push({...story,imageUrl:await externalize(story.imageUrl)});
+  for(const slide of content.heroSlides||[])next.heroSlides!.push({...slide,imageUrl:await externalize(slide.imageUrl)});
+  const bytes=new TextEncoder().encode(JSON.stringify(next)).byteLength;
+  if(bytes>PUBLISHED_CONFIG_MAX_BYTES)throw new Error('Nội dung văn bản vượt giới hạn lưu trữ. Vui lòng rút gọn nội dung.');
+  await setDoc(doc(db,'site_content','public'),{...next,linkVersion:2,updatedAt:serverTimestamp(),updatedBy:user.uid});
 }
 
 // Every image stage is bounded. A rejected Storage request or a hanging
 // refresh must not leave the admin upload control spinning indefinitely.
 const IMAGE_READ_TIMEOUT_MS = 8_000;
-const STORAGE_UPLOAD_TIMEOUT_MS = 8_000;
-const STORAGE_URL_TIMEOUT_MS = 4_000;
+const STORAGE_UPLOAD_TIMEOUT_MS = 15_000;
+const STORAGE_URL_TIMEOUT_MS = 8_000;
 function deadline<T>(work:Promise<T>,timeoutMs:number,message:string):Promise<T>{
   return new Promise<T>((resolve,reject)=>{
     const timer=globalThis.setTimeout(()=>reject(new Error(message)),timeoutMs);
@@ -223,7 +242,8 @@ export async function uploadSiteImage(file:File,onLocalPreview?:(dataUrl:string)
   }catch(error){
     // The compact version can still be published to Firestore under the
     // existing document-size budget, so no photo is silently discarded.
-    console.warn('Firebase Storage unavailable, using the compressed image preview instead.',error);
-    return compact;
+    console.warn('Firebase Storage unavailable; saving a separate compressed photo.',error);
+    await requireContentEditor();
+    return persistCompactImage(compact);
   }
 }
