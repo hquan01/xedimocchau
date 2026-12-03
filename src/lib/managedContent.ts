@@ -9,7 +9,7 @@ export function useManagedContent<T extends Row>(kind:Kind,defaults:T[],admin=fa
  const load=useCallback(async()=>{try{const r=await fetch("/api/map/content?kind="+kind,{cache:"no-store"});const j=await r.json();if(!r.ok||!Array.isArray(j.items))throw Error(j.error||"Không tải được dữ liệu.");setOverrides(j.items);setError("")}catch(e){setError("Chưa đồng bộ được nội dung quản trị. Vui lòng tải lại.")}},[kind]);
  useEffect(()=>{void load();const timer=window.setInterval(load,60000);window.addEventListener("focus",load);return()=>{window.clearInterval(timer);window.removeEventListener("focus",load)}},[load]);
  useEffect(()=>{
-  if(!collections[kind])return;
+  if(kind==="explore")return;
   let live=true;
   if(!admin){const cached=cachedPublic(kind);if(Array.isArray(cached?.data?.items))setBase(cached!.data.items);}
   const read=async()=>{try{const result=admin?await fetchAdminCmsApi(kind):(await loadPublic(kind)).data;if(!Array.isArray(result.items))throw Error("Dữ liệu không hợp lệ.");if(live){setBase(result.items);setCloudError("");}}catch{if(live)setCloudError("Chưa đọc được nội dung gốc; đang giữ dữ liệu có sẵn.");}};
