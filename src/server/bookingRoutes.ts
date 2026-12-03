@@ -2237,7 +2237,7 @@ bookingRouter.post("/admin/bookings/archive", async (req: Request, res: Response
       const tickets=unique.map(id=>{
         const b=Object.prototype.hasOwnProperty.call(store.bookings,id)?store.bookings[id]:undefined;
         if(!b)throw Object.assign(new Error("Không tìm thấy vé trên máy chủ. Đồng bộ vé cũ trước khi thao tác."),{statusCode:404});
-        if(normalizeBookingStatus(b.status,b.paymentReported)!=="completed")throw Object.assign(new Error("Chỉ vé đã hoàn thành mới được chuyển vào thùng rác hoặc khôi phục."),{statusCode:409});
+        if(!["completed","no_show","cancelled"].includes(normalizeBookingStatus(b.status,b.paymentReported)))throw Object.assign(new Error("Chỉ vé hoàn thành, không đến hoặc đã hủy mới được chuyển vào thùng rác hoặc khôi phục."),{statusCode:409});
         return b;
       });
       const now=new Date().toISOString();
@@ -2246,13 +2246,40 @@ bookingRouter.post("/admin/bookings/archive", async (req: Request, res: Response
         if(action==="archive"&&!b.adminArchivedAt){b.adminArchivedAt=now;count++;}
         if(action==="restore"&&b.adminArchivedAt){b.adminArchivedAt=null;count++;}
       }
-      if(count)appendAuditLog(store,{actor:admin.email||admin.uid,action:action==="archive"?"Chuyển vé hoàn thành vào thùng rác":"Khôi phục vé hoàn thành",target:tickets.map(b=>b.ticketCode||b.id).join(", ").slice(0,4000),status:"success",detail:"Thay đổi danh sách quản trị: "+count+" vé. Giữ nguyên dữ liệu tài chính."});
+      if(count)appendAuditLog(store,{actor:admin.email||admin.uid,action:action==="archive"?"Chuyển vé đã kết thúc vào thùng rác":"Khôi phục vé đã kết thúc",target:tickets.map(b=>b.ticketCode||b.id).join(", ").slice(0,4000),status:"success",detail:"Thay đổi danh sách quản trị: "+count+" vé. Giữ nguyên dữ liệu tài chính."});
       return tickets;
     });
     // The canonical store is authoritative. Mirror the flag without deleting bookings.
     await Promise.allSettled(rows.map(b=>mirrorBookingToFirestore(b)));
     return res.json({success:true,bookings:rows});
   }catch(err:any){return res.status(Number(err?.statusCode)||500).json({error:err?.message||"Không thể cập nhật thùng rác."});}
+});
+
+// Correct historical descriptive information without rewriting financial or identity keys.
+bookingRouter.post("/admin/bookings/edit-history",async(req:Request,res:Response)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const id=req.body?.bookingId,patch=req.body?.patch,expected=req.body?.expected;
+ const fields=["passengerName","pickupPoint","dropoffPoint","operatorNotes"] as const;
+ const limits={passengerName:120,pickupPoint:500,dropoffPoint:500,operatorNotes:2000};
+ if(typeof id!=="string"||!id.trim()||id.length>200||!patch||typeof patch!=="object"||Array.isArray(patch)||!expected||typeof expected!=="object"||Array.isArray(expected)||!Object.keys(patch).length||Object.keys(patch).some(k=>!fields.includes(k as typeof fields[number])))return res.status(400).json({error:"Thông tin chỉnh sửa không hợp lệ."});
+ for(const k of fields){if(Object.hasOwn(patch,k)&&(typeof patch[k]!=="string"||patch[k].trim().length>limits[k]||(k==="passengerName"&&!patch[k].trim())||typeof expected[k]!=="string"))return res.status(400).json({error:"Kiểm tra lại tên, địa chỉ hoặc ghi chú."});}
+ try{
+  const booking=await withStoreLock(store=>{
+   const b=Object.hasOwn(store.bookings,id)?store.bookings[id]:undefined;
+   if(!b)throw Object.assign(new Error("Không tìm thấy vé trên máy chủ."),{statusCode:404});
+   if(!["completed","no_show","cancelled"].includes(normalizeBookingStatus(b.status,b.paymentReported)))throw Object.assign(new Error("Chỉ sửa thông tin lịch sử của vé đã kết thúc."),{statusCode:409});
+   if(b.adminArchivedAt)throw Object.assign(new Error("Khôi phục vé khỏi thùng rác trước khi sửa."),{statusCode:409});
+   const changed:string[]=[];
+   for(const k of fields){if(!Object.hasOwn(patch,k))continue;if((b[k]||"")!==expected[k])throw Object.assign(new Error("Vé đã được chỉnh sửa ở thiết bị khác. Mở lại để lấy dữ liệu mới."),{statusCode:409});const next=patch[k].trim();if((b[k]||"")!==next){b[k]=next;changed.push(k);}}
+   if(changed.length){
+    const now=new Date().toISOString();
+    b.statusHistory=appendStatusHistory(b.statusHistory,{status:b.status,at:now,by:admin.email||admin.uid,note:"Chỉnh sửa thông tin vé cũ: "+changed.join(", ")});
+    appendAuditLog(store,{actor:admin.email||admin.uid,action:"Chỉnh sửa thông tin vé cũ",target:b.ticketCode||b.id,status:"success",detail:"Các trường: "+changed.join(", ")+"; không thay đổi tiền hoặc trạng thái."});
+   }
+   return b;
+  });
+  await mirrorBookingToFirestore(booking);return res.json({success:true,booking});
+ }catch(err:any){return res.status(Number(err?.statusCode)||500).json({error:err?.message||"Không lưu được vé cũ."});}
 });
 
 bookingRouter.post("/admin/bookings/set-status", async (req: Request, res: Response) => {
@@ -2278,7 +2305,7 @@ bookingRouter.post("/admin/bookings/set-status", async (req: Request, res: Respo
       const nowIso = new Date().toISOString();
       const prev = bk.status;
       bk.status = status;
-      if(status!=="completed")bk.adminArchivedAt=null;
+      if(!["completed","no_show","cancelled"].includes(normalizeBookingStatus(status,bk.paymentReported)))bk.adminArchivedAt=null;
       if (note?.trim()) {
         bk.operatorNotes = note.trim();
       }

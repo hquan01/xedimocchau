@@ -12,6 +12,7 @@ import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPayment
 import TripOperationsPanel from "./operator/TripOperationsPanel";
 import DailyWorkPanel from "./operator/DailyWorkPanel";
 import TravelMapManagement from "./operator/TravelMapManagement";
+import HistoryBookingEditor from "./operator/HistoryBookingEditor";
 import MemberAccountActions from "./operator/MemberAccountActions";
 import ComboManagement from "./operator/ComboManagement";
 import PricingManagement from "./operator/PricingManagement";
@@ -321,6 +322,7 @@ export default function OperatorPanel({
   const [dateFilter, setDateFilter] = useState("");
   const [ticketScope, setTicketScope] = useState<"upcoming" | "history" | "trash">("upcoming");
   const [archiveBusy,setArchiveBusy]=useState(false);
+  const [historyEdit,setHistoryEdit]=useState<Booking|null>(null);
   const [archiveMessage,setArchiveMessage]=useState("");
   const [archiveOverrides,setArchiveOverrides]=useState<Record<string,string|null>>({});
   const [clockNow, setClockNow] = useState(Date.now());
@@ -564,9 +566,9 @@ export default function OperatorPanel({
     // Old confirmed or unresolved tickets stay in History, never in the active departure list.
     return Number.isFinite(departure) && departure > clockNow;
   };
-  const completedTicket=(b:Booking)=>normalizeBookingStatus(b.status,b.paymentReported)==="completed";
-  const archivedTicket=(b:Booking)=>completedTicket(b)&&Boolean(Object.prototype.hasOwnProperty.call(archiveOverrides,b.id)?archiveOverrides[b.id]:b.adminArchivedAt);
-  const archiveEligible=(b:Booking)=>completedTicket(b)&&(ticketScope==="trash"?archivedTicket(b):!archivedTicket(b));
+  const closedTicket=(b:Booking)=>["completed","no_show","cancelled"].includes(normalizeBookingStatus(b.status,b.paymentReported));
+  const archivedTicket=(b:Booking)=>closedTicket(b)&&Boolean(Object.prototype.hasOwnProperty.call(archiveOverrides,b.id)?archiveOverrides[b.id]:b.adminArchivedAt);
+  const archiveEligible=(b:Booking)=>closedTicket(b)&&(ticketScope==="trash"?archivedTicket(b):!archivedTicket(b));
   useEffect(()=>{setSelectedBookingIds([]);setBulkDeleteConfirm(false);setDeleteConfirmId(null)},[ticketScope,searchTerm,statusFilter,typeFilter,dateFilter]);
   useEffect(()=>{setArchiveOverrides(prev=>{const next={...prev};let changed=false;for(const b of bookings){if(Object.prototype.hasOwnProperty.call(next,b.id)&&(next[b.id]??null)===(b.adminArchivedAt??null)){delete next[b.id];changed=true;}}return changed?next:prev;})},[bookings]);
   const scopedBookings = bookings.filter(bk => pendingOnly||focusedTrip ? !archivedTicket(bk) : ticketScope === "trash" ? archivedTicket(bk) : !archivedTicket(bk)&&(ticketScope === "upcoming" ? isUpcomingTicket(bk) : !isUpcomingTicket(bk)));
@@ -781,8 +783,8 @@ export default function OperatorPanel({
     if(archiveBusy||!ids.length)return;
     if(ids.length>200){alert("Chọn tối đa 200 vé mỗi lần.");return;}
     const targets=ids.map(id=>bookings.find(b=>b.id===id));
-    if(targets.some(b=>!b||!completedTicket(b)||(action==="archive"?archivedTicket(b):!archivedTicket(b)))){alert("Chỉ vé đã hoàn thành và đúng trạng thái mới được thao tác.");return;}
-    if(!window.confirm(action==="archive"?`Chuyển ${ids.length} vé đã hoàn thành vào thùng rác? Lịch sử khách hàng, doanh thu và điểm hội viên vẫn giữ nguyên.`:`Khôi phục ${ids.length} vé vào Lịch sử?`))return;
+    if(targets.some(b=>!b||!closedTicket(b)||(action==="archive"?archivedTicket(b):!archivedTicket(b)))){alert("Chỉ vé hoàn thành, không đến hoặc đã hủy mới được thao tác.");return;}
+    if(!window.confirm(action==="archive"?`Chuyển ${ids.length} vé đã kết thúc vào thùng rác? Lịch sử khách hàng, doanh thu và điểm hội viên vẫn giữ nguyên.`:`Khôi phục ${ids.length} vé vào Lịch sử?`))return;
     setArchiveBusy(true);setArchiveMessage("");
     try{
       const result=await adminArchiveBookingsApi(ids,action);
@@ -794,7 +796,7 @@ export default function OperatorPanel({
   };
   const handleDeleteBooking=(bookingId:string)=>void archiveBookings([bookingId],ticketScope==="trash"?"restore":"archive");
   const handleBulkDeleteBookings=()=>void archiveBookings(selectedBookingIds,ticketScope==="trash"?"restore":"archive");
-  const archiveControl=(bk:Booking)=>archiveEligible(bk)?<button type="button" disabled={archiveBusy} onClick={()=>handleDeleteBooking(bk.id)} className={"min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 "+(ticketScope==="trash"?"bg-emerald-50 border-emerald-200 text-emerald-900":"bg-red-50 border-red-200 text-red-700")}>{ticketScope==="trash"?<Check className="w-4 h-4"/>:<Trash2 className="w-4 h-4"/>}{ticketScope==="trash"?"Khôi phục":"Xóa vé"}</button>:null;
+  const archiveControl=(bk:Booking)=>archiveEligible(bk)?<><button type="button" disabled={archiveBusy} onClick={()=>handleDeleteBooking(bk.id)} className={"min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 "+(ticketScope==="trash"?"bg-emerald-50 border-emerald-200 text-emerald-900":"bg-red-50 border-red-200 text-red-700")}>{ticketScope==="trash"?<Check className="w-4 h-4"/>:<Trash2 className="w-4 h-4"/>}{ticketScope==="trash"?"Khôi phục":"Xóa vé"}</button>{ticketScope!=="trash"&&!archivedTicket(bk)&&<button type="button" disabled={archiveBusy} onClick={()=>setHistoryEdit(bk)} className="min-h-[38px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 text-xs font-bold flex items-center gap-1.5"><Edit3 className="w-4 h-4"/>Chỉnh sửa vé</button>}</>:null;
 
   // Toggle seat blocking:
   const getBlockedItemForSeat = (seatId: string) => {
@@ -1476,7 +1478,7 @@ export default function OperatorPanel({
 
           <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3">
             {([{id:"upcoming",label:"Đơn mới & chưa đi",count:bookings.filter(isUpcomingTicket).length},{id:"history",label:"Lịch sử",count:bookings.filter(b=>!isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"trash",label:"Thùng rác",count:bookings.filter(archivedTicket).length}] as const).map(t=><button key={t.id} type="button" onClick={()=>{resetFocus();setTicketScope(t.id);setBookingsSubView("legacy_list");}} className={`min-h-[42px] px-3 rounded-xl font-bold text-xs ${ticketScope===t.id?"bg-emerald-800 text-white":"bg-stone-100"}`}>{t.label} ({t.count})</button>)}
-            <span className="w-full text-xs text-stone-500">{ticketScope==="trash"?"Vé đã xóa khỏi danh sách quản trị. Có thể khôi phục; doanh thu và lịch sử khách hàng được giữ nguyên.":"Chỉ vé đã hoàn thành được xóa khỏi danh sách. Vé chưa đi, chờ đối soát và vé hủy được bảo vệ."}</span>
+            <span className="w-full text-xs text-stone-500">{ticketScope==="trash"?"Vé đã xóa khỏi danh sách quản trị. Có thể khôi phục; doanh thu và lịch sử khách hàng được giữ nguyên.":"Có thể chỉnh sửa hoặc xóa vé hoàn thành, không đến, đã hủy. Vé chưa đi và chờ đối soát được bảo vệ."}</span>
             {archiveMessage&&<p role="status" className="w-full text-xs font-bold text-emerald-800">{archiveMessage}</p>}
           </div>
           {focusNotice&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex flex-wrap items-center gap-3 text-xs font-bold text-emerald-950"><span>{focusNotice} · {filteredBookings.length} vé · {filteredBookings.reduce((n,b)=>n+Number(b.seatCount||b.seatNumbers?.length||1),0)} ghế</span><button type="button" onClick={resetFocus} className="underline">Bỏ lọc</button></div>}
@@ -1642,7 +1644,7 @@ export default function OperatorPanel({
             );
           })()}
 
-          {(ticketScope==="history"||ticketScope==="trash")&&sortedBookings.some(archiveEligible)&&<div className="px-4 py-3 flex flex-wrap items-center gap-2 border-b bg-stone-50"><button type="button" disabled={archiveBusy} onClick={()=>setSelectedBookingIds(sortedBookings.filter(archiveEligible).slice(0,200).map(b=>b.id))} className="min-h-[40px] px-3 border rounded-xl bg-white text-xs font-bold text-emerald-900">Chọn tất cả vé {ticketScope==="trash"?"đã xóa":"hoàn thành"} đang lọc (tối đa 200)</button><span className="text-xs text-stone-500">{sortedBookings.filter(archiveEligible).length} vé có thể xử lý</span></div>}
+          {(ticketScope==="history"||ticketScope==="trash")&&sortedBookings.some(archiveEligible)&&<div className="px-4 py-3 flex flex-wrap items-center gap-2 border-b bg-stone-50"><button type="button" disabled={archiveBusy} onClick={()=>setSelectedBookingIds(sortedBookings.filter(archiveEligible).slice(0,200).map(b=>b.id))} className="min-h-[40px] px-3 border rounded-xl bg-white text-xs font-bold text-emerald-900">Chọn tất cả vé {ticketScope==="trash"?"đã xóa":"đã kết thúc"} đang lọc (tối đa 200)</button><span className="text-xs text-stone-500">{sortedBookings.filter(archiveEligible).length} vé có thể xử lý</span></div>}
           {/* Bulk actions banner if any is selected */}
           {selectedBookingIds.length > 0 && (
             <div className="p-4 bg-amber-50 border-b border-amber-100 flex flex-col sm:flex-row justify-between items-center gap-3 animate-fadeIn" id="bulk_actions_bar">
@@ -4008,6 +4010,7 @@ export default function OperatorPanel({
           </div>
         </div>
       )}
+      {historyEdit&&<HistoryBookingEditor key={historyEdit.id} booking={historyEdit} onClose={()=>setHistoryEdit(null)} onSaved={async()=>{setArchiveMessage("Đã lưu thay đổi vé cũ.");await onRefreshServerState()}}/>}
     </div>
   );
 }

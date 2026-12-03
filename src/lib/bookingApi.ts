@@ -827,3 +827,6 @@ export function fetchTravelMapAdminApi(){return apiJson<{places:any[];revision:n
 export function saveTravelMapAdminApi(places:any[],revision:number){return apiJson<{places:any[];revision:number}>("/api/admin/map/places",{method:"POST",body:JSON.stringify({places,revision})},true);}
 
 export function adminArchiveBookingsApi(bookingIds:string[],action:"archive"|"restore"){return apiJson<{success:boolean;bookings:Booking[]}>("/api/admin/bookings/archive",{method:"POST",body:JSON.stringify({bookingIds,action})},true);}
+
+export type HistoryBookingFields=Pick<Booking,"passengerName"|"pickupPoint"|"dropoffPoint"|"operatorNotes">;
+export function adminEditHistoryBookingApi(bookingId:string,patch:Partial<HistoryBookingFields>,expected:HistoryBookingFields){return apiJson<{success:boolean;booking:Booking}>("/api/admin/bookings/edit-history",{method:"POST",body:JSON.stringify({bookingId,patch,expected})},true);}
