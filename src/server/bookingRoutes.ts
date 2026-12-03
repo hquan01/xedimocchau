@@ -528,6 +528,59 @@ async function readLegacyCms(kind:string){
  }while(token);
  return cmsTravelKeys[kind]?{items:groups}:{groups};
 }
+// Owner-supplied public community links, recovered independently of Firestore.
+const recoveredCommunityGroups=[
+  {
+    "id": "recovery-zalo-wnjpzwmzhyihnoud3tng",
+    "name": "Hỏi Đáp Du Lịch Mộc Châu 24/7",
+    "topic": "Hỏi đáp",
+    "description": "Hỏi đáp, chia sẻ kinh nghiệm du lịch Mộc Châu.",
+    "zaloUrl": "https://zalo.me/g/wnjpzwmzhyihnoud3tng",
+    "iconEmoji": "💬",
+    "order": 1,
+    "isActive": true
+  },
+  {
+    "id": "recovery-zalo-c7qfcn4vzmrhbln6bb8c",
+    "name": "Thời Tiết & Mùa Hoa Mộc Châu",
+    "topic": "Thời tiết & mùa hoa",
+    "description": "Trao đổi thông tin thời tiết và mùa hoa Mộc Châu.",
+    "zaloUrl": "https://zalo.me/g/c7qfcn4vzmrhbln6bb8c",
+    "iconEmoji": "🌸",
+    "order": 2,
+    "isActive": true
+  },
+  {
+    "id": "recovery-zalo-phklbjdhsd3fz5dupe5l",
+    "name": "Homestay - Khách Sạn - Resort - Villa Mộc Châu",
+    "topic": "Lưu trú",
+    "description": "Trao đổi thông tin homestay, khách sạn, resort và villa.",
+    "zaloUrl": "https://zalo.me/g/phklbjdhsd3fz5dupe5l",
+    "iconEmoji": "🏡",
+    "order": 3,
+    "isActive": true
+  },
+  {
+    "id": "recovery-zalo-83xpib8ldjfkhwd2jqgr",
+    "name": "Nhà Hàng & Ăn Uống Mộc Châu",
+    "topic": "Ăn uống",
+    "description": "Chia sẻ thông tin nhà hàng và ăn uống tại Mộc Châu.",
+    "zaloUrl": "https://zalo.me/g/83xpib8ldjfkhwd2jqgr",
+    "iconEmoji": "🍲",
+    "order": 4,
+    "isActive": true
+  }
+];
+function mergeRecoveredCommunity(legacy:any){
+ const rows=Array.isArray(legacy?.groups)?[...legacy.groups]:[];
+ const normalize=(v:any)=>String(v||"").trim().replace(/\/+$/,"");
+ for(const group of recoveredCommunityGroups){
+  const index=rows.findIndex(r=>normalize(r.zaloUrl)===normalize(group.zaloUrl));
+  if(index>=0){const old=rows[index];rows[index]={...old,...group,id:old.id,isDeleted:false};}
+  else rows.push(group);
+ }
+ return {...legacy,groups:rows};
+}
 async function loadCms(kind:string,allowLegacy=true){
  // In preview, use read-only legacy fallback; never seed production from preview.
  const production=process.env.VERCEL_ENV==="production";
@@ -535,7 +588,8 @@ async function loadCms(kind:string,allowLegacy=true){
  try{existing=await readCmsFile(kind);}catch(e){if(production)throw e;}
  if(existing)return existing;
  if(!allowLegacy)throw Error("CMS migration pending");
- const legacy=await readLegacyCms(kind);
+ const original=await readLegacyCms(kind);
+ const legacy=kind==="community"?mergeRecoveredCommunity(original):original;
  if(!production)return {data:legacy,sha:"legacy-readonly"};
  try{return {data:legacy,sha:await writeCmsFile(kind,legacy)};}
  catch(e){const winner=await readCmsFile(kind);if(winner)return winner;throw e;}
@@ -559,7 +613,7 @@ function publicCmsData(kind:string,raw:any){
 async function servePublicCms(kind:string,res:Response){
  const hit=cmsCache.get(kind);
  const send=(data:any,stale=false)=>res.set("Cache-Control",stale?"public, max-age=30, s-maxage=120":"public, max-age=30, s-maxage=120, stale-while-revalidate=300, stale-if-error=86400").json({...data,...(stale?{stale:true}:{})});
- const fallback=kind==="site"?{content:null}:kind==="community"?{groups:[]}:{items:[]};
+ const fallback=kind==="site"?{content:null}:kind==="community"?{groups:recoveredCommunityGroups,recovered:true}:{items:[]};
  const fail=()=>hit?send(hit.data,true):res.set("Cache-Control","public, max-age=30, s-maxage=120").json({...fallback,stale:true,migrationPending:true});
  if(hit&&Date.now()-hit.at<120000)return send(hit.data);
  if((cmsCooldown.get(kind)||0)>Date.now())return fail();
