@@ -97,9 +97,10 @@ export function useSiteContent(){
    if(snap.exists()){if(!snap.metadata.fromCache)confirmed=true;if(!confirmed||!snap.metadata.fromCache)apply(snap.data() as Partial<SiteContent>);}
    else if(!snap.metadata.fromCache){confirmed=true;setReady(true);setError('');}
   },()=>{confirmed=false;void fallback()});
+  const onPublish=()=>{confirmed=false;void fallback()};window.addEventListener('site-content-published',onPublish);
   const timer=window.setTimeout(()=>{if(!confirmed)void fallback()},1200);
   const retry=window.setInterval(()=>{if(!confirmed)void fallback()},15000);
-  return()=>{alive=false;unsubscribe();window.clearTimeout(timer);window.clearInterval(retry)};
+  return()=>{alive=false;window.removeEventListener('site-content-published',onPublish);unsubscribe();window.clearTimeout(timer);window.clearInterval(retry)};
  },[initial]);
  return {content,error,ready};
 }
@@ -140,7 +141,6 @@ async function persistCompactImage(data:string):Promise<string>{
 }
 
 export async function publishSiteContent(content:SiteContent){
-  const user=await requireContentEditor();
   const allImages=[content.logoUrl,content.heroImageUrl,
     ...(content.socialImageUrl?[content.socialImageUrl]:[]),...content.stories.map(x=>x.imageUrl),
     ...(content.heroSlides||[]).map(x=>x.imageUrl)];
@@ -163,7 +163,10 @@ export async function publishSiteContent(content:SiteContent){
   for(const slide of content.heroSlides||[])next.heroSlides!.push({...slide,imageUrl:await externalize(slide.imageUrl)});
   const bytes=new TextEncoder().encode(JSON.stringify(next)).byteLength;
   if(bytes>PUBLISHED_CONFIG_MAX_BYTES)throw new Error('Nội dung văn bản vượt giới hạn lưu trữ. Vui lòng rút gọn nội dung.');
-  await setDoc(doc(db,'site_content','public'),{...next,linkVersion:2,updatedAt:serverTimestamp(),updatedBy:user.uid});
+  const response=await fetch('/api/admin/site-content/publish',{method:'POST',credentials:'include',headers:{'Content-Type':'application/json',...(auth.currentUser?{Authorization:'Bearer '+await auth.currentUser.getIdToken()}: {})},body:JSON.stringify({content:{...next,linkVersion:2}})});
+  const result=await response.json();if(!response.ok||!result.success)throw Error(result.error||'Chưa xuất bản được.');
+  try{localStorage.setItem(publishedCacheKey,JSON.stringify(next))}catch{};
+  window.dispatchEvent(new Event('site-content-published'));
 }
 
 // Every image stage is bounded. A rejected Storage request or a hanging
