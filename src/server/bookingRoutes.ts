@@ -1,3 +1,6 @@
+import {INITIAL_ARTICLES} from "../data/articles";
+import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
+import {SEO_ARTICLE_SLUGS} from "../lib/articleSeo";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -2118,6 +2121,31 @@ bookingRouter.post("/admin/trust-records",async(req,res)=>{
  try{const items=await withStoreLock(s=>{const rows=Object.fromEntries(trustRecords(s).map(r=>[r.id,r]));if(action==="delete")delete rows[key];else rows[key]={id:key,...Object.fromEntries(fields.map(k=>[k,row[k].trim()])),isPublished:row.isPublished};s.managedTravel||={};s.managedTravel.trust=rows;appendAuditLog(s,{actor:admin.email||admin.uid,action:"Quản lý Check uy tín",target:key,status:"success",detail:action});return Object.values(rows)});return res.json({items});}catch(e:any){return res.status(503).json({error:e.message||"Không lưu được dữ liệu."});}
 });
 
+const seoBase="https://xedimocchau.com";
+const seoEscape=(v:unknown)=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]||ch));
+const seoSlug=(a:any)=>typeof a.slug==="string"&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(a.slug)?a.slug:SEO_ARTICLE_SLUGS[a.id]||a.id;
+async function seoArticles(req:Request){
+ const rows=new Map<string,any>([...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES].map(a=>[a.id,a]));
+ const svc=getFirebaseAdminServices();
+ if(svc){const snap=await svc.db.collection("guide_articles").get();for(const d of snap.docs)rows.set(d.id,{...d.data(),id:d.id});}
+ else {let token="";do{const url="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(firebaseConfig.projectId)+"/databases/"+encodeURIComponent(firebaseConfig.firestoreDatabaseId||"(default)")+"/documents/guide_articles?pageSize=100&key="+encodeURIComponent(firebaseConfig.apiKey)+(token?"&pageToken="+encodeURIComponent(token):"");const r=await fetch(url,{signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error("CMS unavailable");const j=await r.json();const decode=(v:any):any=>v.stringValue??v.booleanValue??(v.integerValue!==undefined?Number(v.integerValue):v.arrayValue?(v.arrayValue.values||[]).map(decode):null);for(const d of j.documents||[]){const id=d.name.split("/").pop();rows.set(id,{...Object.fromEntries(Object.entries(d.fields||{}).map(([k,v])=>[k,decode(v)])),id});}token=j.nextPageToken||"";}while(token);}
+ const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+ for(const [id,a] of Object.entries(store.managedTravel?.articles||{}))rows.set(id,{...rows.get(id),...a,id});
+ return [...rows.values()].filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content));
+}
+function seoImage(a:any){const s=String(a.imageUrl||"");return /^https:\/\//i.test(s)?s:s.startsWith("/")&&!s.startsWith("//")&&!s.includes("\\")?seoBase+s:seoBase+"/og-mocchau-1200x630.jpg";}
+bookingRouter.get("/map/seo-sitemap",async(req,res)=>{
+ try{const articles=await seoArticles(req);const paths=["/","/dich-vu/xe-limousine-ha-noi-moc-chau","/dich-vu/xe-ghep-ha-noi-moc-chau","/dich-vu/thue-xe-may-moc-chau","/dich-vu/taxi-du-lich-moc-chau",...articles.map(a=>"/cam-nang/"+encodeURIComponent(seoSlug(a)))];return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("application/xml").send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+[...new Set(paths)].map(p=>"<url><loc>"+seoEscape(seoBase+p)+"</loc></url>").join("")+"</urlset>");}catch{return res.status(503).set("Cache-Control","no-store").send("Sitemap temporarily unavailable");}
+});
+bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
+ try{const articles=await seoArticles(req),slug=req.params.slug;const a=articles.find(x=>seoSlug(x)===slug)||articles.find(x=>SEO_ARTICLE_SLUGS[x.id]===slug||x.id===slug);if(!a)return res.status(404).send("Không tìm thấy bài viết");
+ const canonical=seoBase+"/cam-nang/"+encodeURIComponent(seoSlug(a));if(slug!==seoSlug(a))return res.redirect(301,canonical);
+ const title=a.seoTitle||a.title,desc=a.metaDescription||a.excerpt||"",image=seoImage(a),graph={"@context":"https://schema.org","@type":"Article",headline:a.title,description:desc,image:[image],mainEntityOfPage:canonical,inLanguage:"vi-VN",publisher:{"@type":"Organization",name:"Mộc Châu Travel",url:seoBase},...(a.updatedAt&&!isNaN(Date.parse(a.updatedAt))?{dateModified:new Date(a.updatedAt).toISOString()}:{})};
+ const body=a.content.filter((p:any)=>typeof p==="string").map((p:string)=>p.startsWith("### ")?"<h3>"+seoEscape(p.slice(4))+"</h3>":p.startsWith("## ")?"<h2>"+seoEscape(p.slice(3))+"</h2>":"<p>"+seoEscape(p)+"</p>").join("");
+ const related=articles.filter(x=>x.id!==a.id&&x.category===a.category).slice(0,4).map(x=>'<li><a href="/cam-nang/'+encodeURIComponent(seoSlug(x))+'">'+seoEscape(x.title)+'</a></li>').join("");
+ return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send('<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+seoEscape(title)+'</title><meta name="description" content="'+seoEscape(desc)+'"><link rel="canonical" href="'+seoEscape(canonical)+'"><meta property="og:type" content="article"><meta property="og:title" content="'+seoEscape(title)+'"><meta property="og:description" content="'+seoEscape(desc)+'"><meta property="og:image" content="'+seoEscape(image)+'"><meta property="og:url" content="'+seoEscape(canonical)+'"><script type="application/ld+json">'+JSON.stringify(graph).replace(/</g,"\\u003c")+'</script><style>body{font:17px/1.7 system-ui;color:#17382b;background:#f4f8f4;margin:0}main{max-width:850px;margin:24px auto;padding:24px;background:white;border-radius:18px}img{max-width:100%;height:auto;border-radius:12px}a{color:#075b42}h1{line-height:1.3}p{overflow-wrap:anywhere;white-space:pre-line}.cta{display:inline-block;background:#064e3b;color:white;padding:12px 20px;border-radius:12px}</style></head><body><main><nav><a href="/">Trang chủ</a> · <a href="/#guide">Cẩm nang</a></nav><article><h1>'+seoEscape(a.title)+'</h1><p>'+seoEscape(a.excerpt)+'</p><img src="'+seoEscape(image)+'" alt="'+seoEscape(a.imageAlt||a.title)+'">'+body+'<p><a class="cta" href="/?dat-xe=1">Đặt vé xe Limousine</a></p><p><a href="/?bai-viet='+encodeURIComponent(a.id)+'#guide">Mở bài viết tương tác · Like · Share</a></p><h2>Bài viết liên quan</h2><ul>'+related+'</ul></article></main></body></html>');
+ }catch{return res.status(503).set("Cache-Control","no-store").send("Article temporarily unavailable");}
+});
 const managedKinds=["articles","destinations","explore"];
 bookingRouter.get("/map/content", (req,res)=>{
  res.set("Cache-Control","no-store");
