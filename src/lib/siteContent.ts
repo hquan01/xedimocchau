@@ -68,15 +68,9 @@ export const defaultSiteContent: SiteContent = {
     {id:'stay',title:'Homestay được quan tâm',description:'Xem danh sách lưu trú và tìm lựa chọn phù hợp.',imageUrl:'/mocchau-stay-v5.jpg',label:'Lưu trú',target:'services',visible:true}
   ]
 };
-export function useSiteContent(){
-  const [content,setContent]=useState<SiteContent>(defaultSiteContent);
-  const [error,setError]=useState('');
-  const [ready,setReady]=useState(false);
-  useEffect(()=>onSnapshot(doc(db,'site_content','public'),{includeMetadataChanges:true},snap=>{
-    if(snap.metadata.fromCache)return;
-    if(!snap.exists()){setReady(true);return;}
-    const raw=snap.data() as Partial<SiteContent>;
-    setContent({...defaultSiteContent,...raw,
+const publishedCacheKey='qt-published-site-content-v3';
+function mergePublished(raw:Partial<SiteContent>):SiteContent{
+ return {...defaultSiteContent,...raw,
       logoUrl:raw.logoUrl === '/mocchau-logo-v4.png'
         ? '/brand-xedimocchau-header.png'
         : (raw.logoUrl || defaultSiteContent.logoUrl),
@@ -88,10 +82,26 @@ export function useSiteContent(){
       tiles:Array.isArray(raw.tiles)?raw.tiles:defaultSiteContent.tiles,
       stories:Array.isArray(raw.stories)?raw.stories:defaultSiteContent.stories,
       heroSlides:Array.isArray(raw.heroSlides)?raw.heroSlides:defaultSiteContent.heroSlides,
-      attractionTickets:Array.isArray(raw.attractionTickets)?raw.attractionTickets:defaultSiteContent.attractionTickets});
-    setError('');setReady(true);
-  },e=>{console.warn('Public content unavailable',e);setError('Không tải được cấu hình đã xuất bản.')}),[]);
-  return {content,error,ready};
+      attractionTickets:Array.isArray(raw.attractionTickets)?raw.attractionTickets:defaultSiteContent.attractionTickets};
+}
+export function useSiteContent(){
+ const [initial]=useState<SiteContent|null>(()=>{try{const v=JSON.parse(localStorage.getItem(publishedCacheKey)||'null');return v&&typeof v.heroImageUrl==='string'?mergePublished(v):null}catch{return null}});
+ const [content,setContent]=useState<SiteContent>(initial||defaultSiteContent);
+ const [ready,setReady]=useState(Boolean(initial)),[error,setError]=useState('');
+ useEffect(()=>{
+  let alive=true,confirmed=false,inFlight=false;
+  const apply=(raw:Partial<SiteContent>)=>{if(!alive)return;const next=mergePublished(raw);setContent(prev=>JSON.stringify(prev)===JSON.stringify(next)?prev:next);setReady(true);setError('');try{localStorage.setItem(publishedCacheKey,JSON.stringify(next))}catch{}};
+  const fallback=async()=>{if(!alive||inFlight)return;inFlight=true;try{const r=await fetch('/api/site-content/public',{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw Error('Content unavailable');const j=await r.json();if(!confirmed&&j.content&&typeof j.content==='object')apply(j.content)}catch{if(alive&&!confirmed&&!initial)setError('Chưa kết nối được nội dung đã xuất bản. Hệ thống sẽ tự thử lại.')}finally{inFlight=false}};
+  const unsubscribe=onSnapshot(doc(db,'site_content','public'),{includeMetadataChanges:true},snap=>{
+   if(!alive)return;
+   if(snap.exists()){if(!snap.metadata.fromCache)confirmed=true;if(!confirmed||!snap.metadata.fromCache)apply(snap.data() as Partial<SiteContent>);}
+   else if(!snap.metadata.fromCache){confirmed=true;setReady(true);setError('');}
+  },()=>{confirmed=false;void fallback()});
+  const timer=window.setTimeout(()=>{if(!confirmed)void fallback()},1200);
+  const retry=window.setInterval(()=>{if(!confirmed)void fallback()},15000);
+  return()=>{alive=false;unsubscribe();window.clearTimeout(timer);window.clearInterval(retry)};
+ },[initial]);
+ return {content,error,ready};
 }
 
 /** Legacy inline photos are migrated to individual image documents on publication.
