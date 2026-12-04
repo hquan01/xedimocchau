@@ -341,6 +341,25 @@ export function adminConfirmPaymentApi(payload: {
   );
 }
 
+export function adminUpdateBookingOperationsApi(payload: {
+  bookingId: string;
+  depositAmount?: number;
+  operatorNotes?: string;
+  driverName?: string;
+  driverPhone?: string;
+  vehiclePlate?: string;
+  applyDriverToEntireTrip?: boolean;
+}): Promise<{ success: boolean; booking: Booking; updatedBookings: Booking[] }> {
+  return apiJson(
+    "/api/admin/bookings/update-operations",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+    true
+  );
+}
+
 export function adminSetBookingStatusApi(payload: {
   bookingId: string;
   status: Booking["status"];
