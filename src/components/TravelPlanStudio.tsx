@@ -229,6 +229,8 @@ function isValidTravelPlanState(value: unknown): value is TravelPlanState {
   if (!isRecord(value)) return false;
   if (typeof value.title !== "string" || value.title.length > 160) return false;
   if (typeof value.departureDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.departureDate)) return false;
+  const departureDateCheck = new Date(`${value.departureDate}T00:00:00Z`);
+  if (Number.isNaN(departureDateCheck.getTime()) || departureDateCheck.toISOString().slice(0, 10) !== value.departureDate) return false;
   if (!Number.isInteger(value.members) || value.members < 1 || value.members > 50) return false;
   if (!TRAVEL_STYLES.includes(value.style)) return false;
   if (!Array.isArray(value.days) || value.days.length < 1 || value.days.length > 5) return false;
@@ -242,11 +244,17 @@ function isValidTravelPlanState(value: unknown): value is TravelPlanState {
       isRecord(item) &&
       typeof item.id === "string" &&
       typeof item.time === "string" &&
-      typeof item.title === "string" &&
-      typeof item.location === "string" &&
+      (item.time === "" || /^([01]\d|2[0-3]):[0-5]\d$/.test(item.time)) &&
+      typeof item.title === "string" && item.title.length <= 200 &&
+      typeof item.location === "string" && item.location.length <= 500 &&
       (item.cost == null || (typeof item.cost === "number" && Number.isFinite(item.cost) && item.cost >= 0)) &&
-      typeof item.note === "string" &&
+      typeof item.note === "string" && item.note.length <= 5000 &&
       typeof item.done === "boolean" &&
+      (item.placeId === undefined || typeof item.placeId === "string") &&
+      (item.category === undefined || typeof item.category === "string") &&
+      (item.priceLabel === undefined || typeof item.priceLabel === "string") &&
+      (item.hoursLabel === undefined || typeof item.hoursLabel === "string") &&
+      (item.source === undefined || typeof item.source === "string") &&
       (item.lat === undefined || (typeof item.lat === "number" && Number.isFinite(item.lat))) &&
       (item.lng === undefined || (typeof item.lng === "number" && Number.isFinite(item.lng)))
     )
@@ -265,6 +273,8 @@ function isValidTravelPlanState(value: unknown): value is TravelPlanState {
     typeof pose.id === "string" &&
     typeof pose.title === "string" &&
     typeof pose.dataUrl === "string" &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(pose.dataUrl) &&
+    pose.dataUrl.length <= 4 * 1024 * 1024 &&
     typeof pose.createdAt === "string"
   )) return false;
   if (!Array.isArray(value.extraExpenses) || value.extraExpenses.length > 200) return false;
@@ -531,7 +541,12 @@ export default function TravelPlanStudio({
         exported_at: new Date().toISOString(),
         state: plan,
       };
-      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json;charset=utf-8" });
+      const backupJson = JSON.stringify(backup, null, 2);
+      const blob = new Blob([backupJson], { type: "application/json;charset=utf-8" });
+      if (blob.size > MAX_BACKUP_BYTES) {
+        setBackupError("Bản sao lưu vượt quá 25 MB. Hãy giảm số ảnh trong Kho Pose rồi thử tải lại.");
+        return;
+      }
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
