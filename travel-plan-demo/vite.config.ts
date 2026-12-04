@@ -5,7 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   root: __dirname,
-  plugins: [react(), tailwindcss()],
+  plugins: [react({ jsxRuntime: "classic" }), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "../src"),
