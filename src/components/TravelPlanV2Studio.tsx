@@ -18,6 +18,7 @@ type Activity = {
 };
 type PlanDay = { day: number; title: string; items: Activity[]; reserve: Activity[] };
 type HotelStay = { id: string; name: string; address: string; phone: string; map: string };
+type EmergencyContact = { id: string; name: string; phone: string; note: string };
 type CheckItem = { id: string; group: string; text: string; done: boolean };
 type Outfit = { id: string; day: number; title: string; note: string };
 type Expense = { id: string; title: string; amount: number; group: string; when: string; date: string };
@@ -29,7 +30,7 @@ type PlanState = {
     vehicle: string; origin: string;
   };
   mode_locked: boolean; force_prep: boolean; activeTab: "today" | "schedule" | "content" | "prep";
-  selectedDay: number; days: PlanDay[]; hotels: HotelStay[]; checklist: CheckItem[];
+  selectedDay: number; days: PlanDay[]; hotels: HotelStay[]; emergencyContacts: EmergencyContact[]; checklist: CheckItem[];
   outfits: Outfit[]; budget: { planned: number; expenses: Expense[] };
   selectedPlaceIds: string[]; contentIdeas: { title: string; hook: string; shots: string }[];
   contentNotes: ContentNote[]; _travelPlanSavedAt?: number;
@@ -75,7 +76,7 @@ const defaultState = (): PlanState => ({
   },
   mode_locked: false, force_prep: false, activeTab: "today", selectedDay: 1,
   days: [{ day: 1, title: "Ngày 1", items: [], reserve: [] }],
-  hotels: [],
+  hotels: [], emergencyContacts: [],
   checklist: [
     { id: "ck1", group: "Giấy tờ", text: "CCCD / giấy tờ tùy thân", done: false },
     { id: "ck2", group: "Giấy tờ", text: "Xác nhận đặt phòng / vé xe (nếu có)", done: false },
@@ -177,6 +178,10 @@ function normalizeState(parsed: any): PlanState {
     hotels: (Array.isArray(p.hotels) ? p.hotels : []).slice(0, 100).map((h: any) => ({
       id: safeText(h?.id, 100) || uid(), name: safeText(h?.name, 120),
       address: safeText(h?.address, 1000), phone: safeText(h?.phone, 40), map: safeText(h?.map, 1000),
+    })),
+    emergencyContacts: (Array.isArray(p.emergencyContacts) ? p.emergencyContacts : []).slice(0, 100).map((c: any) => ({
+      id: safeText(c?.id, 100) || uid(), name: safeText(c?.name, 120),
+      phone: safeText(c?.phone, 50), note: safeText(c?.note, 500),
     })),
     checklist: (Array.isArray(p.checklist) ? p.checklist : base.checklist).slice(0, 500).map((c: any) => ({
       id: safeText(c?.id, 100) || uid(), group: safeText(c?.group || "Khác", 60),
@@ -300,6 +305,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
   const [articleOpen, setArticleOpen] = useState<PublicArticle | null>(null);
   const [activityDraft, setActivityDraft] = useState<(Activity & { day: number }) | null>(null);
   const [hotelDraft, setHotelDraft] = useState<HotelStay | null>(null);
+  const [emergencyDraft, setEmergencyDraft] = useState<EmergencyContact | null>(null);
   const [outfitDraft, setOutfitDraft] = useState<Outfit | null>(null);
   const [expenseDraft, setExpenseDraft] = useState<Expense | null>(null);
   const [noteDraft, setNoteDraft] = useState<ContentNote | null>(null);
@@ -420,14 +426,29 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
     const next = Math.max(0, ...plan.days.map(d => d.day)) + 1;
     setPlan(prev => ({ ...prev, days: [...prev.days, { day: next, title: "Ngày " + next, items: [], reserve: [] }], selectedDay: next }));
   };
-  const deleteLastDay = () => {
+  const deleteDay = (dayNumber: number) => {
     if (plan.mode_locked || plan.days.length <= 1) return;
-    const removed = plan.days[plan.days.length - 1];
-    const prevDay = plan.days[plan.days.length - 2];
-    setPlan(prev => ({
-      ...prev, days: prev.days.slice(0, -2).concat([{ ...prevDay, reserve: [...prevDay.reserve, ...removed.items, ...removed.reserve] }]),
-      selectedDay: prevDay.day,
-    }));
+    const index = plan.days.findIndex(d => d.day === dayNumber);
+    if (index < 0 || !window.confirm("Xóa " + (plan.days[index]?.title || ("Ngày " + dayNumber)) + "? Các hoạt động sẽ được chuyển sang mục dự phòng của ngày liền kề.")) return;
+    setPlan(prev => {
+      const removed = prev.days.find(d => d.day === dayNumber);
+      if (!removed || prev.days.length <= 1) return prev;
+      const remaining = prev.days.filter(d => d.day !== dayNumber);
+      const destinationIndex = Math.max(0, index - 1);
+      const days = remaining.map((d, i) => {
+        const nextDay = i + 1;
+        const title = d.title === "Ngày " + d.day ? "Ngày " + nextDay : d.title;
+        return {
+          ...d, day: nextDay, title,
+          reserve: i === destinationIndex ? [...d.reserve, ...removed.items, ...removed.reserve] : d.reserve,
+        };
+      });
+      const outfits = prev.outfits.map(o => ({
+        ...o,
+        day: o.day === dayNumber ? destinationIndex + 1 : o.day > dayNumber ? o.day - 1 : o.day,
+      }));
+      return { ...prev, days, outfits, selectedDay: destinationIndex + 1 };
+    });
   };
   const renameDay = (dayNumber: number) => {
     if (plan.mode_locked) return;
@@ -477,6 +498,12 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
     ...prev, selectedPlaceIds: prev.selectedPlaceIds.includes(id) ? prev.selectedPlaceIds.filter(x => x !== id) : [...prev.selectedPlaceIds, id],
   }));
   const addHotel = () => setHotelDraft({ id: uid(), name: "", address: "", phone: "", map: "" });
+  const addEmergencyContact = () => setEmergencyDraft({ id: uid(), name: "", phone: "", note: "" });
+  const saveEmergencyContact = () => {
+    if (!emergencyDraft || !emergencyDraft.name.trim() || !emergencyDraft.phone.trim()) { setError("Nhập tên liên hệ và số điện thoại."); return; }
+    setPlan(prev => ({ ...prev, emergencyContacts: prev.emergencyContacts.some(c => c.id === emergencyDraft.id) ? prev.emergencyContacts.map(c => c.id === emergencyDraft.id ? emergencyDraft : c) : [...prev.emergencyContacts, emergencyDraft] }));
+    setEmergencyDraft(null); setError("");
+  };
   const saveHotel = () => {
     if (!hotelDraft || !hotelDraft.name.trim()) { setError("Nhập tên nơi lưu trú."); return; }
     setPlan(prev => ({ ...prev, hotels: prev.hotels.some(h => h.id === hotelDraft.id) ? prev.hotels.map(h => h.id === hotelDraft.id ? hotelDraft : h) : [...prev.hotels, hotelDraft] }));
@@ -708,7 +735,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
                 <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
                   {weather.map(p => <button key={p.location.id} type="button" onClick={() => setWeatherLocation(p.location.id)} className={"shrink-0 rounded-xl px-3 py-2 text-xs font-bold " + (weatherLocation === p.location.id ? "bg-emerald-900 text-white" : "bg-stone-100 text-stone-700")}>{p.location.shortName || p.location.name}</button>)}
                 </div>
-                {weatherLoading ? <p className="mt-4 text-xs text-stone-500">Đang tải dữ liệu dự báo…</p> : weatherError && !selectedWeather ? <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{weatherError}</p> : weatherCurrent ? <>
+                {weatherLoading ? <p className="mt-4 text-xs text-stone-500">Đang tải dữ liệu dự báo…</p> : !selectedWeather?.success ? <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{weatherError || selectedWeather?.error || "Chưa có dữ liệu thời tiết cho khu vực này."}</p> : weatherCurrent ? <>
                   <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                     <div className="rounded-xl bg-[#edf7f0] p-3"><CloudSun className="h-5 w-5 text-emerald-800" /><p className="mt-2 text-[11px] text-stone-600">{weatherCurrent.conditionText || "Hiện tại"}</p><b className="text-2xl text-[#1b4332]">{weatherCurrent.temperature ?? "—"}°C</b><p className="text-[10px] text-stone-500">Cảm giác {weatherCurrent.apparentTemperature ?? "—"}°C</p></div>
                     <div className="rounded-xl bg-stone-50 p-3"><p className="text-[11px] text-stone-500">Độ ẩm</p><b className="mt-2 block text-xl">{weatherCurrent.humidity ?? "—"}%</b></div>
@@ -770,7 +797,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
                   { id: "reserve" as const, label: "Dự phòng (" + allReserved + ")" },
                 ].map(s => <button key={s.id} type="button" onClick={() => setScheduleSection(s.id)} className={"rounded-xl px-3 py-2 text-xs font-bold " + (scheduleSection === s.id ? "bg-emerald-100 text-emerald-950" : "bg-stone-100 text-stone-600")}>{s.label}</button>)}
                 {!plan.mode_locked && <button type="button" className={buttonClass} onClick={() => renameDay(plan.selectedDay)}><Pencil className="h-3.5 w-3.5" /> Đổi tên ngày</button>}
-                {!plan.mode_locked && plan.days.length > 1 && <button type="button" className={buttonClass} onClick={deleteLastDay}><Trash2 className="h-3.5 w-3.5" /> Xóa ngày cuối</button>}
+                {!plan.mode_locked && plan.days.length > 1 && <button type="button" className={buttonClass} onClick={() => deleteDay(plan.selectedDay)}><Trash2 className="h-3.5 w-3.5" /> Xóa ngày đang chọn</button>}
               </div>
             </section>
 
@@ -873,6 +900,17 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
                 {renderHotelForm()}
                 {plan.hotels.map(h => <article key={h.id} className="mt-3 rounded-xl border border-stone-100 bg-stone-50 p-3"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><b className="text-sm">{h.name}</b><p className="mt-1 whitespace-pre-line text-xs text-stone-600">{h.address || "Chưa nhập địa chỉ"}</p>{h.phone && <a href={"tel:" + h.phone} className="mt-1 inline-block text-xs font-bold text-emerald-800">{h.phone}</a>}</div>{!plan.mode_locked && <div className="flex gap-1"><button type="button" className={buttonClass} onClick={() => setHotelDraft(clone(h))}><Pencil className="h-3.5 w-3.5" /></button><button type="button" className={buttonClass} onClick={() => setPlan(prev => ({ ...prev, hotels: prev.hotels.filter(x => x.id !== h.id) }))}><Trash2 className="h-3.5 w-3.5" /></button></div>}</div><div className="mt-3 flex flex-wrap gap-2"><button type="button" className={buttonClass} onClick={() => { if (navigator.clipboard?.writeText) void navigator.clipboard.writeText(h.address); setNotice("Đã sao chép địa chỉ lưu trú nếu trình duyệt cho phép."); }}>Sao chép địa chỉ</button><a className={buttonClass} target="_blank" rel="noreferrer" href={h.map && /^https:\/\/(www\.)?google\./i.test(h.map) ? h.map : "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(h.address)}>Mở bản đồ</a></div></article>)}
                 {!plan.hotels.length && <p className="mt-3 rounded-xl bg-stone-50 p-4 text-xs text-stone-500">Chưa thêm nơi lưu trú.</p>}
+              </section>
+
+              <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-black text-[#1b4332]">Số liên hệ khẩn cấp</h2><p className="mt-1 text-xs text-stone-500">Tự lưu số của người thân, nơi lưu trú, đơn vị vận chuyển hoặc cơ sở y tế đã xác minh. Không tự động điền số địa phương chưa kiểm chứng.</p></div>{!plan.mode_locked && <button type="button" className={softClass} onClick={addEmergencyContact}><Plus className="h-4 w-4" /> Thêm liên hệ</button>}</div>
+                {emergencyDraft && <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
+                  <label className="block text-xs font-bold text-stone-600">Tên liên hệ<input className={fieldClass + " mt-1"} value={emergencyDraft.name} onChange={e => setEmergencyDraft({ ...emergencyDraft, name: e.target.value })} placeholder="Ví dụ: Người thân / homestay / cơ sở y tế" /></label>
+                  <div className="grid sm:grid-cols-2 gap-2"><label className="block text-xs font-bold text-stone-600">Số điện thoại<input className={fieldClass + " mt-1"} value={emergencyDraft.phone} onChange={e => setEmergencyDraft({ ...emergencyDraft, phone: e.target.value })} /></label><label className="block text-xs font-bold text-stone-600">Ghi chú<input className={fieldClass + " mt-1"} value={emergencyDraft.note} onChange={e => setEmergencyDraft({ ...emergencyDraft, note: e.target.value })} placeholder="Địa chỉ / thời điểm liên hệ" /></label></div>
+                  <div className="flex justify-end gap-2"><button type="button" className={buttonClass} onClick={() => setEmergencyDraft(null)}>Hủy</button><button type="button" className={primaryClass} onClick={saveEmergencyContact}>Lưu liên hệ</button></div>
+                </div>}
+                {plan.emergencyContacts.map(c => <div key={c.id} className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-stone-50 p-3"><div className="min-w-0"><b className="text-xs">{c.name}</b><p className="text-xs text-stone-600">{c.note}</p><a className="text-xs font-bold text-emerald-800 underline" href={"tel:" + c.phone}>{c.phone}</a></div>{!plan.mode_locked && <div className="flex gap-1"><button type="button" className={buttonClass} onClick={() => setEmergencyDraft(clone(c))}><Pencil className="h-3.5 w-3.5" /></button><button type="button" className={buttonClass} onClick={() => setPlan(prev => ({ ...prev, emergencyContacts: prev.emergencyContacts.filter(x => x.id !== c.id) }))}><Trash2 className="h-3.5 w-3.5" /></button></div>}</div>)}
+                {!plan.emergencyContacts.length && !emergencyDraft && <p className="mt-3 text-xs text-stone-500">Chưa lưu số liên hệ. Hãy tự thêm số đã xác minh trước chuyến đi.</p>}
               </section>
 
               <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
