@@ -63,6 +63,8 @@ type PublicArticle = {
 
 const STORAGE_KEY = "xedimocchau_travel_plan_demo_v1";
 const LEGACY_KEY = "mocchau_travel_plan_studio_v1";
+const MAP_CACHE_KEY = "xedimocchau_travel_plan_map_cache_v1";
+const ARTICLES_CACHE_KEY = "xedimocchau_travel_plan_articles_cache_v1";
 const DB_NAME = "XeDiMocChauTravelPlan";
 const DB_STORE = "travel_plan_state";
 const MAP_URL = "/#map";
@@ -115,6 +117,13 @@ const vietnamToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho
 const fmtDate = (value: string) => value ? new Date(value + "T12:00:00+07:00").toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Ho_Chi_Minh" }) : "Chưa chọn";
 const money = (value: number) => new Intl.NumberFormat("vi-VN").format(Math.round(value || 0)) + "đ";
 const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+const planFingerprint = (state: PlanState) => {
+  const copy = clone(state);
+  delete copy.activeTab;
+  delete copy.selectedDay;
+  delete copy._travelPlanSavedAt;
+  return JSON.stringify(copy);
+};
 const fieldClass = "w-full min-h-11 rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-sm text-stone-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/10";
 const buttonClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-bold text-stone-700 transition-colors hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50";
 const primaryClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#1b4332] px-4 py-2 text-xs font-bold text-white transition-colors hover:bg-emerald-900 disabled:cursor-not-allowed disabled:opacity-50";
@@ -290,9 +299,11 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
   const [places, setPlaces] = useState<PublicPlace[]>([]);
   const [placesLoading, setPlacesLoading] = useState(true);
   const [placesError, setPlacesError] = useState("");
+  const [placesCached, setPlacesCached] = useState(false);
   const [articles, setArticles] = useState<PublicArticle[]>([]);
   const [articlesLoading, setArticlesLoading] = useState(true);
   const [articlesError, setArticlesError] = useState("");
+  const [articlesCached, setArticlesCached] = useState(false);
   const [weather, setWeather] = useState<WeatherPayload[]>([]);
   const [weatherLoading, setWeatherLoading] = useState(true);
   const [weatherError, setWeatherError] = useState("");
@@ -313,6 +324,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
   const [newCheckGroup, setNewCheckGroup] = useState("Khác");
   const [restorePreview, setRestorePreview] = useState<PlanState | null>(null);
   const [restoreUndo, setRestoreUndo] = useState<PlanState | null>(null);
+  const [restoreUndoFingerprint, setRestoreUndoFingerprint] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const restoreInput = useRef<HTMLInputElement>(null);
@@ -352,6 +364,14 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
   }, []);
 
   useEffect(() => {
+    if (!restoreUndo || !restoreUndoFingerprint) return;
+    if (planFingerprint(plan) !== restoreUndoFingerprint) {
+      setRestoreUndo(null);
+      setRestoreUndoFingerprint("");
+    }
+  }, [plan, restoreUndo, restoreUndoFingerprint]);
+
+  useEffect(() => {
     if (!ready) return;
     const snapshot = { ...clone(plan), _travelPlanSavedAt: Date.now() };
     let localSaved = false;
@@ -373,10 +393,10 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
     setPlacesError(""); setArticlesError(""); setWeatherError("");
     const tasks = [
       fetch("/api/map/places", { cache: "no-store", headers: { Accept: "application/json" } })
-        .then(async r => { if (!r.ok) throw new Error("HTTP " + r.status); const data = await r.json(); if (!Array.isArray(data)) throw new Error("Dữ liệu bản đồ không đúng định dạng."); setPlaces(data); })
+        .then(async r => { if (!r.ok) throw new Error("HTTP " + r.status); const data = await r.json(); if (!Array.isArray(data)) throw new Error("Dữ liệu bản đồ không đúng định dạng."); setPlaces(data); setPlacesCached(false); try { localStorage.setItem(MAP_CACHE_KEY, JSON.stringify(data)); } catch { /* cache is optional */ } })
         .catch(e => setPlacesError("Chưa tải được dữ liệu bản đồ: " + (e?.message || "Lỗi kết nối"))).finally(() => setPlacesLoading(false)),
       fetch("/api/map/content?kind=articles", { cache: "no-store", headers: { Accept: "application/json" } })
-        .then(async r => { if (!r.ok) throw new Error("HTTP " + r.status); const data = await r.json(); if (!Array.isArray(data?.items)) throw new Error("Dữ liệu bài viết không đúng định dạng."); setArticles(data.items.filter((a: any) => a && !a.isDeleted && a.isPublished !== false)); })
+        .then(async r => { if (!r.ok) throw new Error("HTTP " + r.status); const data = await r.json(); if (!Array.isArray(data?.items)) throw new Error("Dữ liệu bài viết không đúng định dạng."); setArticles(data.items.filter((a: any) => a && !a.isDeleted && a.isPublished !== false)); setArticlesCached(false); try { localStorage.setItem(ARTICLES_CACHE_KEY, JSON.stringify(data.items)); } catch { /* cache is optional */ } })
         .catch(e => setArticlesError("Chưa tải được bài viết CMS: " + (e?.message || "Lỗi kết nối"))).finally(() => setArticlesLoading(false)),
       Promise.allSettled(["moc-chau-center", "nong-truong", "van-ho"].map(async location => {
         const r = await fetch("/api/weather?location=" + encodeURIComponent(location), { cache: "no-store", headers: { Accept: "application/json" } });
@@ -392,7 +412,17 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
     ];
     await Promise.all(tasks);
   };
-  useEffect(() => { void refreshPublicData(); }, []);
+  useEffect(() => {
+    try {
+      const cachedPlaces = JSON.parse(localStorage.getItem(MAP_CACHE_KEY) || "null");
+      if (Array.isArray(cachedPlaces)) { setPlaces(cachedPlaces); setPlacesCached(true); }
+    } catch { /* ignore malformed cache */ }
+    try {
+      const cachedArticles = JSON.parse(localStorage.getItem(ARTICLES_CACHE_KEY) || "null");
+      if (Array.isArray(cachedArticles)) { setArticles(cachedArticles.filter((a: any) => a && !a.isDeleted && a.isPublished !== false)); setArticlesCached(true); }
+    } catch { /* ignore malformed cache */ }
+    void refreshPublicData();
+  }, []);
 
   const updateProfile = <K extends keyof PlanState["profile"],>(key: K, value: PlanState["profile"][K]) => {
     setPlan(prev => ({ ...prev, profile: { ...prev.profile, [key]: value } }));
@@ -571,14 +601,16 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
   const applyRestore = () => {
     if (!restorePreview) return;
     if (!window.confirm("Khôi phục sẽ thay toàn bộ kế hoạch Travel Plan trên thiết bị này. Bản hiện tại được giữ để có thể hoàn tác. Tiếp tục?")) return;
+    const restored = { ...normalizeState(restorePreview), welcomed: true, activeTab: "today" as const };
     setRestoreUndo(clone(plan));
-    setPlan({ ...normalizeState(restorePreview), welcomed: true, activeTab: "today" }); setActiveTab("today");
+    setRestoreUndoFingerprint(planFingerprint(restored));
+    setPlan(restored); setActiveTab("today");
     setRestorePreview(null);
     setNotice("Đã khôi phục bản sao lưu. Có thể hoàn tác trong tab Chuẩn bị.");
   };
   const undoRestore = () => {
     if (!restoreUndo) return;
-    setPlan(normalizeState(restoreUndo)); setRestoreUndo(null);
+    setPlan(normalizeState(restoreUndo)); setRestoreUndo(null); setRestoreUndoFingerprint("");
     setNotice("Đã hoàn tác lần khôi phục gần nhất.");
   };
   const dayLabel = (date: string) => date ? new Date(date + "T12:00:00+07:00").toLocaleDateString("vi-VN", { weekday: "short", timeZone: "Asia/Ho_Chi_Minh" }) : "";
@@ -817,7 +849,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
                 <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
                   {[["all", "Tất cả"], ["sight", "Điểm du lịch"], ["food", "Ăn uống"], ["stay", "Lưu trú"], ["farm", "Farm"], ["cafe", "Cà phê"]].map(([id, label]) => <button key={id} type="button" onClick={() => setPlaceFilter(id)} className={"shrink-0 rounded-xl px-3 py-2 text-xs font-bold " + (placeFilter === id ? "bg-emerald-900 text-white" : "bg-stone-100 text-stone-600")}>{label}</button>)}
                 </div>
-                {placesError && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{placesError}</p>}
+                {placesError && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{placesError}{placesCached ? " Đang dùng bản lưu trên thiết bị; thông tin có thể cũ." : ""}</p>}{placesCached && !placesError && <p className="mt-2 text-[10px] text-stone-400">Đang có bản lưu cục bộ để dự phòng khi mất kết nối.</p>}
                 {placesLoading ? <p className="mt-4 text-xs text-stone-500">Đang tải địa điểm công khai…</p> : filteredPlaces.length ? <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
                   {filteredPlaces.map(p => <article key={p.id} className="rounded-2xl border border-stone-100 bg-stone-50 p-3"><div className="flex gap-3">{p.photos?.[0]?.url && <img src={p.photos[0].url} alt={p.name} loading="lazy" className="h-20 w-24 rounded-xl object-cover" />}<div className="min-w-0 flex-1"><span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">{groupLabel(p.category)}</span><h4 className="mt-1 font-extrabold text-sm">{p.name}</h4><p className="mt-1 line-clamp-3 text-xs text-stone-600">{p.description || "Chưa có mô tả."}</p></div></div>
                     {p.condition && <p className="mt-2 text-xs text-stone-600"><b>Mùa / điều kiện:</b> {p.condition}</p>}
@@ -851,7 +883,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
             </section>
             {contentSection === "articles" && <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
               <div className="flex items-center justify-between gap-2"><h3 className="font-black text-[#1b4332]">Bài viết từ CMS website</h3><button type="button" className={buttonClass} onClick={() => void refreshPublicData()} disabled={articlesLoading}><RefreshCw className={"h-3.5 w-3.5 " + (articlesLoading ? "animate-spin" : "")} /> Tải lại</button></div>
-              {articlesError && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{articlesError}</p>}
+              {articlesError && <p className="mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{articlesError}{articlesCached ? " Đang dùng bản lưu trên thiết bị; nội dung có thể cũ." : ""}</p>}{articlesCached && !articlesError && <p className="mt-2 text-[10px] text-stone-400">Có bản lưu cục bộ để đọc khi mất kết nối.</p>}
               {articlesLoading ? <p className="mt-4 text-xs text-stone-500">Đang tải bài viết…</p> : articles.length ? <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
                 {articles.map(a => <button key={a.id} type="button" onClick={() => setArticleOpen(a)} className="rounded-2xl border border-stone-100 bg-stone-50 p-4 text-left transition-colors hover:border-emerald-200 hover:bg-emerald-50/50"><span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">{a.categoryLabel || a.category || "Cẩm nang"} {a.readTime ? " · " + a.readTime : ""}</span><b className="mt-2 block text-sm text-stone-900">{a.title}</b><p className="mt-2 line-clamp-3 text-xs leading-relaxed text-stone-600">{a.excerpt || "Mở bài viết để xem nội dung."}</p><span className="mt-3 inline-flex items-center gap-1 text-xs font-bold text-emerald-800">Đọc nội dung <ChevronRight className="h-3.5 w-3.5" /></span></button>)}
               </div> : <p className="mt-4 rounded-xl bg-stone-50 p-5 text-center text-xs text-stone-500">CMS hiện chưa trả về bài viết công khai cho Travel Plan.</p>}
