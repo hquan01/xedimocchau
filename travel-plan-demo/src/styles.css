@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@source "../../src/components/TravelPlanStudio.tsx";
+@source "./TravelPlanStudio.tsx";
 @source "./main.tsx";
 
 :root {
