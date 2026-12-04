@@ -525,7 +525,7 @@ export default function TravelPlanStudio({
               it.id === editingItemId
                 ? {
                     ...it,
-                    time: formTime || "08:00",
+                    time: formTime || "",
                     title: formTitle.trim(),
                     location: formLocation.trim() || "Mộc Châu",
                     cost: costVal,
@@ -541,7 +541,7 @@ export default function TravelPlanStudio({
             ...d.items,
             {
               id: uid("item"),
-              time: formTime || "08:00",
+              time: formTime || "",
               title: formTitle.trim(),
               location: formLocation.trim() || "Mộc Châu",
               cost: costVal,
@@ -1519,7 +1519,7 @@ export default function TravelPlanStudio({
                 Thả nhanh 1 chạm
               </h3>
               <p className="text-xs text-stone-600 mt-0.5">
-                Chạm để thêm ngay vào Ngày {activeDayIndex + 1} cùng mẹo & giá dự kiến.
+                Chọn điểm đã công khai trên bản đồ website để thêm vào Ngày {activeDayIndex + 1}. Giá và giờ không có dữ liệu sẽ không tự suy đoán.
               </p>
             </div>
 
