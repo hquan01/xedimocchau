@@ -82,6 +82,7 @@ export function useFirebaseSync() {
   const [blockedSeats, setBlockedSeats] = useState<BlockedSeat[]>(() => getLocalList<BlockedSeat>("blocked_seats", []));
   const [users, setUsers] = useState<User[]>([]);
   const serverMembersRef = useRef<NonNullable<Awaited<ReturnType<typeof fetchAdminStateApi>>["members"]>>([]);
+  const legacyBookingBootstrapDoneRef = useRef(false);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [vehicles, setVehicles] = useState<VehicleItem[]>(INITIAL_VEHICLES);
   const [tripOps, setTripOps] = useState<Record<string, TripOperationConfig>>({});
@@ -239,6 +240,24 @@ export function useFirebaseSync() {
           const rows = snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Booking);
           setAllBookings(prev => mergeBookingsPreferServer(rows, prev.filter(b => Boolean(b.ticketCode||b.charterRequestCode))));
           setBookings(prev => mergeBookingsPreferServer(rows, prev.filter(b => Boolean(b.ticketCode||b.charterRequestCode))));
+
+          // The admin UI still receives older bookings from Firestore. Copy missing records
+          // into the encrypted server store so every later payment/dispatch mutation has one source of truth.
+          if (rows.length > 0 && !legacyBookingBootstrapDoneRef.current) {
+            legacyBookingBootstrapDoneRef.current = true;
+            void (async () => {
+              for (let start = 0; start < rows.length; start += 100) {
+                await bootstrapSyncAdminApi({ bookings: rows.slice(start, start + 100) });
+              }
+              const state = await fetchAdminStateApi();
+              const synced = state.bookings || [];
+              setAllBookings(prev => mergeBookingsPreferServer(prev, synced));
+              setBookings(prev => mergeBookingsPreferServer(prev, synced));
+            })().catch(error => {
+              legacyBookingBootstrapDoneRef.current = false;
+              console.warn("[ServerSync] Legacy bookings could not be migrated yet:", error);
+            });
+          }
         },
         onBookingError
       );
