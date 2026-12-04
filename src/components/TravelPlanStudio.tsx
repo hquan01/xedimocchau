@@ -848,7 +848,7 @@ export default function TravelPlanStudio({
             if (innerY > maxCardY - 40) break;
             ctx.fillStyle = pal.accent;
             ctx.font = "800 27px JetBrains Mono, monospace";
-            ctx.fillText(item.time || "08:00", 112, innerY);
+            ctx.fillText(item.time || "Chưa xếp", 112, innerY);
 
             ctx.fillStyle = pal.textPrimary;
             ctx.font = "700 29px Inter, system-ui, sans-serif";
