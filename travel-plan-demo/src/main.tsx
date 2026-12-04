@@ -6,6 +6,31 @@ import "./styles.css";
 const MAIN_SITE="https://xedimocchau.com";
 const STORAGE_KEY="moc_chau_travel_plan_demo_v2";
 const BACKUP_FORMAT="travel-plan-moc-chau-demo-v1";
+const DB_NAME="MocChauTravelPlanDemoDB";
+const DB_STORE="plans";
+const RECOVERY_KEY=STORAGE_KEY+"_recovery_v1";
+function openDemoDB():Promise<IDBDatabase|null>{
+ return new Promise(resolve=>{
+  try{
+   if(!("indexedDB" in window)){resolve(null);return;}
+   const req=window.indexedDB.open(DB_NAME,1);
+   req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains(DB_STORE))db.createObjectStore(DB_STORE);};
+   req.onsuccess=()=>resolve(req.result);
+   req.onerror=()=>resolve(null);
+   req.onblocked=()=>resolve(null);
+  }catch{resolve(null);}
+ });
+}
+function readDemoDB(db:IDBDatabase):Promise<unknown>{
+ return new Promise(resolve=>{
+  try{const req=db.transaction(DB_STORE,"readonly").objectStore(DB_STORE).get("current");req.onsuccess=()=>resolve(req.result??null);req.onerror=()=>resolve(null);}catch{resolve(null);}
+ });
+}
+function writeDemoDB(db:IDBDatabase,plan:Plan):Promise<boolean>{
+ return new Promise(resolve=>{
+  try{const tx=db.transaction(DB_STORE,"readwrite");tx.objectStore(DB_STORE).put(plan,"current");tx.oncomplete=()=>resolve(true);tx.onerror=()=>resolve(false);tx.onabort=()=>resolve(false);}catch{resolve(false);}
+ });
+}
 const GROUPS=["Giấy tờ","Tiền & thanh toán","Mạng & ứng dụng","Quần áo","Quay chụp","Thuốc & cá nhân"];
 const CATS:Record<string,string>={sight:"Điểm tham quan",season:"Điểm theo mùa",stay:"Homestay",hotel:"Khách sạn",farm:"Nông trại",food:"Ăn uống",cafe:"Quán cà phê",resort:"Resort",camp:"Camping",village:"Bản làng",cloud:"Săn mây",orchard:"Vườn quả",garden:"Vườn hoa",nightmarket:"Chợ đêm",walk:"Phố đi bộ",tourpark:"Khu du lịch",cave:"Hang động",viewpoint:"Ngắm cảnh",culture:"Văn hóa",forest:"Rừng thông",waterfall:"Thác nước",tea:"Đồi chè",bridge:"Cầu kính"};
 type Place={id:string;name:string;category:string;lat:number;lng:number;description?:string;highlights?:string;price?:string;hours?:string;source?:string;photos?:{url:string;caption?:string}[]};
@@ -25,16 +50,17 @@ function initialPlan():Plan{
  return {title:"Khám phá Mộc Châu",startDate:"",endDate:"",people:2,days:[{id:uid(),title:"Ngày 1",items:[]},{id:uid(),title:"Ngày 2",items:[]}],checklist:rows.map(r=>({id:uid(),label:r[0],group:r[1],done:false})),expenses:[],content:[]};
 }
 function validPlan(v:any):v is Plan{return !!v&&typeof v==="object"&&typeof v.title==="string"&&typeof v.startDate==="string"&&typeof v.endDate==="string"&&Number.isInteger(v.people)&&v.people>=1&&v.people<=50&&Array.isArray(v.days)&&v.days.length>=1&&v.days.length<=14&&v.days.every((d:any)=>d&&typeof d.id==="string"&&typeof d.title==="string"&&Array.isArray(d.items)&&d.items.every((x:any)=>x&&typeof x.id==="string"&&typeof x.title==="string"&&typeof x.time==="string"&&typeof x.note==="string"&&(x.cost==null||(typeof x.cost==="number"&&Number.isFinite(x.cost)&&x.cost>=0))))&&Array.isArray(v.checklist)&&v.checklist.every((x:any)=>x&&typeof x.id==="string"&&typeof x.label==="string"&&typeof x.group==="string"&&typeof x.done==="boolean")&&Array.isArray(v.expenses)&&v.expenses.every((x:any)=>x&&typeof x.id==="string"&&typeof x.label==="string"&&typeof x.amount==="number"&&Number.isFinite(x.amount)&&x.amount>=0)&&Array.isArray(v.content)&&v.content.every((x:any)=>x&&typeof x.id==="string"&&typeof x.title==="string"&&typeof x.body==="string");}
-function readPlan(){try{const raw=localStorage.getItem(STORAGE_KEY);if(!raw)return{plan:initialPlan(),warning:""};const p=JSON.parse(raw);return validPlan(p)?{plan:p,warning:""}:{plan:initialPlan(),warning:"Dữ liệu lưu cũ không đúng định dạng. Chưa ghi đè dữ liệu cũ; hãy khôi phục từ JSON nếu cần."};}catch{return{plan:initialPlan(),warning:"Không đọc được dữ liệu cũ. Chưa ghi đè dữ liệu trên trình duyệt."};}}
+function readPlan(){try{const raw=localStorage.getItem(STORAGE_KEY);if(!raw)return{plan:initialPlan(),warning:"",recoveryRaw:""};const p=JSON.parse(raw);return validPlan(p)?{plan:p,warning:"",recoveryRaw:""}:{plan:initialPlan(),warning:"Dữ liệu lưu cũ không đúng định dạng. Đã giữ bản gốc để có thể phục hồi.",recoveryRaw:raw};}catch{let raw="";try{raw=localStorage.getItem(STORAGE_KEY)||"";}catch{}return{plan:initialPlan(),warning:"Không đọc được dữ liệu cũ. Đã giữ nguyên bản gốc để có thể phục hồi.",recoveryRaw:raw};}}
 function mapUrl(placeId?:string){const u=new URL("/ban-do-du-lich/",MAIN_SITE);if(placeId)u.searchParams.set("place",placeId);return u.toString();}
 function sortItems(items:Item[]){return [...items].sort((a,b)=>!a.time&&!b.time?a.title.localeCompare(b.title,"vi"):!a.time?1:!b.time?-1:a.time.localeCompare(b.time));}
 
 function App(){
- const [initial]=useState(readPlan);
- const [plan,setPlan]=useState<Plan>(initial.plan);
- const [saveStatus,setSaveStatus]=useState<"saved"|"error">(initial.warning?"error":"saved");
- const [saveError,setSaveError]=useState(initial.warning);
- const preserveInitial=useRef(Boolean(initial.warning));
+ const [plan,setPlan]=useState<Plan>(()=>initialPlan());
+ const [storageReady,setStorageReady]=useState(false);
+ const [saveStatus,setSaveStatus]=useState<"loading"|"saved"|"error">("loading");
+ const [storageMode,setStorageMode]=useState<"IndexedDB"|"localStorage">("IndexedDB");
+ const [saveError,setSaveError]=useState("");
+ const recoveryRaw=useRef("");
  const [tab,setTab]=useState<"today"|"itinerary"|"content"|"prepare">("today");
  const [places,setPlaces]=useState<Place[]>([]);
  const [mapLoading,setMapLoading]=useState(true);
@@ -55,7 +81,41 @@ function App(){
  const [toast,setToast]=useState("");
  const notify=(s:string)=>{setToast(s);window.setTimeout(()=>setToast(""),2400);};
 
- useEffect(()=>{if(preserveInitial.current){preserveInitial.current=false;return;}try{localStorage.setItem(STORAGE_KEY,JSON.stringify(plan));setSaveStatus("saved");setSaveError("");}catch{setSaveStatus("error");setSaveError("Không lưu được dữ liệu vào trình duyệt. Hãy tải file JSON sao lưu ngay.");}},[plan]);
+ useEffect(()=>{
+  let live=true;
+  (async()=>{
+   const db=await openDemoDB();
+   if(db){
+    const saved=await readDemoDB(db);db.close();
+    if(live&&validPlan(saved)){setPlan(saved);setStorageMode("IndexedDB");setSaveStatus("saved");setStorageReady(true);return;}
+   }
+   const fallback=readPlan();
+   if(live){
+    setPlan(fallback.plan);setSaveError(fallback.warning);recoveryRaw.current=fallback.recoveryRaw;
+    setStorageMode("localStorage");setSaveStatus(fallback.warning?"error":"saved");setStorageReady(true);
+   }
+  })();
+  return()=>{live=false;};
+ },[]);
+ useEffect(()=>{
+  if(!storageReady)return;
+  let live=true;
+  (async()=>{
+   let idbSaved=false;
+   const db=await openDemoDB();
+   if(db){idbSaved=await writeDemoDB(db,plan);db.close();}
+   let localSaved=false;
+   try{
+    if(recoveryRaw.current){localStorage.setItem(RECOVERY_KEY,recoveryRaw.current);recoveryRaw.current="";}
+    localStorage.setItem(STORAGE_KEY,JSON.stringify(plan));localSaved=true;
+   }catch{}
+   if(!live)return;
+   if(idbSaved){setStorageMode("IndexedDB");setSaveStatus("saved");setSaveError("Đã lưu trong IndexedDB và có bản dự phòng trên trình duyệt.");}
+   else if(localSaved){setStorageMode("localStorage");setSaveStatus("saved");setSaveError("IndexedDB không khả dụng; đang dùng localStorage dự phòng trên thiết bị này.");}
+   else{setSaveStatus("error");setSaveError("Không lưu được dữ liệu trong IndexedDB hoặc localStorage. Hãy tải file JSON sao lưu ngay.");}
+  })();
+  return()=>{live=false;};
+ },[plan,storageReady]);
  useEffect(()=>{if(undo&&undo.after!==JSON.stringify(plan))setUndo(null);},[plan]);
  const loadPlaces=async()=>{setMapLoading(true);setMapError("");try{const r=await fetch("/api/map/places",{cache:"no-store",headers:{Accept:"application/json"}});if(!r.ok)throw new Error("Không tải được bản đồ (HTTP "+r.status+").");const d=await r.json();if(!Array.isArray(d))throw new Error("Dữ liệu bản đồ không đúng định dạng.");setPlaces(d.filter((p:any)=>p&&typeof p.id==="string"&&typeof p.name==="string"&&typeof p.category==="string"&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)));}catch(e){setMapError(e instanceof Error?e.message:"Không tải được bản đồ.");}finally{setMapLoading(false);}};
  useEffect(()=>{void loadPlaces();},[]);
@@ -97,7 +157,7 @@ function App(){
  {tab==="prepare"&&<div className="space-y-4"><section className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5"><div className="flex items-center gap-2"><Backpack className="text-emerald-800"/><div><h2 className="font-black text-[#17382b]">Chuẩn bị chuyến đi</h2><p className="text-[11px] text-stone-500">Thiết lập thời gian, số người và thông tin hành trình.</p></div></div><div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="text-xs font-bold text-stone-600">Tên chuyến đi<input value={plan.title} onChange={e=>setPlan(p=>({...p,title:e.target.value}))} className="mt-1 w-full rounded-xl border border-stone-200 p-3 text-sm font-semibold text-stone-800"/></label><label className="text-xs font-bold text-stone-600">Số người<input type="number" min="1" max="50" value={plan.people} onChange={e=>setPlan(p=>({...p,people:Math.max(1,Math.min(50,Number(e.target.value)||1))}))} className="mt-1 w-full rounded-xl border border-stone-200 p-3 text-sm font-semibold text-stone-800"/></label><label className="text-xs font-bold text-stone-600">Ngày khởi hành<input type="date" value={plan.startDate} onChange={e=>setPlan(p=>({...p,startDate:e.target.value}))} className="mt-1 w-full rounded-xl border border-stone-200 p-3 text-sm font-semibold text-stone-800"/></label><label className="text-xs font-bold text-stone-600">Ngày kết thúc<input type="date" min={plan.startDate||undefined} value={plan.endDate} onChange={e=>setPlan(p=>({...p,endDate:e.target.value}))} className="mt-1 w-full rounded-xl border border-stone-200 p-3 text-sm font-semibold text-stone-800"/></label></div></section>
  <section className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-black text-[#17382b]">DANH SÁCH HÀNH LÝ</h3><p className="mt-1 text-[11px] text-stone-500">{completed}/{plan.checklist.length} mục đã chuẩn bị · {progress}%</p></div><button onClick={()=>setNewCheck({label:"",group:GROUPS[0]})} className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-[#1b4332] px-3 text-xs font-bold text-white"><Plus size={14}/> Thêm mục</button></div><div className="mt-3 h-2 overflow-hidden rounded-full bg-stone-100"><div className="h-full rounded-full bg-emerald-600 transition-all" style={{width:progress+"%"}}/></div><div className="mt-3 grid gap-2 sm:grid-cols-2">{GROUPS.map(g=><div key={g} className="rounded-2xl bg-stone-50 p-3"><h4 className="text-xs font-black text-emerald-900">{g}</h4><div className="mt-2 space-y-2">{plan.checklist.filter(x=>x.group===g).map(x=><label key={x.id} className="flex items-start gap-2 text-xs text-stone-700"><input type="checkbox" checked={x.done} onChange={e=>setPlan(p=>({...p,checklist:p.checklist.map(y=>y.id===x.id?{...y,done:e.target.checked}:y)}))} className="mt-0.5 accent-emerald-700"/><span className={x.done?"line-through text-stone-400":""}>{x.label}</span><button type="button" onClick={e=>{e.preventDefault();setPlan(p=>({...p,checklist:p.checklist.filter(y=>y.id!==x.id)}));}} className="ml-auto text-stone-400"><X size={13}/></button></label>)}{!plan.checklist.some(x=>x.group===g)&&<p className="text-[10px] text-stone-400">Chưa có mục.</p>}</div></div>)}</div></section>
  <section className="rounded-3xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5"><div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-black text-[#17382b]">CHI PHÍ ĐÃ GHI NHẬN</h3><p className="mt-1 text-[11px] text-stone-500">Chỉ tính khoản bạn tự nhập, không phải báo giá của địa điểm.</p></div><button onClick={()=>setNewExpense({label:"",amount:"",note:""})} className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-[#1b4332] px-3 text-xs font-bold text-white"><Plus size={14}/> Thêm chi phí</button></div><div className="mt-3 flex items-center justify-between rounded-2xl bg-emerald-50 p-4"><div><p className="text-[11px] text-emerald-900">Tổng chi phí đã nhập</p><p className="mt-1 text-2xl font-black text-emerald-950">{money(expenseTotal)}</p></div><Wallet className="text-emerald-700" size={30}/></div><div className="mt-3 space-y-2">{plan.expenses.map(x=><div key={x.id} className="flex items-center gap-3 rounded-xl border border-stone-200 p-3"><div className="min-w-0 flex-1"><p className="text-sm font-bold">{x.label}</p>{x.note&&<p className="text-[10px] text-stone-500">{x.note}</p>}</div><p className="text-sm font-black text-[#17382b]">{money(x.amount)}</p><button onClick={()=>setPlan(p=>({...p,expenses:p.expenses.filter(y=>y.id!==x.id)}))} className="text-red-500"><Trash2 size={14}/></button></div>)}{!plan.expenses.length&&<p className="py-4 text-center text-xs text-stone-400">Chưa có khoản chi nào.</p>}</div></section>
- <section className="rounded-3xl border border-emerald-100 bg-emerald-50/70 p-4 sm:p-5"><div className="flex items-start gap-2"><div className="mt-0.5 text-emerald-800">{saveStatus==="saved"?<ShieldCheck size={20}/>:<AlertTriangle size={20}/>}</div><div className="min-w-0 flex-1"><p className="text-sm font-black text-[#17382b]">{saveStatus==="saved"?"Đã lưu trên trình duyệt này":"Chưa xác nhận lưu thành công"}</p><p className="mt-1 text-[11px] leading-relaxed text-stone-600">Tự động lưu khi có thay đổi. File JSON dùng để sao lưu và chuyển dữ liệu sang thiết bị khác.</p>{saveError&&<p role="alert" className="mt-2 rounded-lg bg-amber-100 p-2 text-xs text-amber-900">{saveError}</p>}</div></div><div className="mt-3 flex flex-wrap gap-2"><button onClick={exportBackup} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 text-xs font-extrabold text-emerald-900"><Download size={14}/> Tải sao lưu JSON</button><button onClick={()=>fileRef.current?.click()} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#1b4332] px-3 text-xs font-extrabold text-white"><FileUp size={14}/> Khôi phục JSON</button><input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e=>{void readBackup(e.target.files?.[0]);e.target.value="";}}/>{undo&&<button onClick={undoImport} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 text-xs font-bold text-stone-700"><RotateCcw size={14}/> Hoàn tác nhập</button>}</div>{backupError&&<p role="alert" className="mt-2 text-xs text-red-700">{backupError}</p>}<p className="mt-3 text-[10px] leading-relaxed text-stone-500">Dữ liệu demo lưu trong trình duyệt của thiết bị này, không tự đồng bộ tài khoản hoặc thiết bị khác. Không nhập thông tin nhạy cảm vào bản thử nghiệm.</p></section></div>}
+ <section className="rounded-3xl border border-emerald-100 bg-emerald-50/70 p-4 sm:p-5"><div className="flex items-start gap-2"><div className="mt-0.5 text-emerald-800">{saveStatus==="saved"?<ShieldCheck size={20}/>:<AlertTriangle size={20}/>}</div><div className="min-w-0 flex-1"><p className="text-sm font-black text-[#17382b]">{saveStatus==="loading"?"Đang khôi phục dữ liệu…":saveStatus==="saved"?"Đã lưu trên thiết bị này":"Chưa xác nhận lưu thành công"}</p><p className="mt-1 text-[11px] leading-relaxed text-stone-600">Tự động lưu ưu tiên IndexedDB, kèm bản dự phòng localStorage. File JSON dùng để sao lưu và chuyển dữ liệu sang thiết bị khác.</p>{saveError&&<p role="alert" className="mt-2 rounded-lg bg-amber-100 p-2 text-xs text-amber-900">{saveError}</p>}</div></div><div className="mt-3 flex flex-wrap gap-2"><button onClick={exportBackup} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-white px-3 text-xs font-extrabold text-emerald-900"><Download size={14}/> Tải sao lưu JSON</button><button onClick={()=>fileRef.current?.click()} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#1b4332] px-3 text-xs font-extrabold text-white"><FileUp size={14}/> Khôi phục JSON</button><input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={e=>{void readBackup(e.target.files?.[0]);e.target.value="";}}/>{undo&&<button onClick={undoImport} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 text-xs font-bold text-stone-700"><RotateCcw size={14}/> Hoàn tác nhập</button>}</div>{backupError&&<p role="alert" className="mt-2 text-xs text-red-700">{backupError}</p>}<p className="mt-3 text-[10px] leading-relaxed text-stone-500">Dữ liệu demo lưu trong trình duyệt của thiết bị này, không tự đồng bộ tài khoản hoặc thiết bị khác. Không nhập thông tin nhạy cảm vào bản thử nghiệm.</p></section></div>}
 
  </main><footer className="mx-auto max-w-6xl px-3 pb-8 text-center text-[10px] text-stone-500 sm:px-6">Travel Plan Mộc Châu · Demo độc lập · Bản đồ đọc từ dữ liệu công khai website chính</footer>
  {toast&&<div role="status" className="fixed bottom-5 left-1/2 z-[70] -translate-x-1/2 rounded-2xl bg-[#17382b] px-4 py-3 text-xs font-bold text-white shadow-xl">{toast}</div>}
