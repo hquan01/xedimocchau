@@ -14,7 +14,7 @@ jobs:
           node-version: '22'
       - name: Install dependencies
         run: |
-          if [ -f package-lock.json ]; then npm ci; else npm install --no-audit --no-fund; fi
+          npm install --no-audit --no-fund
       - run: npm run test:weather
       - run: npm run test:ticket
       - run: npm run lint
