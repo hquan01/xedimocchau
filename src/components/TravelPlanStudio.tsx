@@ -27,8 +27,10 @@ import {
 import { getVietnamToday } from "../lib/bookingTime";
 
 export interface TravelPlanStudioProps {
-  onBookLimousineWithDate: (departureDate: string) => void;
+  onBookLimousineWithDate?: (departureDate: string) => void;
   embedded?: boolean;
+  mapPlacesEndpoint?: string;
+  mapBaseUrl?: string;
 }
 
 type TravelStyle = "Sống ảo" | "Săn mây" | "Ăn sập đặc sản" | "Nghỉ dưỡng";
@@ -94,9 +96,10 @@ const MAP_CATEGORY_LABELS: Record<string, string> = {
   bridge: "Cầu kính",
 };
 
-function getMapPlaceUrl(placeId?: string): string {
-  if (!placeId) return "/ban-do-du-lich/";
-  const url = new URL("/ban-do-du-lich/", window.location.origin);
+function getMapPlaceUrl(placeId?: string, mapBaseUrl?: string): string {
+  const baseUrl = mapBaseUrl || window.location.origin;
+  if (!placeId) return new URL("/ban-do-du-lich/", baseUrl).toString();
+  const url = new URL("/ban-do-du-lich/", baseUrl);
   url.searchParams.set("place", placeId);
   return url.toString();
 }
@@ -404,6 +407,8 @@ function wrapCanvasText(
 export default function TravelPlanStudio({
   onBookLimousineWithDate,
   embedded = false,
+  mapPlacesEndpoint = "/api/map/places",
+  mapBaseUrl,
 }: TravelPlanStudioProps) {
   const [initialStoredPlan] = useState<StoredPlanRead>(() => readStoredTravelPlan());
   const [plan, setPlan] = useState<TravelPlanState>(initialStoredPlan.plan);
@@ -483,7 +488,7 @@ export default function TravelPlanStudio({
       setMapPlacesLoading(true);
       setMapPlacesError("");
       try {
-        const response = await fetch("/api/map/places", {
+        const response = await fetch(mapPlacesEndpoint, {
           cache: "no-store",
           headers: { Accept: "application/json" },
           signal: controller.signal,
@@ -1293,14 +1298,16 @@ export default function TravelPlanStudio({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onBookLimousineWithDate(plan.departureDate || getVietnamToday())}
-            className="min-h-[48px] px-5 py-3 rounded-2xl bg-[#1b4332] hover:bg-emerald-800 text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer shrink-0"
-          >
-            <Bus className="w-4 h-4 shrink-0" />
-            <span>Đặt xe QT Limousine theo lịch này</span>
-          </button>
+          {onBookLimousineWithDate && (
+            <button
+              type="button"
+              onClick={() => onBookLimousineWithDate(plan.departureDate || getVietnamToday())}
+              className="min-h-[48px] px-5 py-3 rounded-2xl bg-[#1b4332] hover:bg-emerald-800 text-white font-extrabold text-sm inline-flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer shrink-0"
+            >
+              <Bus className="w-4 h-4 shrink-0" />
+              <span>Đặt xe QT Limousine theo lịch này</span>
+            </button>
+          )}
         </div>
 
         {/* Local persistence and portable backup controls */}
@@ -1795,7 +1802,7 @@ export default function TravelPlanStudio({
                             )}
                             {item.placeId && (
                               <a
-                                href={getMapPlaceUrl(item.placeId)}
+                                href={getMapPlaceUrl(item.placeId, mapBaseUrl)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex min-h-[36px] items-center text-xs font-bold text-emerald-800 underline underline-offset-2"
@@ -1964,7 +1971,7 @@ export default function TravelPlanStudio({
                           + Thêm vào Ngày {activeDayIndex + 1}
                         </button>
                         <a
-                          href={getMapPlaceUrl(place.id)}
+                          href={getMapPlaceUrl(place.id, mapBaseUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="min-h-[42px] px-3 rounded-xl border border-emerald-800 bg-white text-emerald-900 text-xs font-bold inline-flex items-center justify-center"
@@ -2359,14 +2366,16 @@ export default function TravelPlanStudio({
               <span>Tải ảnh Story 9:16 (PNG)</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => onBookLimousineWithDate(plan.departureDate || getVietnamToday())}
-              className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-[#1b4332] border border-emerald-200 font-extrabold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Bus className="w-4 h-4" />
-              <span>Đặt xe QT Limousine theo lịch này</span>
-            </button>
+            {onBookLimousineWithDate && (
+              <button
+                type="button"
+                onClick={() => onBookLimousineWithDate(plan.departureDate || getVietnamToday())}
+                className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-[#1b4332] border border-emerald-200 font-extrabold text-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Bus className="w-4 h-4" />
+                <span>Đặt xe QT Limousine theo lịch này</span>
+              </button>
+            )}
           </div>
 
           <div className="lg:col-span-7 bg-white border border-stone-200 rounded-3xl p-4 sm:p-6 shadow-sm flex flex-col items-center">
