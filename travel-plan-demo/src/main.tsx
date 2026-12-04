@@ -1,7 +1,7 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { ExternalLink, MapPinned, ShieldCheck, Smartphone } from "lucide-react";
-import TravelPlanStudio from "../../src/components/TravelPlanStudio";
+import TravelPlanStudio from "./TravelPlanStudio";
 import "./styles.css";
 
 const MAIN_SITE = "https://xedimocchau.com";
