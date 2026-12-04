@@ -378,12 +378,14 @@ export default function OperatorPanel({
   const [isSavingTripDriver, setIsSavingTripDriver] = useState<boolean>(false);
 
   // Legacy Firebase bookings are copied into the encrypted server store before an admin mutation.
-  const ensureServerBookings = async (items: Booking[]) => {
-    if (!items.length) return;
-    const state = await fetchAdminStateApi();
+  const ensureServerBookings = async (items: Booking[]): Promise<Booking[]> => {
+    if (!items.length) return [];
+    let state = await fetchAdminStateApi();
     const known = new Set((state.bookings || []).map((item) => item.id));
     const missing = items.filter((item) => item?.id && !known.has(item.id));
-    if (missing.length) await bootstrapSyncAdminApi({ bookings: missing });
+    if (missing.length) state = await bootstrapSyncAdminApi({ bookings: missing });
+    const serverById = new Map((state.bookings || []).map((item) => [item.id, item]));
+    return items.map((item) => serverById.get(item.id) || item);
   };
 
   const handleOpenDepositModal = (bk: Booking) => {
@@ -403,12 +405,12 @@ export default function OperatorPanel({
     setIsSavingDepositNotes(true);
     try {
       const amount = Math.max(0, Math.round(Number(editDepositAmount) || 0));
-      const currentAmount = Math.max(0, Math.round(Number(editingDepositBooking.depositAmount || editingDepositBooking.actualAmountReceived || 0)));
-      const status = normalizeBookingStatus(editingDepositBooking.status, editingDepositBooking.paymentReported);
-      const settled = status === "confirmed" || status === "completed";
 
       if (editingDepositBooking.ticketCode) {
-        await ensureServerBookings([editingDepositBooking]);
+        const [serverBooking] = await ensureServerBookings([editingDepositBooking]);
+        const currentAmount = Math.max(0, Math.round(Number(serverBooking.depositAmount || serverBooking.actualAmountReceived || 0)));
+        const status = normalizeBookingStatus(serverBooking.status, serverBooking.paymentReported);
+        const settled = status === "confirmed" || status === "completed";
 
         if (settled) {
           if (amount !== currentAmount) {
