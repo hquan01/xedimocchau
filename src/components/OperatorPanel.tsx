@@ -8,7 +8,7 @@ import { INITIAL_DRIVERS } from "../data/drivers";
 import { INITIAL_VEHICLES } from "../data/config";
 import { CustomerProfileNoteRecord, buildCustomerDossiers } from "../lib/customerProfiles";
 import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMeta, isConfirmedOrCompleted, isHoldingSeats, normalizeBookingStatus } from "../lib/bookingStatus";
-import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi, adminArchiveBookingsApi,adminManageCharterApi } from "../lib/bookingApi";
+import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi, adminArchiveBookingsApi, adminManageCharterApi, adminUpdateBookingOperationsApi, bootstrapSyncAdminApi, fetchAdminStateApi } from "../lib/bookingApi";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
 import DailyWorkPanel from "./operator/DailyWorkPanel";
 import TravelMapManagement from "./operator/TravelMapManagement";
@@ -377,6 +377,15 @@ export default function OperatorPanel({
   const [tripVehiclePlate, setTripVehiclePlate] = useState<string>("");
   const [isSavingTripDriver, setIsSavingTripDriver] = useState<boolean>(false);
 
+  // Legacy Firebase bookings are copied into the encrypted server store before an admin mutation.
+  const ensureServerBookings = async (items: Booking[]) => {
+    if (!items.length) return;
+    const state = await fetchAdminStateApi();
+    const known = new Set((state.bookings || []).map((item) => item.id));
+    const missing = items.filter((item) => item?.id && !known.has(item.id));
+    if (missing.length) await bootstrapSyncAdminApi({ bookings: missing });
+  };
+
   const handleOpenDepositModal = (bk: Booking) => {
     if(bk.type==="private_charter"&&!bk.ticketCode){setFocusedCharter(bk.id);setActiveModuleId("charter_quotes");return;}
     setEditingDepositBooking(bk);
@@ -393,66 +402,72 @@ export default function OperatorPanel({
     if (!editingDepositBooking) return;
     setIsSavingDepositNotes(true);
     try {
+      const amount = Math.max(0, Math.round(Number(editDepositAmount) || 0));
+      const currentAmount = Math.max(0, Math.round(Number(editingDepositBooking.depositAmount || editingDepositBooking.actualAmountReceived || 0)));
+      const status = normalizeBookingStatus(editingDepositBooking.status, editingDepositBooking.paymentReported);
+      const settled = status === "confirmed" || status === "completed";
+
       if (editingDepositBooking.ticketCode) {
-        if ((!editTransactionCode.trim()&&!editManualVerified) || editDepositAmount <= 0) {
-          alert("Nhập tiền thực nhận và mã giao dịch hoặc xác nhận đã đối chiếu thủ công.");
-          return;
+        await ensureServerBookings([editingDepositBooking]);
+
+        if (settled) {
+          if (amount !== currentAmount) {
+            throw new Error("Vé đã xác nhận. Không thể sửa số tiền cọc tại cửa sổ này; hãy dùng chức năng điều chỉnh tài chính. Ghi chú vẫn có thể lưu riêng.");
+          }
+          await adminUpdateBookingOperationsApi({
+            bookingId: editingDepositBooking.id,
+            operatorNotes: editOperatorNotes.trim(),
+          });
+        } else if (!editTransactionCode.trim() && !editManualVerified) {
+          if (amount !== currentAmount) {
+            throw new Error("Muốn ghi nhận tiền cọc cho vé đã phát hành, hãy nhập mã giao dịch hoặc tích xác nhận đã đối chiếu tiền thực nhận.");
+          }
+          await adminUpdateBookingOperationsApi({
+            bookingId: editingDepositBooking.id,
+            operatorNotes: editOperatorNotes.trim(),
+          });
+        } else {
+          if (amount <= 0) throw new Error("Số tiền thực nhận phải lớn hơn 0.");
+          await adminConfirmPaymentApi({
+            bookingIds: [editingDepositBooking.id],
+            transactionCode: editTransactionCode.trim(),
+            manualVerified: editManualVerified,
+            actualAmountReceived: amount,
+            operatorNotes: editOperatorNotes.trim(),
+          });
         }
-        await adminConfirmPaymentApi({bookingIds: [editingDepositBooking.id], transactionCode: editTransactionCode.trim(), manualVerified:editManualVerified, actualAmountReceived: editDepositAmount, operatorNotes: editOperatorNotes.trim()});
+
         await onRefreshServerState();
         setEditingDepositBooking(null);
         return;
       }
-      const updates: Partial<Booking> = {
-        depositAmount: Math.max(0, Number(editDepositAmount) || 0),
+
+      const sameTripBookings = applyDriverToEntireTrip
+        ? bookings.filter((b) =>
+            b.travelDate === editingDepositBooking.travelDate &&
+            b.departureTime === editingDepositBooking.departureTime &&
+            b.type === editingDepositBooking.type &&
+            (b.routeSelection || "Hà Nội ➔ Mộc Châu") === (editingDepositBooking.routeSelection || "Hà Nội ➔ Mộc Châu")
+          )
+        : [editingDepositBooking];
+      if (!sameTripBookings.some((b) => b.id === editingDepositBooking.id)) {
+        sameTripBookings.unshift(editingDepositBooking);
+      }
+      await ensureServerBookings(sameTripBookings);
+      await adminUpdateBookingOperationsApi({
+        bookingId: editingDepositBooking.id,
+        depositAmount: amount,
         operatorNotes: editOperatorNotes.trim(),
         driverName: editDriverName.trim(),
         driverPhone: editDriverPhone.trim(),
         vehiclePlate: editVehiclePlate.trim(),
-      };
-
-      const { db } = await import("../firebase");
-      const { doc, setDoc } = await import("firebase/firestore");
-      const { getLocalList, setLocalList } = await import("../lib/firebaseUtils");
-      const current = getLocalList<Booking>("bookings", []);
-
-      if (applyDriverToEntireTrip) {
-        // Find all bookings with same travelDate, departureTime, routeSelection
-        const sameTripBookings = bookings.filter(b => 
-          b.travelDate === editingDepositBooking.travelDate && 
-          b.departureTime === editingDepositBooking.departureTime &&
-          (b.routeSelection === editingDepositBooking.routeSelection || b.type === editingDepositBooking.type)
-        );
-
-        for (const b of sameTripBookings) {
-          const itemUpdates: Partial<Booking> = {
-            driverName: editDriverName.trim(),
-            driverPhone: editDriverPhone.trim(),
-            vehiclePlate: editVehiclePlate.trim(),
-            ...(b.id === editingDepositBooking.id ? {
-              depositAmount: Math.max(0, Number(editDepositAmount) || 0),
-              operatorNotes: editOperatorNotes.trim(),
-            } : {})
-          };
-          await setDoc(doc(db, "bookings", b.id), itemUpdates, { merge: true });
-          const idx = current.findIndex(item => item.id === b.id);
-          if (idx > -1) {
-            current[idx] = { ...current[idx], ...itemUpdates };
-          }
-        }
-      } else {
-        await setDoc(doc(db, "bookings", editingDepositBooking.id), updates, { merge: true });
-        const idx = current.findIndex(b => b.id === editingDepositBooking.id);
-        if (idx > -1) {
-          current[idx] = { ...current[idx], ...updates };
-        }
-      }
-
-      setLocalList("bookings", current);
+        applyDriverToEntireTrip,
+      });
+      await onRefreshServerState();
       setEditingDepositBooking(null);
     } catch (err) {
       console.error("Error saving deposit, driver and notes:", err);
-      alert("Đã xảy ra lỗi khi lưu thông tin cọc, lái xe & ghi chú!");
+      alert((err as Error)?.message || "Không lưu được thông tin cọc, lái xe và ghi chú. Vui lòng thử lại.");
     } finally {
       setIsSavingDepositNotes(false);
     }
@@ -469,29 +484,20 @@ export default function OperatorPanel({
     if (!assigningTripGroup || assigningTripGroup.bookings.length === 0) return;
     setIsSavingTripDriver(true);
     try {
-      const updates: Partial<Booking> = {
+      const firstBooking = assigningTripGroup.bookings[0];
+      await ensureServerBookings(assigningTripGroup.bookings);
+      await adminUpdateBookingOperationsApi({
+        bookingId: firstBooking.id,
         driverName: tripDriverName.trim(),
         driverPhone: tripDriverPhone.trim(),
         vehiclePlate: tripVehiclePlate.trim(),
-      };
-
-      const { db } = await import("../firebase");
-      const { doc, setDoc } = await import("firebase/firestore");
-      const { getLocalList, setLocalList } = await import("../lib/firebaseUtils");
-      const current = getLocalList<Booking>("bookings", []);
-
-      for (const b of assigningTripGroup.bookings) {
-        await setDoc(doc(db, "bookings", b.id), updates, { merge: true });
-        const idx = current.findIndex(item => item.id === b.id);
-        if (idx > -1) {
-          current[idx] = { ...current[idx], ...updates };
-        }
-      }
-      setLocalList("bookings", current);
+        applyDriverToEntireTrip: true,
+      });
+      await onRefreshServerState();
       setAssigningTripGroup(null);
     } catch (err) {
       console.error("Error saving trip driver:", err);
-      alert("Đã xảy ra lỗi khi gán lái xe cho chuyến!");
+      alert((err as Error)?.message || "Không lưu được phân công lái xe cho chuyến. Vui lòng thử lại.");
     } finally {
       setIsSavingTripDriver(false);
     }
