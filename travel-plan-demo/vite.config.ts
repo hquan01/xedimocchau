@@ -7,9 +7,12 @@ export default defineConfig({
   root: __dirname,
   plugins: [react({ jsxRuntime: "classic" }), tailwindcss()],
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "../src"),
-    },
+    alias: [
+      { find: /^react$/, replacement: path.resolve(__dirname, "node_modules/react") },
+      { find: /^lucide-react$/, replacement: path.resolve(__dirname, "node_modules/lucide-react") },
+      { find: "@", replacement: path.resolve(__dirname, "../src") },
+    ],
+    dedupe: ["react", "react-dom"],
   },
   build: {
     outDir: "dist",
