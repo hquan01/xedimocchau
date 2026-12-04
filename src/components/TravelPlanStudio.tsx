@@ -8,6 +8,8 @@ import {
   CheckSquare,
   Clock,
   Download,
+  FileDown,
+  FileUp,
   ImagePlus,
   ListChecks,
   MapPin,
@@ -16,6 +18,9 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  RotateCcw,
+  ShieldCheck,
+  AlertTriangle,
   Users,
   Wallet,
 } from "lucide-react";
@@ -212,6 +217,127 @@ function createBlankPlan(departureDate: string): TravelPlanState {
   };
 }
 
+const BACKUP_FORMAT = "travel-plan-backup-v1";
+const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
+const RECOVERY_STORAGE_KEY = `${STORAGE_KEY}_recovery_v1`;
+
+function isRecord(value: unknown): value is Record<string, any> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function isValidTravelPlanState(value: unknown): value is TravelPlanState {
+  if (!isRecord(value)) return false;
+  if (typeof value.title !== "string" || value.title.length > 160) return false;
+  if (typeof value.departureDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value.departureDate)) return false;
+  if (!Number.isInteger(value.members) || value.members < 1 || value.members > 50) return false;
+  if (!TRAVEL_STYLES.includes(value.style)) return false;
+  if (!Array.isArray(value.days) || value.days.length < 1 || value.days.length > 5) return false;
+  if (!value.days.every((day: any) =>
+    isRecord(day) &&
+    typeof day.id === "string" &&
+    typeof day.title === "string" &&
+    Array.isArray(day.items) &&
+    day.items.length <= 200 &&
+    day.items.every((item: any) =>
+      isRecord(item) &&
+      typeof item.id === "string" &&
+      typeof item.time === "string" &&
+      typeof item.title === "string" &&
+      typeof item.location === "string" &&
+      (item.cost == null || (typeof item.cost === "number" && Number.isFinite(item.cost) && item.cost >= 0)) &&
+      typeof item.note === "string" &&
+      typeof item.done === "boolean" &&
+      (item.lat === undefined || (typeof item.lat === "number" && Number.isFinite(item.lat))) &&
+      (item.lng === undefined || (typeof item.lng === "number" && Number.isFinite(item.lng)))
+    )
+  )) return false;
+  if (!Array.isArray(value.checklist) || value.checklist.length > 300) return false;
+  if (!value.checklist.every((item: any) =>
+    isRecord(item) &&
+    typeof item.id === "string" &&
+    typeof item.label === "string" &&
+    typeof item.category === "string" &&
+    typeof item.done === "boolean"
+  )) return false;
+  if (!Array.isArray(value.poses) || value.poses.length > 100) return false;
+  if (!value.poses.every((pose: any) =>
+    isRecord(pose) &&
+    typeof pose.id === "string" &&
+    typeof pose.title === "string" &&
+    typeof pose.dataUrl === "string" &&
+    typeof pose.createdAt === "string"
+  )) return false;
+  if (!Array.isArray(value.extraExpenses) || value.extraExpenses.length > 200) return false;
+  if (!value.extraExpenses.every((expense: any) =>
+    isRecord(expense) &&
+    typeof expense.id === "string" &&
+    typeof expense.label === "string" &&
+    typeof expense.amount === "number" &&
+    Number.isFinite(expense.amount) &&
+    expense.amount >= 0
+  )) return false;
+  return true;
+}
+
+interface StoredPlanRead {
+  plan: TravelPlanState;
+  warning: string;
+  invalidRaw: string;
+}
+
+function readStoredTravelPlan(): StoredPlanRead {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { plan: createTemplate2N1D(defaultDepartureDate()), warning: "", invalidRaw: "" };
+    const parsed: unknown = JSON.parse(raw);
+    if (isValidTravelPlanState(parsed)) {
+      return { plan: parsed, warning: "", invalidRaw: "" };
+    }
+    return {
+      plan: createTemplate2N1D(defaultDepartureDate()),
+      warning: "Dữ liệu lưu cũ không đúng cấu trúc. Hệ thống đang giữ nguyên bản cũ để tránh ghi đè; hãy thử khôi phục từ file JSON.",
+      invalidRaw: raw,
+    };
+  } catch {
+    return {
+      plan: createTemplate2N1D(defaultDepartureDate()),
+      warning: "Không đọc được dữ liệu lưu trên trình duyệt. Hệ thống chưa ghi đè dữ liệu cũ; hãy khôi phục từ file sao lưu nếu có.",
+      invalidRaw: "",
+    };
+  }
+}
+
+function cloneTravelPlan(plan: TravelPlanState): TravelPlanState {
+  return JSON.parse(JSON.stringify(plan)) as TravelPlanState;
+}
+
+function appendTravelPlan(current: TravelPlanState, incoming: TravelPlanState): TravelPlanState {
+  if (current.days.length + incoming.days.length > 5) {
+    throw new Error("Không thể thêm vì tổng số ngày vượt quá giới hạn 5 ngày. Hãy dùng “Thay lịch hiện tại” hoặc giảm số ngày trong bản sao lưu.");
+  }
+  const importedDays = incoming.days.map((day) => ({
+    ...day,
+    id: uid("day"),
+    items: day.items.map((item) => ({ ...item, id: uid("item") })),
+  }));
+  const checklist = [...current.checklist];
+  const checklistKeys = new Set(checklist.map((item) => `${item.category.toLocaleLowerCase("vi")}::${item.label.toLocaleLowerCase("vi")}`));
+  incoming.checklist.forEach((item) => {
+    const key = `${item.category.toLocaleLowerCase("vi")}::${item.label.toLocaleLowerCase("vi")}`;
+    if (!checklistKeys.has(key)) {
+      checklistKeys.add(key);
+      checklist.push({ ...item, id: uid("ck") });
+    }
+  });
+  return {
+    ...current,
+    days: [...current.days, ...importedDays],
+    checklist,
+    poses: [...current.poses, ...incoming.poses.map((pose) => ({ ...pose, id: uid("pose") }))],
+    extraExpenses: [...current.extraExpenses, ...incoming.extraExpenses.map((expense) => ({ ...expense, id: uid("expense") }))],
+  };
+}
+
 function getCountdownLabel(departureDate: string): string {
   const today = getVietnamToday();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(departureDate)) return "Chưa chọn ngày";
@@ -269,20 +395,16 @@ export default function TravelPlanStudio({
   onBookLimousineWithDate,
   embedded = false,
 }: TravelPlanStudioProps) {
-  const [plan, setPlan] = useState<TravelPlanState>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as TravelPlanState;
-        if (parsed && Array.isArray(parsed.days) && parsed.days.length > 0) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Fallback cleanly to default template
-    }
-    return createTemplate2N1D(defaultDepartureDate());
-  });
+  const [initialStoredPlan] = useState<StoredPlanRead>(() => readStoredTravelPlan());
+  const [plan, setPlan] = useState<TravelPlanState>(initialStoredPlan.plan);
+  const initialPlanRef = useRef(initialStoredPlan.plan);
+  const preserveInvalidStoredPlanRef = useRef(Boolean(initialStoredPlan.warning));
+  const [storageStatus, setStorageStatus] = useState<"saved" | "error">(initialStoredPlan.warning ? "error" : "saved");
+  const [storageError, setStorageError] = useState(initialStoredPlan.warning);
+  const [backupPreview, setBackupPreview] = useState<{ state: TravelPlanState; fileName: string; exportedAt: string } | null>(null);
+  const [backupError, setBackupError] = useState("");
+  const [lastImportUndo, setLastImportUndo] = useState<{ before: TravelPlanState; after: TravelPlanState } | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   const [subTab, setSubTab] = useState<StudioSubTab>("itinerary");
   const [activeDayIndex, setActiveDayIndex] = useState<number>(0);
@@ -317,11 +439,28 @@ export default function TravelPlanStudio({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
+    // Do not overwrite a malformed legacy value during initial recovery.
+    if (preserveInvalidStoredPlanRef.current && plan === initialPlanRef.current) return;
     try {
+      if (preserveInvalidStoredPlanRef.current && initialStoredPlan.invalidRaw) {
+        try {
+          localStorage.setItem(RECOVERY_STORAGE_KEY, initialStoredPlan.invalidRaw);
+        } catch {
+          // Keep the original key untouched if the recovery copy cannot be written.
+        }
+      }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(plan));
+      preserveInvalidStoredPlanRef.current = false;
+      setStorageStatus("saved");
+      setStorageError("");
     } catch {
-      // Ignore quota exceeded on large pose uploads
+      setStorageStatus("error");
+      setStorageError("Trình duyệt không lưu được dữ liệu (có thể đã đầy bộ nhớ hoặc đang chặn lưu trữ). Hãy tải bản sao lưu JSON ngay.");
     }
+  }, [plan, initialStoredPlan]);
+
+  useEffect(() => {
+    setLastImportUndo((current) => current && current.after !== plan ? null : current);
   }, [plan]);
 
   // Read the same public place feed used by the existing Mộc Châu website map.
@@ -384,6 +523,82 @@ export default function TravelPlanStudio({
     setToastMsg(msg);
     window.setTimeout(() => setToastMsg(""), 2400);
   };
+
+  const handleExportBackup = () => {
+    try {
+      const backup = {
+        format: BACKUP_FORMAT,
+        exported_at: new Date().toISOString(),
+        state: plan,
+      };
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `travel-plan-backup-moc-chau-${plan.departureDate || getVietnamToday()}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast("Đã tạo file sao lưu JSON. Hãy giữ file ở nơi an toàn.");
+    } catch {
+      setBackupError("Không thể tạo file sao lưu. Hãy thử lại trên trình duyệt khác.");
+    }
+  };
+
+  const handleBackupFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setBackupError("");
+    if (file.size > MAX_BACKUP_BYTES) {
+      setBackupError("File sao lưu vượt quá 25 MB. Hãy kiểm tra file hoặc giảm dung lượng ảnh trong Kho Pose.");
+      return;
+    }
+    try {
+      const parsed: unknown = JSON.parse(await file.text());
+      if (!isRecord(parsed) || parsed.format !== BACKUP_FORMAT || !isValidTravelPlanState(parsed.state)) {
+        throw new Error("File không đúng định dạng Travel Plan backup v1 hoặc dữ liệu bên trong không hợp lệ.");
+      }
+      setBackupPreview({
+        state: cloneTravelPlan(parsed.state),
+        fileName: file.name,
+        exportedAt: typeof parsed.exported_at === "string" ? parsed.exported_at : "Không có thông tin",
+      });
+      showToast("Đã đọc file sao lưu. Hãy kiểm tra nội dung trước khi khôi phục.");
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Không đọc được file sao lưu JSON.");
+      setBackupPreview(null);
+    }
+  };
+
+  const applyBackup = (mode: "replace" | "append") => {
+    if (!backupPreview) return;
+    try {
+      const previous = cloneTravelPlan(plan);
+      const next = mode === "replace"
+        ? cloneTravelPlan(backupPreview.state)
+        : appendTravelPlan(plan, backupPreview.state);
+      setLastImportUndo({ before: previous, after: next });
+      setPlan(next);
+      setActiveDayIndex(mode === "append" ? plan.days.length : 0);
+      setBackupPreview(null);
+      setBackupError("");
+      showToast(mode === "replace" ? "Đã khôi phục bản sao lưu." : "Đã thêm dữ liệu sao lưu vào lịch hiện tại.");
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : "Không thể nhập bản sao lưu.");
+    }
+  };
+
+  const undoLastImport = () => {
+    if (!lastImportUndo) return;
+    setPlan(lastImportUndo.before);
+    setLastImportUndo(null);
+    setActiveDayIndex(0);
+    showToast("Đã hoàn tác lần nhập bản sao lưu gần nhất.");
+  };
+
+
 
   const currentDay = plan.days[activeDayIndex] || plan.days[0];
   const countdownText = getCountdownLabel(plan.departureDate);
@@ -1052,7 +1267,7 @@ export default function TravelPlanStudio({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
             <p className="text-xs font-extrabold uppercase tracking-wider text-emerald-700">
-              Lưu tự động trên máy · Xem offline khi sóng yếu
+              Tự động lưu trên trình duyệt · Có sao lưu và khôi phục JSON
             </p>
             <h1 className="text-xl sm:text-3xl font-black text-[#17382b] tracking-tight mt-1">
               Travel Plan & Xuất Ảnh Story 9:16
@@ -1070,6 +1285,108 @@ export default function TravelPlanStudio({
             <Bus className="w-4 h-4 shrink-0" />
             <span>Đặt xe QT Limousine theo lịch này</span>
           </button>
+        </div>
+
+        {/* Local persistence and portable backup controls */}
+        <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-3 sm:p-4 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-start gap-2 min-w-0">
+              {storageStatus === "saved"
+                ? <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+                : <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />}
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-[#17382b]">
+                  {storageStatus === "saved" ? "Đã lưu trên trình duyệt này" : "Chưa xác nhận lưu thành công"}
+                </p>
+                <p className="text-[11px] text-stone-600">
+                  Lịch trình tự lưu khi thay đổi. File JSON dùng để sao lưu hoặc chuyển dữ liệu sang thiết bị khác.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleExportBackup}
+                className="min-h-[40px] px-3 rounded-xl bg-white border border-emerald-200 text-emerald-900 text-xs font-extrabold inline-flex items-center gap-1.5"
+              >
+                <FileDown className="w-4 h-4" /> Tải sao lưu JSON
+              </button>
+              <button
+                type="button"
+                onClick={() => backupInputRef.current?.click()}
+                className="min-h-[40px] px-3 rounded-xl bg-[#1b4332] text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+              >
+                <FileUp className="w-4 h-4" /> Khôi phục JSON
+              </button>
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={handleBackupFile}
+              />
+            </div>
+          </div>
+          {storageError && (
+            <p role="alert" className="text-xs text-amber-900 bg-amber-100/80 rounded-xl p-3">{storageError}</p>
+          )}
+          {backupError && (
+            <p role="alert" className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl p-3">{backupError}</p>
+          )}
+          {lastImportUndo && (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl bg-white border border-emerald-200 p-3">
+              <p className="text-xs text-stone-700">Có thể hoàn tác lần nhập sao lưu gần nhất nếu bạn chưa chỉnh sửa lịch.</p>
+              <button
+                type="button"
+                onClick={undoLastImport}
+                className="min-h-[38px] px-3 rounded-lg border border-stone-200 text-xs font-bold text-stone-800 inline-flex items-center justify-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Hoàn tác lần nhập
+              </button>
+            </div>
+          )}
+          {backupPreview && (
+            <div className="rounded-xl bg-white border border-emerald-200 p-3 sm:p-4 space-y-3">
+              <div>
+                <p className="text-sm font-extrabold text-[#17382b]">Xem trước bản sao lưu</p>
+                <p className="text-[11px] text-stone-500 break-all">{backupPreview.fileName} · Xuất lúc: {backupPreview.exportedAt}</p>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <div className="rounded-lg bg-stone-50 p-2"><p className="text-[10px] text-stone-500">Tên chuyến</p><p className="text-xs font-bold text-stone-800 break-words">{backupPreview.state.title}</p></div>
+                <div className="rounded-lg bg-stone-50 p-2"><p className="text-[10px] text-stone-500">Ngày khởi hành</p><p className="text-xs font-bold text-stone-800">{backupPreview.state.departureDate}</p></div>
+                <div className="rounded-lg bg-stone-50 p-2"><p className="text-[10px] text-stone-500">Thành viên</p><p className="text-xs font-bold text-stone-800">{backupPreview.state.members} người</p></div>
+                <div className="rounded-lg bg-stone-50 p-2"><p className="text-[10px] text-stone-500">Lịch trình</p><p className="text-xs font-bold text-stone-800">{backupPreview.state.days.length} ngày · {backupPreview.state.days.reduce((sum, day) => sum + day.items.length, 0)} mốc</p></div>
+                <div className="rounded-lg bg-stone-50 p-2"><p className="text-[10px] text-stone-500">Hành lý</p><p className="text-xs font-bold text-stone-800">{backupPreview.state.checklist.length} mục</p></div>
+                <div className="rounded-lg bg-stone-50 p-2"><p className="text-[10px] text-stone-500">Kho Pose / chi phí</p><p className="text-xs font-bold text-stone-800">{backupPreview.state.poses.length} ảnh · {backupPreview.state.extraExpenses.length} khoản</p></div>
+              </div>
+              <p className="text-[11px] text-amber-800 bg-amber-50 rounded-lg p-2">Chưa có dữ liệu nào bị thay đổi. Hãy chọn cách nhập sau khi kiểm tra bản sao lưu.</p>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <button
+                  type="button"
+                  onClick={() => applyBackup("replace")}
+                  className="min-h-[42px] flex-1 rounded-xl bg-[#1b4332] text-white text-xs font-extrabold"
+                >
+                  Thay lịch hiện tại
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyBackup("append")}
+                  disabled={plan.days.length + backupPreview.state.days.length > 5}
+                  className="min-h-[42px] flex-1 rounded-xl border border-emerald-300 text-emerald-900 text-xs font-extrabold disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Thêm vào lịch hiện tại
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setBackupPreview(null); setBackupError(""); }}
+                  className="min-h-[42px] px-4 rounded-xl border border-stone-200 text-stone-700 text-xs font-bold"
+                >
+                  Hủy
+                </button>
+              </div>
+            </div>
+          )}
+          <p className="text-[10px] leading-relaxed text-stone-500">Lưu trữ hiện tại nằm trong trình duyệt và thiết bị đang dùng; không tự đồng bộ giữa các thiết bị hoặc tài khoản. Nếu đổi máy, hãy tải file JSON rồi khôi phục ở máy mới.</p>
         </div>
 
         {/* 3 Quick-Start Buttons */}
