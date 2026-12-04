@@ -290,6 +290,7 @@ export default function TravelPlanStudio({
   const [mapPlaces, setMapPlaces] = useState<PublicTravelMapPlace[]>([]);
   const [mapPlacesLoading, setMapPlacesLoading] = useState(true);
   const [mapPlacesError, setMapPlacesError] = useState("");
+  const [mapRefreshToken, setMapRefreshToken] = useState(0);
   const [mapSearch, setMapSearch] = useState("");
   const [mapCategory, setMapCategory] = useState("all");
 
@@ -327,7 +328,9 @@ export default function TravelPlanStudio({
   // Travel Plan never creates or maintains a second destination catalogue.
   useEffect(() => {
     const controller = new AbortController();
+    let requestVersion = 0;
     const loadMapPlaces = async () => {
+      const version = ++requestVersion;
       setMapPlacesLoading(true);
       setMapPlacesError("");
       try {
@@ -349,18 +352,27 @@ export default function TravelPlanStudio({
           Number.isFinite(place.lat) &&
           Number.isFinite(place.lng)
         ) as PublicTravelMapPlace[];
-        setMapPlaces(valid);
+        if (version === requestVersion) setMapPlaces(valid);
       } catch (error) {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && version === requestVersion) {
           setMapPlacesError(error instanceof Error ? error.message : "Không tải được dữ liệu bản đồ.");
         }
       } finally {
-        if (!controller.signal.aborted) setMapPlacesLoading(false);
+        if (!controller.signal.aborted && version === requestVersion) setMapPlacesLoading(false);
       }
     };
+    const refreshWhenReturning = () => {
+      if (document.visibilityState === "visible") setMapRefreshToken((value) => value + 1);
+    };
+    window.addEventListener("focus", refreshWhenReturning);
+    document.addEventListener("visibilitychange", refreshWhenReturning);
     void loadMapPlaces();
-    return () => controller.abort();
-  }, []);
+    return () => {
+      window.removeEventListener("focus", refreshWhenReturning);
+      document.removeEventListener("visibilitychange", refreshWhenReturning);
+      controller.abort();
+    };
+  }, [mapRefreshToken]);
 
   useEffect(() => {
     if (activeDayIndex >= plan.days.length) {
@@ -1525,6 +1537,14 @@ export default function TravelPlanStudio({
 
             <div className="space-y-3">
               <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMapRefreshToken((value) => value + 1)}
+                  disabled={mapPlacesLoading}
+                  className="self-start min-h-[36px] px-3 rounded-lg border border-stone-200 bg-white text-[11px] font-bold text-emerald-900 disabled:opacity-50"
+                >
+                  {mapPlacesLoading ? "Đang cập nhật…" : "↻ Cập nhật dữ liệu bản đồ"}
+                </button>
                 <input
                   type="search"
                   value={mapSearch}
