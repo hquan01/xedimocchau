@@ -55,7 +55,7 @@ function App(){
  const [toast,setToast]=useState("");
  const notify=(s:string)=>{setToast(s);window.setTimeout(()=>setToast(""),2400);};
 
- useEffect(()=>{if(preserveInitial.current)return;try{localStorage.setItem(STORAGE_KEY,JSON.stringify(plan));setSaveStatus("saved");setSaveError("");}catch{setSaveStatus("error");setSaveError("Không lưu được dữ liệu vào trình duyệt. Hãy tải file JSON sao lưu ngay.");}},[plan]);
+ useEffect(()=>{if(preserveInitial.current){preserveInitial.current=false;return;}try{localStorage.setItem(STORAGE_KEY,JSON.stringify(plan));setSaveStatus("saved");setSaveError("");}catch{setSaveStatus("error");setSaveError("Không lưu được dữ liệu vào trình duyệt. Hãy tải file JSON sao lưu ngay.");}},[plan]);
  useEffect(()=>{if(undo&&undo.after!==JSON.stringify(plan))setUndo(null);},[plan]);
  const loadPlaces=async()=>{setMapLoading(true);setMapError("");try{const r=await fetch("/api/map/places",{cache:"no-store",headers:{Accept:"application/json"}});if(!r.ok)throw new Error("Không tải được bản đồ (HTTP "+r.status+").");const d=await r.json();if(!Array.isArray(d))throw new Error("Dữ liệu bản đồ không đúng định dạng.");setPlaces(d.filter((p:any)=>p&&typeof p.id==="string"&&typeof p.name==="string"&&typeof p.category==="string"&&Number.isFinite(p.lat)&&Number.isFinite(p.lng)));}catch(e){setMapError(e instanceof Error?e.message:"Không tải được bản đồ.");}finally{setMapLoading(false);}};
  useEffect(()=>{void loadPlaces();},[]);
