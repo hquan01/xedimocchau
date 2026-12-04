@@ -376,7 +376,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
   };
   useEffect(() => { void refreshPublicData(); }, []);
 
-  const updateProfile = (key: keyof PlanState["profile"], value: string | number) => {
+  const updateProfile = <K extends keyof PlanState["profile"],>(key: K, value: PlanState["profile"][K]) => {
     setPlan(prev => ({ ...prev, profile: { ...prev.profile, [key]: value } }));
   };
   const selectedDay = plan.days.find(d => d.day === plan.selectedDay) || plan.days[0];
@@ -395,7 +395,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
       const t = Number(slot.temperature);
       const row = byDay.get(date) || { date, min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY, rain: 0, lowCloud: [], fog: [] };
       if (Number.isFinite(t)) { row.min = Math.min(row.min, t); row.max = Math.max(row.max, t); }
-      if (Number.isFinite(Number(slot.rain))) row.rain += Number(slot.rain);
+      if (Number.isFinite(Number(slot.rain))) row.rain = Math.max(row.rain, Number(slot.rain));
       if (Number.isFinite(Number(slot.lowCloud))) row.lowCloud.push(Number(slot.lowCloud));
       if (Number.isFinite(Number(slot.fog))) row.fog.push(Number(slot.fog));
       byDay.set(date, row);
@@ -443,9 +443,12 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
     const { day, ...item } = activityDraft;
     setPlan(prev => ({
       ...prev,
-      days: prev.days.map(d => d.day === day
-        ? { ...d, items: item.id && d.items.some(x => x.id === item.id) ? d.items.map(x => x.id === item.id ? item : x) : [...d.items, item].sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99")) }
-        : d),
+      days: prev.days.map(d => {
+        const remaining = d.items.filter(x => x.id !== item.id);
+        return d.day === day
+          ? { ...d, items: [...remaining, item].sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99")) }
+          : { ...d, items: remaining };
+      }),
     }));
     setActivityDraft(null); setError("");
   };
@@ -544,7 +547,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
     if (!restorePreview) return;
     if (!window.confirm("Khôi phục sẽ thay toàn bộ kế hoạch Travel Plan trên thiết bị này. Bản hiện tại được giữ để có thể hoàn tác. Tiếp tục?")) return;
     setRestoreUndo(clone(plan));
-    setPlan({ ...normalizeState(restorePreview), welcomed: true, activeTab: "today" });
+    setPlan({ ...normalizeState(restorePreview), welcomed: true, activeTab: "today" }); setActiveTab("today");
     setRestorePreview(null);
     setNotice("Đã khôi phục bản sao lưu. Có thể hoàn tác trong tab Chuẩn bị.");
   };
@@ -612,41 +615,38 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
     </div>
   );
 
-  const renderPrepForms = () => (
-    <div className="space-y-4">
-      {hotelDraft && renderHotelForm()}
-      {outfitDraft && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
-          <div className="flex justify-between items-center"><h3 className="font-extrabold text-sm">Gợi ý trang phục / hoạt động</h3><button className={buttonClass} type="button" onClick={() => setOutfitDraft(null)}><X className="w-4 h-4" /> Đóng</button></div>
-          <div className="grid sm:grid-cols-3 gap-3">
-            <label className="text-xs font-bold text-stone-600">Ngày<select className={fieldClass + " mt-1"} value={outfitDraft.day} onChange={e => setOutfitDraft({ ...outfitDraft, day: Number(e.target.value) })}>{plan.days.map(d => <option key={d.day} value={d.day}>{d.title}</option>)}</select></label>
-            <label className="text-xs font-bold text-stone-600 sm:col-span-2">Tên trang phục / hoạt động<input className={fieldClass + " mt-1"} value={outfitDraft.title} onChange={e => setOutfitDraft({ ...outfitDraft, title: e.target.value })} /></label>
-          </div>
-          <label className="block text-xs font-bold text-stone-600">Ghi chú<textarea className={fieldClass + " mt-1 min-h-16"} value={outfitDraft.note} onChange={e => setOutfitDraft({ ...outfitDraft, note: e.target.value })} /></label>
-          <div className="flex justify-end"><button type="button" className={primaryClass} onClick={saveOutfit}>Lưu</button></div>
-        </div>
-      )}
-      {expenseDraft && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
-          <div className="flex justify-between items-center"><h3 className="font-extrabold text-sm">Khoản chi</h3><button className={buttonClass} type="button" onClick={() => setExpenseDraft(null)}><X className="w-4 h-4" /> Đóng</button></div>
-          <div className="grid sm:grid-cols-2 gap-3">
-            <label className="text-xs font-bold text-stone-600">Nội dung<input className={fieldClass + " mt-1"} value={expenseDraft.title} onChange={e => setExpenseDraft({ ...expenseDraft, title: e.target.value })} /></label>
-            <label className="text-xs font-bold text-stone-600">Số tiền (đ)<input className={fieldClass + " mt-1"} type="number" min="0" value={expenseDraft.amount || ""} onChange={e => setExpenseDraft({ ...expenseDraft, amount: safeAmount(e.target.value) })} /></label>
-            <label className="text-xs font-bold text-stone-600">Nhóm<select className={fieldClass + " mt-1"} value={expenseDraft.group} onChange={e => setExpenseDraft({ ...expenseDraft, group: e.target.value })}>{["Di chuyển", "Lưu trú", "Ăn uống", "Vé / trải nghiệm", "Mua sắm", "Khác"].map(x => <option key={x}>{x}</option>)}</select></label>
-            <label className="text-xs font-bold text-stone-600">Ngày<input className={fieldClass + " mt-1"} type="date" value={expenseDraft.date} onChange={e => setExpenseDraft({ ...expenseDraft, date: e.target.value })} /></label>
-          </div>
-          <label className="block text-xs font-bold text-stone-600">Ghi chú<input className={fieldClass + " mt-1"} value={expenseDraft.when} onChange={e => setExpenseDraft({ ...expenseDraft, when: e.target.value })} /></label>
-          <div className="flex justify-end"><button type="button" className={primaryClass} onClick={saveExpense}>Lưu khoản chi</button></div>
-        </div>
-      )}
-      {noteDraft && (
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
-          <div className="flex justify-between items-center"><h3 className="font-extrabold text-sm">Ghi chú nội dung</h3><button className={buttonClass} type="button" onClick={() => setNoteDraft(null)}><X className="w-4 h-4" /> Đóng</button></div>
-          <label className="block text-xs font-bold text-stone-600">Tiêu đề<input className={fieldClass + " mt-1"} value={noteDraft.title} onChange={e => setNoteDraft({ ...noteDraft, title: e.target.value })} /></label>
-          <label className="block text-xs font-bold text-stone-600">Nội dung<textarea className={fieldClass + " mt-1 min-h-28"} value={noteDraft.body} onChange={e => setNoteDraft({ ...noteDraft, body: e.target.value })} /></label>
-          <div className="flex justify-end"><button type="button" className={primaryClass} onClick={saveNote}>Lưu ghi chú</button></div>
-        </div>
-      )}
+  const renderOutfitForm = () => outfitDraft && (
+    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+      <div className="flex justify-between items-center"><h3 className="font-extrabold text-sm">Gợi ý trang phục / hoạt động</h3><button className={buttonClass} type="button" onClick={() => setOutfitDraft(null)}><X className="w-4 h-4" /> Đóng</button></div>
+      <div className="grid sm:grid-cols-3 gap-3">
+        <label className="text-xs font-bold text-stone-600">Ngày<select className={fieldClass + " mt-1"} value={outfitDraft.day} onChange={e => setOutfitDraft({ ...outfitDraft, day: Number(e.target.value) })}>{plan.days.map(d => <option key={d.day} value={d.day}>{d.title}</option>)}</select></label>
+        <label className="text-xs font-bold text-stone-600 sm:col-span-2">Tên trang phục / hoạt động<input className={fieldClass + " mt-1"} value={outfitDraft.title} onChange={e => setOutfitDraft({ ...outfitDraft, title: e.target.value })} /></label>
+      </div>
+      <label className="block text-xs font-bold text-stone-600">Ghi chú<textarea className={fieldClass + " mt-1 min-h-16"} value={outfitDraft.note} onChange={e => setOutfitDraft({ ...outfitDraft, note: e.target.value })} /></label>
+      <div className="flex justify-end"><button type="button" className={primaryClass} onClick={saveOutfit}>Lưu</button></div>
+    </div>
+  );
+
+  const renderExpenseForm = () => expenseDraft && (
+    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+      <div className="flex justify-between items-center"><h3 className="font-extrabold text-sm">Khoản chi</h3><button className={buttonClass} type="button" onClick={() => setExpenseDraft(null)}><X className="w-4 h-4" /> Đóng</button></div>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <label className="text-xs font-bold text-stone-600">Nội dung<input className={fieldClass + " mt-1"} value={expenseDraft.title} onChange={e => setExpenseDraft({ ...expenseDraft, title: e.target.value })} /></label>
+        <label className="text-xs font-bold text-stone-600">Số tiền (đ)<input className={fieldClass + " mt-1"} type="number" min="0" value={expenseDraft.amount || ""} onChange={e => setExpenseDraft({ ...expenseDraft, amount: safeAmount(e.target.value) })} /></label>
+        <label className="text-xs font-bold text-stone-600">Nhóm<select className={fieldClass + " mt-1"} value={expenseDraft.group} onChange={e => setExpenseDraft({ ...expenseDraft, group: e.target.value })}>{["Di chuyển", "Lưu trú", "Ăn uống", "Vé / trải nghiệm", "Mua sắm", "Khác"].map(x => <option key={x}>{x}</option>)}</select></label>
+        <label className="text-xs font-bold text-stone-600">Ngày<input className={fieldClass + " mt-1"} type="date" value={expenseDraft.date} onChange={e => setExpenseDraft({ ...expenseDraft, date: e.target.value })} /></label>
+      </div>
+      <label className="block text-xs font-bold text-stone-600">Ghi chú<input className={fieldClass + " mt-1"} value={expenseDraft.when} onChange={e => setExpenseDraft({ ...expenseDraft, when: e.target.value })} /></label>
+      <div className="flex justify-end"><button type="button" className={primaryClass} onClick={saveExpense}>Lưu khoản chi</button></div>
+    </div>
+  );
+
+  const renderNoteForm = () => noteDraft && (
+    <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-3">
+      <div className="flex justify-between items-center"><h3 className="font-extrabold text-sm">Ghi chú nội dung</h3><button className={buttonClass} type="button" onClick={() => setNoteDraft(null)}><X className="w-4 h-4" /> Đóng</button></div>
+      <label className="block text-xs font-bold text-stone-600">Tiêu đề<input className={fieldClass + " mt-1"} value={noteDraft.title} onChange={e => setNoteDraft({ ...noteDraft, title: e.target.value })} /></label>
+      <label className="block text-xs font-bold text-stone-600">Nội dung<textarea className={fieldClass + " mt-1 min-h-28"} value={noteDraft.body} onChange={e => setNoteDraft({ ...noteDraft, body: e.target.value })} /></label>
+      <div className="flex justify-end"><button type="button" className={primaryClass} onClick={saveNote}>Lưu ghi chú</button></div>
     </div>
   );
 
@@ -719,7 +719,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
                   </div>
                   <p className="mt-3 text-[11px] text-stone-500">{selectedWeather?.reference} · Nguồn: {weather?.source || "Nguồn dự báo khí tượng"} · Cập nhật mô hình: {weatherUpdated || "Chưa có thời điểm"}.</p>
                   <div className="mt-4"><h3 className="text-xs font-extrabold text-stone-700">Dự báo theo ngày (tổng hợp từ các mốc giờ)</h3><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {dailyWeather.map(d => <div key={d.date} className="rounded-xl border border-stone-100 p-3"><b className="text-xs">{fmtDate(d.date)}</b><p className="mt-1 text-sm font-black text-emerald-900">{Number.isFinite(d.min) ? Math.round(d.min) + "°" : "—"} / {Number.isFinite(d.max) ? Math.round(d.max) + "°" : "—"}</p><p className="mt-1 text-[10px] text-stone-500">Mưa tích lũy các mốc: {d.rain.toFixed(1)} mm</p></div>)}
+                    {dailyWeather.map(d => <div key={d.date} className="rounded-xl border border-stone-100 p-3"><b className="text-xs">{fmtDate(d.date)}</b><p className="mt-1 text-sm font-black text-emerald-900">{Number.isFinite(d.min) ? Math.round(d.min) + "°" : "—"} / {Number.isFinite(d.max) ? Math.round(d.max) + "°" : "—"}</p><p className="mt-1 text-[10px] text-stone-500">Mức mưa lớn nhất ở một mốc: {d.rain.toFixed(1)} mm</p></div>)}
                   </div></div>
                   <div className="mt-4"><h3 className="text-xs font-extrabold text-stone-700">Các mốc dự báo gần nhất</h3><div className="mt-2 flex gap-2 overflow-x-auto pb-1">
                     {weatherSlots.slice(0, 8).map(s => <div key={s.time} className="min-w-20 rounded-xl bg-stone-50 p-3 text-center"><p className="text-[10px] text-stone-500">{String(s.local).slice(11, 16)}</p><b className="mt-1 block text-lg">{s.temperature ?? "—"}°</b><p className="text-[10px] text-stone-500">Mây thấp {s.lowCloud ?? "—"}%</p></div>)}
@@ -841,7 +841,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
             </section>}
             {contentSection === "notes" && <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
               <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-black text-[#1b4332]">Ghi chú & caption riêng</h3>{!plan.mode_locked && <button type="button" className={primaryClass} onClick={addNote}><Plus className="h-4 w-4" /> Thêm ghi chú</button>}</div>
-              {noteDraft && renderPrepForms()}
+              {renderNoteForm()}
               {plan.contentNotes.map(n => <article key={n.id} className="mt-3 rounded-xl bg-stone-50 p-3"><div className="flex items-start justify-between gap-2"><div><b className="text-sm">{n.title}</b><p className="mt-1 whitespace-pre-wrap text-xs text-stone-600">{n.body}</p><p className="mt-2 text-[10px] text-stone-400">Cập nhật: {n.updatedAt ? new Date(n.updatedAt).toLocaleString("vi-VN") : "—"}</p></div>{!plan.mode_locked && <div className="flex shrink-0 gap-1"><button type="button" className={buttonClass} onClick={() => setNoteDraft(clone(n))}><Pencil className="h-3.5 w-3.5" /></button><button type="button" className={buttonClass} onClick={() => setPlan(prev => ({ ...prev, contentNotes: prev.contentNotes.filter(x => x.id !== n.id) }))}><Trash2 className="h-3.5 w-3.5" /></button></div>}</div></article>)}
               {!plan.contentNotes.length && <p className="mt-4 rounded-xl bg-stone-50 p-5 text-center text-xs text-stone-500">Chưa có ghi chú cá nhân.</p>}
             </section>}
@@ -857,7 +857,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
                 <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="text-xs font-bold text-stone-600 sm:col-span-2">Tên chuyến đi<input className={fieldClass + " mt-1"} disabled={plan.mode_locked} value={plan.profile.tripTitle} onChange={e => updateProfile("tripTitle", e.target.value)} /></label>
                   <label className="text-xs font-bold text-stone-600">Họ tên / người lập kế hoạch<input className={fieldClass + " mt-1"} disabled={plan.mode_locked} value={plan.profile.name} onChange={e => updateProfile("name", e.target.value)} /></label>
-                  <label className="text-xs font-bold text-stone-600">Hình thức<select className={fieldClass + " mt-1"} disabled={plan.mode_locked} value={plan.profile.mode} onChange={e => updateProfile("mode", e.target.value)}><option value="self">Tự túc</option><option value="tour">Đi theo tour</option></select></label>
+                  <label className="text-xs font-bold text-stone-600">Hình thức<select className={fieldClass + " mt-1"} disabled={plan.mode_locked} value={plan.profile.mode} onChange={e => updateProfile("mode", e.target.value === "tour" ? "tour" : "self")}><option value="self">Tự túc</option><option value="tour">Đi theo tour</option></select></label>
                   <label className="text-xs font-bold text-stone-600">Ngày khởi hành<input className={fieldClass + " mt-1"} type="date" disabled={plan.mode_locked} value={plan.profile.startDate} onChange={e => updateProfile("startDate", e.target.value)} /></label>
                   <label className="text-xs font-bold text-stone-600">Ngày kết thúc<input className={fieldClass + " mt-1"} type="date" disabled={plan.mode_locked} min={plan.profile.startDate || undefined} value={plan.profile.endDate} onChange={e => updateProfile("endDate", e.target.value)} /></label>
                   <label className="text-xs font-bold text-stone-600">Số người<input className={fieldClass + " mt-1"} type="number" min="1" max="99" disabled={plan.mode_locked} value={plan.profile.people} onChange={e => updateProfile("people", Math.max(1, Math.min(99, Number(e.target.value) || 1)))} /></label>
@@ -886,7 +886,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
             <aside className="space-y-4 lg:col-span-5">
               <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-black text-[#1b4332]">Trang phục theo ngày</h2>{!plan.mode_locked && <button type="button" className={softClass} onClick={addOutfit}><Plus className="h-4 w-4" /> Thêm</button>}</div>
-                {renderPrepForms()}
+                {renderOutfitForm()}
                 {plan.outfits.map(o => <div key={o.id} className="mt-3 rounded-xl bg-stone-50 p-3"><div className="flex items-start justify-between gap-2"><div><b className="text-xs">{plan.days.find(d => d.day === o.day)?.title || "Ngày " + o.day} · {o.title}</b><p className="mt-1 text-xs text-stone-500">{o.note}</p></div>{!plan.mode_locked && <button type="button" className={buttonClass} onClick={() => setOutfitDraft(clone(o))}><Pencil className="h-3.5 w-3.5" /></button>}</div></div>)}
                 {!plan.outfits.length && <p className="mt-3 text-xs text-stone-500">Chưa có gợi ý trang phục.</p>}
               </section>
@@ -895,7 +895,7 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
                 <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-black text-[#1b4332]">Ngân sách & chi tiêu</h2><p className="mt-1 text-xs text-stone-500">Ghi lại số tiền bạn tự nhập, không phải giá dịch vụ do website xác nhận.</p></div>{!plan.mode_locked && <button type="button" className={softClass} onClick={addExpense}><Plus className="h-4 w-4" /> Thêm khoản chi</button>}</div>
                 <label className="mt-3 block text-xs font-bold text-stone-600">Ngân sách dự kiến (đ)<input className={fieldClass + " mt-1"} type="number" min="0" disabled={plan.mode_locked} value={plan.budget.planned || ""} onChange={e => setPlan(prev => ({ ...prev, budget: { ...prev.budget, planned: safeAmount(e.target.value) } }))} /></label>
                 <div className="mt-3 grid grid-cols-2 gap-2"><div className="rounded-xl bg-stone-50 p-3"><p className="text-[10px] text-stone-500">Đã ghi chi</p><b className="text-lg text-emerald-900">{money(totalSpent)}</b></div><div className="rounded-xl bg-stone-50 p-3"><p className="text-[10px] text-stone-500">Còn lại so với dự kiến</p><b className="text-lg text-emerald-900">{money(Math.max(0, plan.budget.planned - totalSpent))}</b></div></div>
-                {renderPrepForms()}
+                {renderExpenseForm()}
                 {plan.budget.expenses.map(e => <div key={e.id} className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-stone-50 p-3"><div><b className="text-xs">{e.title}</b><p className="text-[10px] text-stone-500">{e.group} · {e.date || "Chưa ghi ngày"}</p></div><div className="flex items-center gap-2"><b className="text-xs">{money(e.amount)}</b>{!plan.mode_locked && <button type="button" className={buttonClass} onClick={() => setExpenseDraft(clone(e))}><Pencil className="h-3.5 w-3.5" /></button>}</div></div>)}
                 {!plan.budget.expenses.length && <p className="mt-3 text-xs text-stone-500">Chưa ghi khoản chi nào.</p>}
               </section>
