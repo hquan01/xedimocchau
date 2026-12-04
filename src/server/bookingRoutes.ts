@@ -2544,6 +2544,132 @@ bookingRouter.post("/admin/bootstrap-sync", async (req: Request, res: Response) 
   return res.json(state);
 });
 
+bookingRouter.post("/admin/bookings/update-operations", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+
+  const body = req.body as {
+    bookingId?: string;
+    depositAmount?: number;
+    operatorNotes?: string;
+    driverName?: string;
+    driverPhone?: string;
+    vehiclePlate?: string;
+    applyDriverToEntireTrip?: boolean;
+  };
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key);
+  if (typeof body.bookingId !== "string" || !body.bookingId.trim() || body.bookingId.length > 200) {
+    return res.status(400).json({ error: "Thiếu mã vé hợp lệ." });
+  }
+  const limits: Record<string, number> = { operatorNotes: 2000, driverName: 120, driverPhone: 40, vehiclePlate: 40 };
+  for (const [key, limit] of Object.entries(limits)) {
+    if (has(key) && (typeof (body as any)[key] !== "string" || (body as any)[key].length > limit)) {
+      return res.status(400).json({ error: "Thông tin lái xe hoặc ghi chú không hợp lệ." });
+    }
+  }
+  if (has("depositAmount") && (typeof body.depositAmount !== "number" || !Number.isFinite(body.depositAmount) || body.depositAmount < 0)) {
+    return res.status(400).json({ error: "Số tiền cọc không hợp lệ." });
+  }
+  if (has("applyDriverToEntireTrip") && typeof body.applyDriverToEntireTrip !== "boolean") {
+    return res.status(400).json({ error: "Tùy chọn áp dụng lái xe không hợp lệ." });
+  }
+  if (!["depositAmount", "operatorNotes", "driverName", "driverPhone", "vehiclePlate"].some(has)) {
+    return res.status(400).json({ error: "Không có thông tin nào cần lưu." });
+  }
+
+  try {
+    const result = await withStoreLock((store) => {
+      const target = store.bookings[body.bookingId!];
+      if (!target) throw Object.assign(new Error("Không tìm thấy vé trong kho dữ liệu máy chủ. Vé cũ sẽ được đồng bộ lại khi mở quản trị."), { statusCode: 404 });
+
+      const amount = has("depositAmount") ? Math.round(Number(body.depositAmount)) : undefined;
+      if (amount !== undefined) {
+        if (target.totalPrice > 0 && amount > target.totalPrice) {
+          throw Object.assign(new Error("Tiền cọc không được lớn hơn tổng tiền vé."), { statusCode: 400 });
+        }
+        if (target.ticketCode) {
+          const canonical = normalizeBookingStatus(target.status, target.paymentReported);
+          if (!["confirmed", "completed"].includes(canonical)) {
+            throw Object.assign(new Error("Vé đã phát hành. Hãy xác nhận tiền cọc bằng mã giao dịch hoặc xác nhận đối chiếu thủ công."), { statusCode: 409 });
+          }
+          const recorded = Math.round(Number(target.depositAmount || target.actualAmountReceived || 0));
+          if (amount !== recorded) {
+            throw Object.assign(new Error("Vé đã xác nhận. Không thể sửa số tiền cọc tại cửa sổ này; hãy dùng chức năng điều chỉnh tài chính để giữ đúng sổ thu."), { statusCode: 409 });
+          }
+        }
+      }
+
+      const tripKey = buildTripKey(
+        target.travelDate || "",
+        target.routeSelection || "Hà Nội ➔ Mộc Châu",
+        target.departureTime || "07:00"
+      );
+      const targets = body.applyDriverToEntireTrip
+        ? Object.values(store.bookings).filter((booking) =>
+            booking.type === target.type &&
+            buildTripKey(
+              booking.travelDate || "",
+              booking.routeSelection || "Hà Nội ➔ Mộc Châu",
+              booking.departureTime || "07:00"
+            ) === tripKey
+          )
+        : [target];
+
+      const now = new Date().toISOString();
+      const actor = admin.email || admin.uid;
+      const changedSummary: string[] = [];
+      for (const booking of targets) {
+        const changed: string[] = [];
+        if (booking.id === target.id && amount !== undefined) {
+          booking.depositAmount = amount;
+          changed.push("tiền cọc");
+        }
+        if (booking.id === target.id && has("operatorNotes")) {
+          booking.operatorNotes = String(body.operatorNotes || "").trim();
+          changed.push("ghi chú điều hành");
+        }
+        if (has("driverName")) {
+          booking.driverName = String(body.driverName || "").trim();
+          changed.push("lái xe");
+        }
+        if (has("driverPhone")) {
+          booking.driverPhone = String(body.driverPhone || "").trim();
+          changed.push("số điện thoại lái xe");
+        }
+        if (has("vehiclePlate")) {
+          booking.vehiclePlate = String(body.vehiclePlate || "").trim();
+          changed.push("biển số xe");
+        }
+        if (changed.length) {
+          booking.statusHistory = appendStatusHistory(booking.statusHistory, {
+            status: booking.status,
+            at: now,
+            by: actor,
+            note: "Admin cập nhật " + changed.join(", "),
+          });
+          changedSummary.push((booking.ticketCode || booking.id) + ": " + changed.join(", "));
+        }
+      }
+
+      appendAuditLog(store, {
+        actor,
+        action: "Cập nhật tiền cọc, lái xe và ghi chú",
+        target: target.ticketCode || target.id,
+        status: "success",
+        detail: changedSummary.join(" | ") || "Không có thay đổi",
+      });
+      return { booking: target, updatedBookings: targets };
+    });
+
+    for (const booking of result.updatedBookings) void mirrorBookingToFirestore(booking);
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({
+      error: err?.message || "Không lưu được thông tin điều hành.",
+    });
+  }
+});
+
 bookingRouter.post("/admin/bookings/confirm-payment", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
@@ -2617,7 +2743,7 @@ bookingRouter.post("/admin/bookings/confirm-payment", async (req: Request, res: 
           bk.bankReceivedAt = confirmedTime;
           bk.confirmedAt = nowIso;
           bk.confirmedBy = admin.email || admin.uid;
-          if (operatorNotes?.trim()) bk.operatorNotes = operatorNotes.trim();
+          if (typeof operatorNotes === "string") bk.operatorNotes = operatorNotes.trim();
           bk.statusHistory = appendStatusHistory(bk.statusHistory, {
             status: "confirmed",
             at: nowIso,
