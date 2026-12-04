@@ -30,8 +30,8 @@ export default async function handler(_req, res) {
         end: typeof p.end === "string" ? p.end : "",
         description: typeof p.description === "string" ? p.description : "",
         highlights: typeof p.highlights === "string" ? p.highlights : "",
-        price: typeof p.price === "string" ? p.price : "",
-        hours: typeof p.hours === "string" ? p.hours : "",
+        price: (typeof p.price === "string" || typeof p.price === "number") ? String(p.price) : "",
+        hours: (typeof p.hours === "string" || typeof p.hours === "number") ? String(p.hours) : "",
         condition: typeof p.condition === "string" ? p.condition : "",
         contact: typeof p.contact === "string" ? p.contact : "",
         source: typeof p.source === "string" && /^https:\/\//i.test(p.source) ? p.source : "",
@@ -40,7 +40,7 @@ export default async function handler(_req, res) {
           caption: typeof photo.caption === "string" ? photo.caption : "",
           credit: typeof photo.credit === "string" ? photo.credit : "",
           source: typeof photo.source === "string" && /^https:\/\//i.test(photo.source) ? photo.source : "",
-          license: typeof photo.license === "string" && /^https:\/\//i.test(photo.license) ? photo.license : "",
+          license: typeof photo.license === "string" ? photo.license : "",
           date: typeof photo.date === "string" ? photo.date : ""
         })) : []
       }));
