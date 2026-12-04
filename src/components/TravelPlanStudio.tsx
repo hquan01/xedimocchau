@@ -36,9 +36,64 @@ interface PlanMilestone {
   time: string;
   title: string;
   location: string;
-  cost: number;
+  cost: number | null;
   note: string;
   done: boolean;
+  placeId?: string;
+  lat?: number;
+  lng?: number;
+  category?: string;
+  priceLabel?: string;
+  hoursLabel?: string;
+  source?: string;
+}
+
+interface PublicTravelMapPlace {
+  id: string;
+  name: string;
+  category: string;
+  lat: number;
+  lng: number;
+  description?: string;
+  highlights?: string;
+  price?: string;
+  hours?: string;
+  condition?: string;
+  photos?: { url: string; caption?: string }[];
+  source?: string;
+}
+
+const MAP_CATEGORY_LABELS: Record<string, string> = {
+  sight: "Điểm tham quan",
+  season: "Điểm theo mùa",
+  stay: "Homestay",
+  hotel: "Khách sạn",
+  farm: "Farm / nông trại",
+  food: "Nhà hàng / quán ăn",
+  cafe: "Cà phê",
+  resort: "Resort",
+  camp: "Camping",
+  village: "Bản làng",
+  cloud: "Săn mây",
+  orchard: "Vườn quả",
+  garden: "Vườn hoa",
+  nightmarket: "Chợ đêm",
+  walk: "Phố đi bộ",
+  tourpark: "Khu du lịch",
+  cave: "Hang động",
+  viewpoint: "Ngắm cảnh",
+  culture: "Văn hóa / di tích",
+  forest: "Rừng thông",
+  waterfall: "Thác nước",
+  tea: "Đồi chè",
+  bridge: "Cầu kính",
+};
+
+function getMapPlaceUrl(placeId?: string): string {
+  if (!placeId) return "/ban-do-du-lich/";
+  const url = new URL("/ban-do-du-lich/", window.location.origin);
+  url.searchParams.set("place", placeId);
+  return url.toString();
 }
 
 interface PlanDay {
@@ -87,93 +142,13 @@ const TRAVEL_STYLES: TravelStyle[] = [
   "Nghỉ dưỡng",
 ];
 
-const QUICK_SPOTS: Omit<PlanMilestone, "id" | "done">[] = [
-  {
-    time: "08:00",
-    title: "Đồi chè Trái Tim",
-    location: "Nông trường Mộc Châu",
-    cost: 0,
-    note: "Đi sớm trước 8h30 nắng dịu, mặc đồ trắng hoặc be cực nổi.",
-  },
-  {
-    time: "09:30",
-    title: "Rừng thông Bản Áng & Vườn dâu Chimi",
-    location: "Xã Đông Sang, Mộc Châu",
-    cost: 80000,
-    note: "Dạo hồ thông, hái dâu tươi tại vườn và chụp ảnh phong cách Đà Lạt.",
-  },
-  {
-    time: "14:00",
-    title: "Thác Dải Yếm",
-    location: "Xã Mường Sang, Mộc Châu",
-    cost: 80000,
-    note: "Mang giày bám đường tốt, kết hợp check-in cầu kính Tình Yêu.",
-  },
-  {
-    time: "15:30",
-    title: "Cầu kính Bạch Long",
-    location: "Mộc Châu Island",
-    cost: 650000,
-    note: "Trải nghiệm cầu kính dài nhất thế giới, đẹp nhất tầm 15h30–17h.",
-  },
-  {
-    time: "07:30",
-    title: "Thung lũng mận Nà Ka",
-    location: "Đường đi Tân Lập, Mộc Châu",
-    cost: 30000,
-    note: "Mùa xuân ngắm hoa mận trắng, mùa hè hái mận hậu chín giòn.",
-  },
-  {
-    time: "09:00",
-    title: "Bản Tà Số / Hang Táu",
-    location: "Xã Chiềng Hắc, Mộc Châu",
-    cost: 50000,
-    note: "Làng nguyên thủy bình yên, chuẩn bị tiền mặt vì sóng yếu.",
-  },
-  {
-    time: "19:00",
-    title: "Lẩu cá hồi tươi",
-    location: "Khu Vườn Đào / Chiềng Đi",
-    cost: 250000,
-    note: "Cá hồi suối tươi 5 món ăn kèm rau cải mèo Mộc Châu.",
-  },
-  {
-    time: "12:00",
-    title: "Mẹt lợn bản",
-    location: "Trung tâm Mộc Châu",
-    cost: 180000,
-    note: "Thịt lợn bản nướng mắc khén, chả cuốn lá bưởi và xôi nếp nương.",
-  },
-  {
-    time: "19:30",
-    title: "Tiệc nướng BBQ ngoài trời",
-    location: "Sân vườn Homestay",
-    cost: 220000,
-    note: "Đốt lửa trại trong tiết trời se lạnh cao nguyên.",
-  },
-  {
-    time: "11:30",
-    title: "Bê chao",
-    location: "Quốc lộ 6, Mộc Châu",
-    cost: 160000,
-    note: "Đặc sản trứ danh Mộc Châu, ăn nóng kèm tương bần và cải mèo.",
-  },
-  {
-    time: "05:45",
-    title: "Cà phê săn mây",
-    location: "Đồi chè / Điểm cao Mộc Châu",
-    cost: 55000,
-    note: "Dậy sớm đón bình minh ngắm biển mây bồng bềnh.",
-  },
-];
-
 const DEFAULT_CHECKLIST: ChecklistItem[] = [
-  { id: "ck1", label: "Áo khoác gió / cardigan mỏng (tối Mộc Châu se lạnh)", category: "Outfit", done: false },
-  { id: "ck2", label: "Váy/áo tông trắng, be, nâu đất hợp đồi chè & hoa mận", category: "Outfit", done: false },
-  { id: "ck3", label: "Giày thể thao đế bám tốt (đi thác & bản Hang Táu)", category: "Giày dép", done: false },
-  { id: "ck4", label: "Sạc dự phòng 10.000mAh+ & gậy chụp ảnh", category: "Thiết bị", done: false },
-  { id: "ck5", label: "CCCD bản chính + tiền mặt lẻ (~500k) vào bản", category: "Giấy tờ", done: false },
-  { id: "ck6", label: "Kem chống nắng, kính râm & thuốc say xe nhẹ", category: "Cá nhân", done: false },
+  { id: "ck1", label: "Áo khoác phù hợp dự báo thời tiết trước ngày đi", category: "Outfit", done: false },
+  { id: "ck2", label: "Trang phục phù hợp với điểm đến và hoạt động đã chọn", category: "Outfit", done: false },
+  { id: "ck3", label: "Giày dép phù hợp địa hình các điểm trong lịch trình", category: "Giày dép", done: false },
+  { id: "ck4", label: "Điện thoại, sạc và pin dự phòng", category: "Thiết bị", done: false },
+  { id: "ck5", label: "Giấy tờ tùy thân và phương thức thanh toán", category: "Giấy tờ", done: false },
+  { id: "ck6", label: "Đồ dùng cá nhân và thuốc đang sử dụng (nếu có)", category: "Cá nhân", done: false },
 ];
 
 const uid = (prefix: string) =>
@@ -187,182 +162,34 @@ function defaultDepartureDate(): string {
 
 function createTemplate2N1D(departureDate: string): TravelPlanState {
   return {
-    title: "Team mình đi Mộc Châu",
+    title: "Mộc Châu 2N1Đ",
     departureDate,
-    members: 4,
-    style: "Sống ảo",
+    members: 2,
+    style: "Nghỉ dưỡng",
     days: [
-      {
-        id: uid("day"),
-        title: "Chào cao nguyên · Đồi chè & Bản Áng",
-        items: [
-          {
-            id: uid("item"),
-            time: "07:00",
-            title: "Lên xe QT Limousine Hà Nội ➔ Mộc Châu",
-            location: "Đón tận nơi tại Hà Nội",
-            cost: 280000,
-            note: "Ngủ một giấc trên xe ghế ngả VIP, có nước suối & wifi.",
-            done: false,
-          },
-          {
-            id: uid("item"),
-            time: "11:30",
-            title: "Bê chao & đặc sản trưa",
-            location: "Thị trấn Mộc Châu",
-            cost: 160000,
-            note: "Ăn trưa nhẹ, nhận phòng Homestay nghỉ ngơi.",
-            done: false,
-          },
-          {
-            id: uid("item"),
-            time: "14:30",
-            title: "Rừng thông Bản Áng & Vườn dâu Chimi",
-            location: "Đông Sang, Mộc Châu",
-            cost: 80000,
-            note: "Chụp góc hồ thông và thưởng thức sữa chua dâu tươi.",
-            done: false,
-          },
-          {
-            id: uid("item"),
-            time: "19:30",
-            title: "Tiệc nướng BBQ ngoài trời",
-            location: "Sân vườn Homestay",
-            cost: 220000,
-            note: "Chill cùng hội bạn dưới trời se lạnh Mộc Châu.",
-            done: false,
-          },
-        ],
-      },
-      {
-        id: uid("day"),
-        title: "Săn mây · Đồi chè Trái Tim & Về Hà Nội",
-        items: [
-          {
-            id: uid("item"),
-            time: "06:00",
-            title: "Cà phê săn mây bình minh",
-            location: "Đồi cao Mộc Châu",
-            cost: 55000,
-            note: "Check giờ nắng mọc để săn lớp sương sớm.",
-            done: false,
-          },
-          {
-            id: uid("item"),
-            time: "08:00",
-            title: "Đồi chè Trái Tim",
-            location: "Nông trường Mộc Châu",
-            cost: 0,
-            note: "Chụp toàn cảnh đồi chè xanh mướt, mua chè ô long làm quà.",
-            done: false,
-          },
-          {
-            id: uid("item"),
-            time: "11:30",
-            title: "Lẩu cá hồi tươi",
-            location: "Chiềng Đi, Mộc Châu",
-            cost: 250000,
-            note: "Ăn trưa trước khi lên xe chiều về.",
-            done: false,
-          },
-          {
-            id: uid("item"),
-            time: "14:00",
-            title: "Lên xe QT Limousine Mộc Châu ➔ Hà Nội",
-            location: "Đón tại Homestay / Khách sạn",
-            cost: 280000,
-            note: "Về tới Hà Nội khoảng 18h30.",
-            done: false,
-          },
-        ],
-      },
+      { id: uid("day"), title: "Ngày 1 · Khám phá theo lựa chọn của bạn", items: [] },
+      { id: uid("day"), title: "Ngày 2 · Hoàn tất hành trình", items: [] },
     ],
-    checklist: DEFAULT_CHECKLIST,
+    checklist: DEFAULT_CHECKLIST.map((item) => ({ ...item, done: false })),
     poses: [],
-    extraExpenses: [
-      { id: uid("exp"), label: "Homestay / Phòng nghỉ (chia nhóm)", amount: 900000 },
-    ],
+    extraExpenses: [],
   };
 }
 
 function createTemplate3N2D(departureDate: string): TravelPlanState {
-  const base = createTemplate2N1D(departureDate);
   return {
-    ...base,
-    title: "Mộc Châu 3N2Đ Trọn Vẹn",
-    style: "Săn mây",
+    title: "Mộc Châu 3N2Đ",
+    departureDate,
+    members: 2,
+    style: "Nghỉ dưỡng",
     days: [
-      base.days[0],
-      {
-        id: uid("day"),
-        title: "Thung lũng Nà Ka · Hang Táu & Cầu kính Bạch Long",
-        items: [
-          {
-            id: uid("item"),
-            time: "07:30",
-            title: "Thung lũng mận Nà Ka",
-            location: "Tân Lập, Mộc Châu",
-            cost: 30000,
-            note: "Chụp vườn mận trải dài giữa thung lũng.",
-            done: false,
-          },
-          {
-            id: uid("item"),
-            time: "10:00",
-            title: "Bản Tà Số / Hang Táu",
-            location: "Chiềng Hắc, Mộc Châu",
-            cost: 50000,
-            note: "Trải nghiệm làng nguyên thủy giữa núi rừng.",
-            done: false,
-          },
-          {
-            id: uid("item"),
-            time: "15:00",
-            title: "Cầu kính Bạch Long & Thác Dải Yếm",
-            location: "Mường Sang, Mộc Châu",
-            cost: 650000,
-            note: "Đón hoàng hôn trên cầu kính Bạch Long.",
-            done: false,
-          },
-          {
-            id: uid("item"),
-            time: "19:30",
-            title: "Mẹt lợn bản & Lẩu cá hồi tươi",
-            location: "TT Mộc Châu",
-            cost: 250000,
-            note: "No căng bụng đặc sản Tây Bắc.",
-            done: false,
-          },
-        ],
-      },
-      {
-        id: uid("day"),
-        title: "Mua đặc sản sữa tươi & Lên xe về Hà Nội",
-        items: [
-          {
-            id: uid("item"),
-            time: "08:30",
-            title: "Đồi chè Trái Tim & Farm sữa bò",
-            location: "Thị trấn Nông trường",
-            cost: 100000,
-            note: "Mua bánh sữa, chè xanh, mận sấy dẻo làm quà.",
-            done: false,
-          },
-          {
-            id: uid("item"),
-            time: "13:30",
-            title: "Lên xe QT Limousine về Hà Nội",
-            location: "Đón tận cửa Homestay",
-            cost: 280000,
-            note: "Kết thúc hành trình 3N2Đ trọn vẹn.",
-            done: false,
-          },
-        ],
-      },
+      { id: uid("day"), title: "Ngày 1 · Khám phá theo lựa chọn của bạn", items: [] },
+      { id: uid("day"), title: "Ngày 2 · Khám phá theo lựa chọn của bạn", items: [] },
+      { id: uid("day"), title: "Ngày 3 · Hoàn tất hành trình", items: [] },
     ],
-    extraExpenses: [
-      { id: uid("exp"), label: "Homestay 2 đêm (cả nhóm)", amount: 1800000 },
-    ],
+    checklist: DEFAULT_CHECKLIST.map((item) => ({ ...item, done: false })),
+    poses: [],
+    extraExpenses: [],
   };
 }
 
@@ -460,6 +287,11 @@ export default function TravelPlanStudio({
   const [subTab, setSubTab] = useState<StudioSubTab>("itinerary");
   const [activeDayIndex, setActiveDayIndex] = useState<number>(0);
   const [toastMsg, setToastMsg] = useState<string>("");
+  const [mapPlaces, setMapPlaces] = useState<PublicTravelMapPlace[]>([]);
+  const [mapPlacesLoading, setMapPlacesLoading] = useState(true);
+  const [mapPlacesError, setMapPlacesError] = useState("");
+  const [mapSearch, setMapSearch] = useState("");
+  const [mapCategory, setMapCategory] = useState("all");
 
   // Milestone form state
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
@@ -491,6 +323,45 @@ export default function TravelPlanStudio({
     }
   }, [plan]);
 
+  // Read the same public place feed used by the existing Mộc Châu website map.
+  // Travel Plan never creates or maintains a second destination catalogue.
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadMapPlaces = async () => {
+      setMapPlacesLoading(true);
+      setMapPlacesError("");
+      try {
+        const response = await fetch("/api/map/places", {
+          cache: "no-store",
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error("Máy chủ bản đồ trả về HTTP " + response.status);
+        const payload: unknown = await response.json();
+        if (!Array.isArray(payload)) throw new Error("Dữ liệu bản đồ không đúng định dạng.");
+        const valid = payload.filter((place: any) =>
+          place &&
+          typeof place.id === "string" &&
+          typeof place.name === "string" &&
+          typeof place.category === "string" &&
+          typeof place.lat === "number" &&
+          typeof place.lng === "number" &&
+          Number.isFinite(place.lat) &&
+          Number.isFinite(place.lng)
+        ) as PublicTravelMapPlace[];
+        setMapPlaces(valid);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setMapPlacesError(error instanceof Error ? error.message : "Không tải được dữ liệu bản đồ.");
+        }
+      } finally {
+        if (!controller.signal.aborted) setMapPlacesLoading(false);
+      }
+    };
+    void loadMapPlaces();
+    return () => controller.abort();
+  }, []);
+
   useEffect(() => {
     if (activeDayIndex >= plan.days.length) {
       setActiveDayIndex(Math.max(0, plan.days.length - 1));
@@ -504,15 +375,31 @@ export default function TravelPlanStudio({
 
   const currentDay = plan.days[activeDayIndex] || plan.days[0];
   const countdownText = getCountdownLabel(plan.departureDate);
+  const mapCategories = useMemo(
+    () => [...new Set(mapPlaces.map((place) => place.category))].sort(),
+    [mapPlaces]
+  );
+  const filteredMapPlaces = useMemo(() => {
+    const query = mapSearch.trim().toLocaleLowerCase("vi");
+    return mapPlaces.filter((place) => {
+      const matchesCategory = mapCategory === "all" || place.category === mapCategory;
+      const matchesSearch = !query || place.name.toLocaleLowerCase("vi").includes(query);
+      return matchesCategory && matchesSearch;
+    });
+  }, [mapPlaces, mapSearch, mapCategory]);
 
   // Totals for expense splitter
   const totalScheduleCostPerPerson = useMemo(
     () =>
       plan.days.reduce(
         (sum, day) =>
-          sum + day.items.reduce((s, item) => s + (Number(item.cost) || 0), 0),
+          sum + day.items.reduce((s, item) => s + (item.cost == null ? 0 : Number(item.cost) || 0), 0),
         0
       ),
+    [plan.days]
+  );
+  const unknownScheduleCostCount = useMemo(
+    () => plan.days.reduce((sum, day) => sum + day.items.filter((item) => item.cost == null).length, 0),
     [plan.days]
   );
 
@@ -546,14 +433,14 @@ export default function TravelPlanStudio({
         poses: prev.poses,
       }));
       setActiveDayIndex(0);
-      showToast("Đã nạp Mẫu 2N1Đ chuẩn Mộc Châu");
+      showToast("Đã tạo khung 2N1Đ trống. Chọn điểm từ bản đồ để thêm vào lịch.");
     } else if (kind === "3n2d") {
       setPlan((prev) => ({
         ...createTemplate3N2D(depDate),
         poses: prev.poses,
       }));
       setActiveDayIndex(0);
-      showToast("Đã nạp Mẫu 3N2Đ đầy đủ");
+      showToast("Đã tạo khung 3N2Đ trống. Chọn điểm từ bản đồ để thêm vào lịch.");
     } else {
       setPlan((prev) => ({
         ...createBlankPlan(depDate),
@@ -607,7 +494,7 @@ export default function TravelPlanStudio({
     setFormTime("09:00");
     setFormTitle("");
     setFormLocation("");
-    setFormCost("0");
+    setFormCost("");
     setFormNote("");
     setShowMilestoneForm(true);
   };
@@ -617,7 +504,7 @@ export default function TravelPlanStudio({
     setFormTime(item.time);
     setFormTitle(item.title);
     setFormLocation(item.location);
-    setFormCost(String(item.cost || 0));
+    setFormCost(item.cost == null ? "" : String(item.cost));
     setFormNote(item.note || "");
     setShowMilestoneForm(true);
   };
@@ -625,7 +512,7 @@ export default function TravelPlanStudio({
   const saveMilestone = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formTitle.trim()) return;
-    const costVal = Math.max(0, Number(formCost) || 0);
+    const costVal = formCost.trim() === "" ? null : Math.max(0, Number(formCost) || 0);
 
     setPlan((prev) => ({
       ...prev,
@@ -985,9 +872,15 @@ export default function TravelPlanStudio({
       ctx.fillStyle = pal.textPrimary;
       ctx.font = "700 28px Inter, system-ui, sans-serif";
       ctx.fillText(
-        `Dự kiến chi phí: ~${costPerPerson.toLocaleString("vi-VN")}đ / người`,
+        `Chi phí đã nhập: ${costPerPerson.toLocaleString("vi-VN")}đ / người`,
         134,
-        footerBoxY + 51
+        footerBoxY + 43
+      );
+      ctx.font = "500 19px Inter, system-ui, sans-serif";
+      ctx.fillText(
+        unknownScheduleCostCount > 0 ? `Chưa gồm ${unknownScheduleCostCount} mốc chưa có giá` : "Theo các khoản đã nhập",
+        134,
+        footerBoxY + 68
       );
     } else {
       // Boarding Pass Layout: Hà Nội -> Mộc Châu
@@ -1174,21 +1067,21 @@ export default function TravelPlanStudio({
             onClick={() => applyTemplate("2n1d")}
             className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1b4332] border border-emerald-200 text-xs sm:text-sm font-bold cursor-pointer transition-colors"
           >
-            Mẫu 2N1Đ chuẩn
+            Khung 2N1Đ
           </button>
           <button
             type="button"
             onClick={() => applyTemplate("3n2d")}
             className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1b4332] border border-emerald-200 text-xs sm:text-sm font-bold cursor-pointer transition-colors"
           >
-            Mẫu 3N2Đ đầy đủ
+            Khung 3N2Đ
           </button>
           <button
             type="button"
             onClick={() => applyTemplate("blank")}
             className="min-h-[44px] px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 text-xs sm:text-sm font-bold cursor-pointer transition-colors"
           >
-            + Tự tạo lịch trình mới (Trống)
+            + Lịch trình trống
           </button>
         </div>
 
@@ -1413,7 +1306,7 @@ export default function TravelPlanStudio({
                           required
                           value={formTitle}
                           onChange={(e) => setFormTitle(e.target.value)}
-                          placeholder="Ví dụ: Check-in Đồi chè Trái Tim"
+                          placeholder="Nhập hoạt động hoặc chọn một điểm đã công bố trên bản đồ"
                           className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-300 bg-white text-sm font-semibold text-stone-900"
                         />
                       </div>
@@ -1433,7 +1326,7 @@ export default function TravelPlanStudio({
                       </div>
                       <div>
                         <label className="text-xs font-bold text-stone-700 block mb-1">
-                          Chi phí dự kiến / người (VNĐ)
+                          Chi phí / người (VNĐ) · để trống nếu chưa có giá
                         </label>
                         <input
                           type="number"
@@ -1517,7 +1410,7 @@ export default function TravelPlanStudio({
                             <div className="flex flex-wrap items-center gap-2 text-xs text-stone-600 tabular-nums">
                               <span className="font-mono font-extrabold text-emerald-800 inline-flex items-center gap-1">
                                 <Clock className="w-3.5 h-3.5" />
-                                {item.time}
+                                {item.time || "Chưa xếp giờ"}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span className="inline-flex items-center gap-1">
@@ -1526,9 +1419,11 @@ export default function TravelPlanStudio({
                               </span>
                               <span aria-hidden="true">·</span>
                               <span className="font-mono font-bold text-stone-800">
-                                {item.cost > 0
-                                  ? `${item.cost.toLocaleString("vi-VN")}đ/người`
-                                  : "Miễn phí"}
+                                {item.cost == null
+                                  ? item.priceLabel || "Chưa có dữ liệu giá"
+                                  : item.cost > 0
+                                    ? `${item.cost.toLocaleString("vi-VN")}đ/người`
+                                    : "0đ · đã nhập"}
                               </span>
                             </div>
 
@@ -1546,6 +1441,29 @@ export default function TravelPlanStudio({
                               <p className="text-xs text-stone-600 leading-relaxed">
                                 {item.note}
                               </p>
+                            )}
+                            {item.hoursLabel && (
+                              <p className="text-xs text-stone-500">Giờ hoạt động theo dữ liệu bản đồ: {item.hoursLabel}</p>
+                            )}
+                            {item.placeId && (
+                              <a
+                                href={getMapPlaceUrl(item.placeId)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex min-h-[36px] items-center text-xs font-bold text-emerald-800 underline underline-offset-2"
+                              >
+                                Xem đúng điểm trên bản đồ website ↗
+                              </a>
+                            )}
+                            {item.source && (
+                              <a
+                                href={item.source}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="ml-3 inline-flex min-h-[36px] items-center text-xs text-stone-500 underline underline-offset-2"
+                              >
+                                Nguồn thông tin ↗
+                              </a>
                             )}
                           </div>
                         </div>
@@ -1605,27 +1523,104 @@ export default function TravelPlanStudio({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
-              {QUICK_SPOTS.map((spot) => (
-                <button
-                  key={spot.title}
-                  type="button"
-                  onClick={() => quickDropSpot(spot)}
-                  className="min-h-[48px] w-full text-left p-3 rounded-2xl border border-stone-200 bg-stone-50 hover:border-emerald-400 hover:bg-emerald-50 transition-colors flex items-center justify-between gap-2 cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <span className="text-xs sm:text-sm font-extrabold text-stone-900 block truncate">
-                      {spot.title}
-                    </span>
-                    <span className="text-[11px] text-stone-600 block truncate">
-                      {spot.time} · {spot.cost > 0 ? `${(spot.cost / 1000).toFixed(0)}k/người` : "Miễn phí"}
-                    </span>
-                  </div>
-                  <span className="w-8 h-8 rounded-xl bg-white border border-stone-200 text-emerald-800 flex items-center justify-center shrink-0">
-                    <Plus className="w-4 h-4" />
-                  </span>
-                </button>
-              ))}
+            <div className="space-y-3">
+              <div className="flex flex-col gap-2">
+                <input
+                  type="search"
+                  value={mapSearch}
+                  onChange={(e) => setMapSearch(e.target.value)}
+                  placeholder="Tìm địa điểm trên bản đồ website…"
+                  aria-label="Tìm địa điểm từ bản đồ website"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm text-stone-900"
+                />
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  <button
+                    type="button"
+                    onClick={() => setMapCategory("all")}
+                    className={`min-h-[36px] px-3 rounded-full border text-[11px] font-bold whitespace-nowrap ${mapCategory === "all" ? "bg-[#1b4332] text-white border-[#1b4332]" : "bg-white text-stone-700 border-stone-200"}`}
+                  >
+                    Tất cả ({mapPlaces.length})
+                  </button>
+                  {mapCategories.map((category) => (
+                    <button
+                      key={category}
+                      type="button"
+                      onClick={() => setMapCategory(category)}
+                      className={`min-h-[36px] px-3 rounded-full border text-[11px] font-bold whitespace-nowrap ${mapCategory === category ? "bg-[#1b4332] text-white border-[#1b4332]" : "bg-white text-stone-700 border-stone-200"}`}
+                    >
+                      {MAP_CATEGORY_LABELS[category] || category}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {mapPlacesLoading && (
+                <p className="text-xs text-stone-500 p-3 rounded-xl bg-stone-50">Đang tải các địa điểm được công khai từ bản đồ website…</p>
+              )}
+              {mapPlacesError && (
+                <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900 space-y-2">
+                  <p>Chưa tải được dữ liệu bản đồ: {mapPlacesError}</p>
+                  <button type="button" onClick={() => window.location.reload()} className="min-h-[40px] px-3 rounded-lg border border-amber-300 font-bold">Tải lại trang</button>
+                </div>
+              )}
+              {!mapPlacesLoading && !mapPlacesError && mapPlaces.length === 0 && (
+                <p className="text-xs text-stone-500 p-3 rounded-xl bg-stone-50">Hiện chưa có địa điểm nào được công khai trên bản đồ. Travel Plan không tự tạo thêm địa điểm.</p>
+              )}
+              {!mapPlacesLoading && !mapPlacesError && filteredMapPlaces.length === 0 && mapPlaces.length > 0 && (
+                <p className="text-xs text-stone-500 p-3 rounded-xl bg-stone-50">Không tìm thấy địa điểm phù hợp với bộ lọc.</p>
+              )}
+              <div className="space-y-2">
+                {filteredMapPlaces.map((place) => {
+                  const photo = place.photos?.[0]?.url;
+                  const note = [place.highlights, place.description, place.condition ? "Lưu ý: " + place.condition : ""].filter(Boolean).join(" · ");
+                  const priceLabel = place.price ? "Giá theo bản đồ: " + place.price : "Chưa có dữ liệu giá trên bản đồ";
+                  return (
+                    <article key={place.id} className="rounded-2xl border border-stone-200 bg-stone-50 p-3 space-y-2">
+                      <div className="flex items-start gap-3">
+                        {photo && <img src={photo} alt="" loading="lazy" className="w-16 h-16 rounded-xl object-cover shrink-0 bg-stone-200" />}
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-sm font-extrabold text-stone-900">{place.name}</h4>
+                          <p className="text-[11px] text-emerald-800 font-bold">{MAP_CATEGORY_LABELS[place.category] || place.category}</p>
+                          {place.highlights && <p className="text-xs text-stone-600 mt-1 line-clamp-2">{place.highlights}</p>}
+                          <p className="text-[11px] text-stone-500 mt-1">{priceLabel}</p>
+                          {place.hours && <p className="text-[11px] text-stone-500">Giờ theo bản đồ: {place.hours}</p>}
+                        </div>
+                      </div>
+                      {place.description && !place.highlights && <p className="text-xs text-stone-600 line-clamp-3">{place.description}</p>}
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => quickDropSpot({
+                            time: "",
+                            title: place.name,
+                            location: `Tọa độ: ${place.lat.toFixed(5)}, ${place.lng.toFixed(5)}`,
+                            cost: null,
+                            note: note || "Chưa có mô tả được công bố trên bản đồ.",
+                            placeId: place.id,
+                            lat: place.lat,
+                            lng: place.lng,
+                            category: place.category,
+                            priceLabel,
+                            hoursLabel: place.hours || "",
+                            source: place.source || "",
+                          })}
+                          className="min-h-[42px] flex-1 px-3 rounded-xl bg-[#1b4332] text-white text-xs font-bold"
+                        >
+                          + Thêm vào Ngày {activeDayIndex + 1}
+                        </button>
+                        <a
+                          href={getMapPlaceUrl(place.id)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-h-[42px] px-3 rounded-xl border border-emerald-800 bg-white text-emerald-900 text-xs font-bold inline-flex items-center justify-center"
+                        >
+                          Xem bản đồ ↗
+                        </a>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              <p className="text-[10px] leading-relaxed text-stone-500">Danh sách này lấy từ API công khai của bản đồ hiện tại. Điểm bị ẩn, hết hạn hoặc chưa được duyệt sẽ không xuất hiện. Giá và giờ chỉ hiển thị khi Admin đã nhập; khoảng trống không được hiểu là miễn phí hoặc đang mở cửa.</p>
             </div>
           </div>
         </div>
@@ -1823,14 +1818,14 @@ export default function TravelPlanStudio({
               Chia tiền nhóm tự động
             </h2>
             <p className="text-xs text-stone-600 mt-0.5">
-              Tổng hợp từ chi phí từng mốc trong lịch trình + các khoản chi chung (phòng ở, thuê xe).
+              Tổng hợp các khoản bạn đã nhập. Những địa điểm chưa có giá được để trống, không tự tính là miễn phí.
             </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="p-4 rounded-2xl border border-stone-200 bg-stone-50">
               <span className="text-xs text-stone-600 block">
-                Chi phí lịch trình / người
+                Chi phí đã nhập trong lịch trình / người
               </span>
               <strong className="text-lg sm:text-xl font-black font-mono text-stone-900 tabular-nums">
                 {totalScheduleCostPerPerson.toLocaleString("vi-VN")}đ
@@ -1853,6 +1848,11 @@ export default function TravelPlanStudio({
               </strong>
             </div>
           </div>
+          {unknownScheduleCostCount > 0 && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
+              Chưa tính giá cho {unknownScheduleCostCount} mốc trong lịch trình. Tổng tiền hiện tại chỉ cộng các khoản đã nhập, không phải tổng chi phí cuối cùng.
+            </p>
+          )}
 
           <form onSubmit={handleAddExtraExpense} className="flex flex-col sm:flex-row gap-2">
             <input
