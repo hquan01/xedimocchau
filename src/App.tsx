@@ -41,7 +41,7 @@ const MocChauTodayView = lazy(() => import("./components/MocChauTodayView"));
 const CommunityView = lazy(() => import("./components/CommunityView"));
 const TripHubView = lazy(() => import("./components/TripHubView"));
 const ServicesHubView = lazy(() => import("./components/ServicesHubView"));
-const TravelPlanStudio = lazy(() => import("./components/TravelPlanStudio"));
+const TravelPlanStudio = lazy(() => import("./components/TravelPlanV2Studio"));
 const TrustCheckView = lazy(() => import("./components/TrustCheckView"));
 
 import { Booking, AppNotification } from "./types";
