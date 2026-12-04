@@ -755,7 +755,7 @@ setPanel171(true);mapPanel13(false);
 
 const importLocal19=applyImport11;let adminLinkSeq19=0;
 applyImport11=async function(){const raw=$('coordPaste').value,seq19=++adminLinkSeq19,r=parseMaps11(raw);if(r.kind!=='short'||!/^https?:$/.test(location.protocol)){importLocal19();previewIcon12();return}importUnresolved11=true;msg11('Đang đọc link chia sẻ…');try{const res=await fetch('/api/map/resolve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:r.url}),signal:requestTimeout(22000),cache:'no-store'});const d=await res.json();if(seq19!==adminLinkSeq19||$('coordPaste').value!==raw||!$('admin').open)return;if(!res.ok)throw Error(d.error||'Không đọc được link');$('coordPaste').value=d.url;importLocal19();previewIcon12()}catch(e){if(seq19===adminLinkSeq19&&$('coordPaste').value===raw){importLocal19();msg11('Không đọc được link rút gọn. Mở Google Maps và dán URL đầy đủ hoặc tọa độ.','warn')}}};$('applyCoord').onclick=applyImport11;
-init();
+window.MC_MAP_READY = init();
 </script>
 
 <dialog id="originDialog186" aria-labelledby="originTitle186"><div class="originInner186"><div class="originHead186"><h2 id="originTitle186">Dán vị trí từ Google Maps</h2><button type="button" id="originClose186" class="secondary" aria-label="Đóng">×</button></div><p>Trong Google Maps, chọn nơi bạn đang ở hoặc nơi nghỉ → Chia sẻ → Sao chép liên kết. Dán vào ô bên dưới.</p><label for="originInput186">Link chia sẻ hoặc vĩ độ, kinh độ</label><textarea id="originInput186" placeholder="https://maps.app.goo.gl/… hoặc 20.83, 104.63" autocomplete="off" spellcheck="false"></textarea><div class="originActions186"><button type="button" id="originClipboard186" class="secondary">Dán từ bộ nhớ</button><button type="button" id="originFind186">Lấy vị trí</button></div><div id="originResult186" role="status" aria-live="polite">Chưa nhập vị trí.</div><a id="originOpen186" class="btn secondary" target="_blank" rel="noopener noreferrer" hidden>Mở link Google Maps ↗</a><button type="button" id="originConfirm186" disabled>✓ Dùng làm vị trí xuất phát</button><p>Không cần quyền GPS. Link rút gọn được gửi đến bộ đọc link của bản đồ để mở qua Google; không tự theo dõi thiết bị.</p></div></dialog><script>
@@ -787,5 +787,5 @@ init();
 })();
 </script>
 <script src="./mobile-v19.2.js?v=192"></script>
-<script src="./category-v19.3.js?v=193"></script>
+<script src="./category-v19.3.js?v=194"></script>
 </body></html>
