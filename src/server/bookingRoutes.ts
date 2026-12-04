@@ -2589,12 +2589,11 @@ bookingRouter.post("/admin/bookings/update-operations", async (req: Request, res
         }
         if (target.ticketCode) {
           const canonical = normalizeBookingStatus(target.status, target.paymentReported);
-          if (!["confirmed", "completed"].includes(canonical)) {
-            throw Object.assign(new Error("Vé đã phát hành. Hãy xác nhận tiền cọc bằng mã giao dịch hoặc xác nhận đối chiếu thủ công."), { statusCode: 409 });
-          }
-          const recorded = Math.round(Number(target.depositAmount || target.actualAmountReceived || 0));
-          if (amount !== recorded) {
-            throw Object.assign(new Error("Vé đã xác nhận. Không thể sửa số tiền cọc tại cửa sổ này; hãy dùng chức năng điều chỉnh tài chính để giữ đúng sổ thu."), { statusCode: 409 });
+          if (["confirmed", "completed"].includes(canonical)) {
+            const recorded = Math.round(Number(target.depositAmount || target.actualAmountReceived || 0));
+            if (amount !== recorded) {
+              throw Object.assign(new Error("Vé đã xác nhận. Không thể sửa số tiền cọc tại cửa sổ này; hãy dùng chức năng điều chỉnh tài chính để giữ đúng sổ thu."), { statusCode: 409 });
+            }
           }
         }
       }
