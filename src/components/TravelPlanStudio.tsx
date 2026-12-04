@@ -589,6 +589,7 @@ export default function TravelPlanStudio({
 
   const applyBackup = (mode: "replace" | "append") => {
     if (!backupPreview) return;
+    if (mode === "replace" && !window.confirm("Thay toàn bộ lịch trình hiện tại bằng dữ liệu trong file sao lưu? Nên tải bản sao lưu hiện tại trước khi tiếp tục.")) return;
     try {
       const previous = cloneTravelPlan(plan);
       const next = mode === "replace"
@@ -1374,7 +1375,10 @@ export default function TravelPlanStudio({
                 <div className="rounded-lg bg-stone-50 p-2"><p className="text-[10px] text-stone-500">Hành lý</p><p className="text-xs font-bold text-stone-800">{backupPreview.state.checklist.length} mục</p></div>
                 <div className="rounded-lg bg-stone-50 p-2"><p className="text-[10px] text-stone-500">Kho Pose / chi phí</p><p className="text-xs font-bold text-stone-800">{backupPreview.state.poses.length} ảnh · {backupPreview.state.extraExpenses.length} khoản</p></div>
               </div>
-              <p className="text-[11px] text-amber-800 bg-amber-50 rounded-lg p-2">Chưa có dữ liệu nào bị thay đổi. Hãy chọn cách nhập sau khi kiểm tra bản sao lưu.</p>
+              <p className="text-[11px] text-amber-800 bg-amber-50 rounded-lg p-2">Chưa có dữ liệu nào bị thay đổi. “Thay lịch hiện tại” sẽ thay toàn bộ kế hoạch; “Thêm vào lịch hiện tại” sẽ nối các ngày và cộng thêm mục hành lý, ảnh, chi phí mà không trùng mục hành lý.</p>
+              {plan.days.length + backupPreview.state.days.length > 5 && (
+                <p className="text-[11px] text-amber-900 bg-amber-100 rounded-lg p-2">Không thể thêm vì tổng số ngày sẽ vượt quá giới hạn 5 ngày. Bạn vẫn có thể thay lịch hiện tại.</p>
+              )}
               <div className="flex flex-col sm:flex-row gap-2">
                 <button
                   type="button"
