@@ -41,16 +41,20 @@ type PublicPlace = {
   condition?: string; contact?: string; source?: string;
   photos?: { url: string; caption?: string; credit?: string; source?: string; license?: string; date?: string }[];
 };
-type WeatherPoint = {
-  id: string; name: string; reference: string; lat: number; lon: number;
-  forecast?: { updatedAt: string; retrievedAt: string; slots: {
-    time: string; local: string; temperature: number | null; humidity: number | null;
-    wind: number | null; lowCloud: number | null; cloud: number | null; fog: number | null;
-    rain: number | null; rainHours: number | null; symbol: string | null;
-  }[] } | null;
-  error?: string | null;
+type WeatherPayload = {
+  success: boolean;
+  location: { id: string; name: string; shortName: string; lat: number; lon: number; elevation: number };
+  fetchedAt: string; updatedAtTimeOnly: string; cached: boolean; source: string; sourceUrl?: string;
+  current: {
+    time: string; temperature: number | null; apparentTemperature: number | null;
+    humidity: number | null; windSpeed: number | null; precipitation: number | null;
+    conditionText: string; icon: string; isRain: boolean; rainProbabilityToday: number | null;
+  };
+  hourly: { time?: string; hourLabel: string; temperature: number; apparentTemperature?: number; precipitationProbability: number; conditionText: string; icon: string }[];
+  daily: { date?: string; dayLabel: string; dateLabel: string; tempMin: number; tempMax: number; precipitationProbabilityMax?: number; precipitationMm?: number; conditionText: string; isRain: boolean }[];
+  travelAdvice?: { suitabilityText: string; summary: string; recommendedActivities: string[]; cautions: string[] };
+  error?: string;
 };
-type WeatherPayload = { source: string; license?: string; timezone: string; points: WeatherPoint[] };
 type PublicArticle = {
   id: string; title: string; excerpt?: string; category?: string; categoryLabel?: string;
   date?: string; updatedAt?: string; readTime?: string; content?: string[] | string;
@@ -284,10 +288,10 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
   const [articles, setArticles] = useState<PublicArticle[]>([]);
   const [articlesLoading, setArticlesLoading] = useState(true);
   const [articlesError, setArticlesError] = useState("");
-  const [weather, setWeather] = useState<WeatherPayload | null>(null);
+  const [weather, setWeather] = useState<WeatherPayload[]>([]);
   const [weatherLoading, setWeatherLoading] = useState(true);
   const [weatherError, setWeatherError] = useState("");
-  const [weatherLocation, setWeatherLocation] = useState("center");
+  const [weatherLocation, setWeatherLocation] = useState("moc-chau-center");
   const [activeTab, setActiveTab] = useState<"today" | "schedule" | "content" | "prep">("today");
   const [scheduleSection, setScheduleSection] = useState<"days" | "places" | "reserve">("days");
   const [placeFilter, setPlaceFilter] = useState("all");
@@ -368,9 +372,17 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
       fetch("/api/map/content?kind=articles", { cache: "no-store", headers: { Accept: "application/json" } })
         .then(async r => { if (!r.ok) throw new Error("HTTP " + r.status); const data = await r.json(); if (!Array.isArray(data?.items)) throw new Error("Dữ liệu bài viết không đúng định dạng."); setArticles(data.items.filter((a: any) => a && !a.isDeleted && a.isPublished !== false)); })
         .catch(e => setArticlesError("Chưa tải được bài viết CMS: " + (e?.message || "Lỗi kết nối"))).finally(() => setArticlesLoading(false)),
-      fetch("/api/travel-weather", { cache: "no-store", headers: { Accept: "application/json" } })
-        .then(async r => { if (!r.ok) throw new Error("HTTP " + r.status); const data = await r.json(); if (!Array.isArray(data?.points)) throw new Error("Dữ liệu thời tiết không đúng định dạng."); setWeather(data); })
-        .catch(e => setWeatherError("Chưa lấy được dự báo thời tiết: " + (e?.message || "Lỗi kết nối"))).finally(() => setWeatherLoading(false)),
+      Promise.allSettled(["moc-chau-center", "nong-truong", "van-ho"].map(async location => {
+        const r = await fetch("/api/weather?location=" + encodeURIComponent(location), { cache: "no-store", headers: { Accept: "application/json" } });
+        const data = await r.json();
+        if (!r.ok || !data?.location?.id) throw new Error("Không tải được " + location + " (HTTP " + r.status + ")");
+        return data as WeatherPayload;
+      })).then(results => {
+        const available = results.filter((x): x is PromiseFulfilledResult<WeatherPayload> => x.status === "fulfilled").map(x => x.value);
+        setWeather(available);
+        if (!available.length) throw new Error("Nguồn thời tiết hiện không trả dữ liệu cho các khu vực.");
+        if (available.length < 3) setWeatherError("Một số khu vực chưa có dữ liệu; các khu vực còn lại vẫn hiển thị bình thường.");
+      }).catch(e => setWeatherError("Chưa lấy được dự báo thời tiết: " + (e?.message || "Lỗi kết nối"))).finally(() => setWeatherLoading(false)),
     ];
     await Promise.all(tasks);
   };
@@ -385,23 +397,9 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
   const tripDays = plan.profile.startDate && plan.profile.endDate
     ? Math.max(1, Math.floor((Date.parse(plan.profile.endDate + "T12:00:00+07:00") - Date.parse(plan.profile.startDate + "T12:00:00+07:00")) / 86400000) + 1)
     : plan.days.length;
-  const selectedWeather = weather?.points?.find(p => p.id === weatherLocation) || weather?.points?.[0];
-  const weatherSlots = selectedWeather?.forecast?.slots || [];
-  const dailyWeather = useMemo(() => {
-    const byDay = new Map<string, { date: string; min: number; max: number; rain: number; lowCloud: number[]; fog: number[] }>();
-    weatherSlots.forEach(slot => {
-      const date = String(slot.local || "").slice(0, 10);
-      if (!date) return;
-      const t = Number(slot.temperature);
-      const row = byDay.get(date) || { date, min: Number.POSITIVE_INFINITY, max: Number.NEGATIVE_INFINITY, rain: 0, lowCloud: [], fog: [] };
-      if (Number.isFinite(t)) { row.min = Math.min(row.min, t); row.max = Math.max(row.max, t); }
-      if (Number.isFinite(Number(slot.rain))) row.rain = Math.max(row.rain, Number(slot.rain));
-      if (Number.isFinite(Number(slot.lowCloud))) row.lowCloud.push(Number(slot.lowCloud));
-      if (Number.isFinite(Number(slot.fog))) row.fog.push(Number(slot.fog));
-      byDay.set(date, row);
-    });
-    return [...byDay.values()].slice(0, 7);
-  }, [weatherSlots]);
+  const selectedWeather = weather.find(p => p.location?.id === weatherLocation) || weather[0];
+  const weatherSlots = selectedWeather?.hourly || [];
+  const dailyWeather = selectedWeather?.daily || [];
   const filteredPlaces = useMemo(() => places.filter(p => {
     const q = placeSearch.trim().toLocaleLowerCase("vi");
     if (q && ![p.name, p.description, p.highlights, p.condition, p.category].join(" ").toLocaleLowerCase("vi").includes(q)) return false;
@@ -563,8 +561,8 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
     { id: "content" as const, label: "Nội dung", icon: BookOpen },
     { id: "prep" as const, label: "Chuẩn bị", icon: Backpack },
   ];
-  const weatherCurrent = weatherSlots[0];
-  const weatherUpdated = selectedWeather?.forecast?.updatedAt ? new Date(selectedWeather.forecast.updatedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "";
+  const weatherCurrent = selectedWeather?.current;
+  const weatherUpdated = selectedWeather?.fetchedAt ? new Date(selectedWeather.fetchedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : selectedWeather?.updatedAtTimeOnly || "";
   const totalSpent = plan.budget.expenses.reduce((sum, e) => sum + e.amount, 0);
   const checklistDone = plan.checklist.filter(c => c.done).length;
 
@@ -706,25 +704,27 @@ export default function TravelPlanStudio({ onBookLimousineWithDate }: TravelPlan
               </section>
 
               <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">Dự báo thời tiết</p><h2 className="mt-1 text-lg font-black text-[#1b4332]">Theo khu vực Mộc Châu – Vân Hồ</h2></div><button type="button" className={buttonClass} onClick={() => void refreshPublicData()} disabled={weatherLoading}><RefreshCw className={"h-3.5 w-3.5 " + (weatherLoading ? "animate-spin" : "")} /> Cập nhật</button></div>
+                <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[10px] font-black uppercase tracking-widest text-emerald-700">Dự báo thời tiết</p><h2 className="mt-1 text-lg font-black text-[#1b4332]">Trung tâm · Nông trường · Vân Hồ</h2></div><button type="button" className={buttonClass} onClick={() => void refreshPublicData()} disabled={weatherLoading}><RefreshCw className={"h-3.5 w-3.5 " + (weatherLoading ? "animate-spin" : "")} /> Cập nhật</button></div>
                 <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-                  {(weather?.points || []).map(p => <button key={p.id} type="button" onClick={() => setWeatherLocation(p.id)} className={"shrink-0 rounded-xl px-3 py-2 text-xs font-bold " + (weatherLocation === p.id ? "bg-emerald-900 text-white" : "bg-stone-100 text-stone-700")}>{p.name}</button>)}
+                  {weather.map(p => <button key={p.location.id} type="button" onClick={() => setWeatherLocation(p.location.id)} className={"shrink-0 rounded-xl px-3 py-2 text-xs font-bold " + (weatherLocation === p.location.id ? "bg-emerald-900 text-white" : "bg-stone-100 text-stone-700")}>{p.location.shortName || p.location.name}</button>)}
                 </div>
-                {weatherLoading ? <p className="mt-4 text-xs text-stone-500">Đang tải dữ liệu dự báo…</p> : weatherError || selectedWeather?.error ? <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{weatherError || selectedWeather?.error}</p> : weatherCurrent ? <>
+                {weatherLoading ? <p className="mt-4 text-xs text-stone-500">Đang tải dữ liệu dự báo…</p> : weatherError && !selectedWeather ? <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-900">{weatherError}</p> : weatherCurrent ? <>
                   <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="rounded-xl bg-[#edf7f0] p-3"><CloudSun className="h-5 w-5 text-emerald-800" /><p className="mt-2 text-[11px] text-stone-600">Nhiệt độ mô hình</p><b className="text-2xl text-[#1b4332]">{weatherCurrent.temperature ?? "—"}°C</b></div>
+                    <div className="rounded-xl bg-[#edf7f0] p-3"><CloudSun className="h-5 w-5 text-emerald-800" /><p className="mt-2 text-[11px] text-stone-600">{weatherCurrent.conditionText || "Hiện tại"}</p><b className="text-2xl text-[#1b4332]">{weatherCurrent.temperature ?? "—"}°C</b><p className="text-[10px] text-stone-500">Cảm giác {weatherCurrent.apparentTemperature ?? "—"}°C</p></div>
                     <div className="rounded-xl bg-stone-50 p-3"><p className="text-[11px] text-stone-500">Độ ẩm</p><b className="mt-2 block text-xl">{weatherCurrent.humidity ?? "—"}%</b></div>
-                    <div className="rounded-xl bg-stone-50 p-3"><p className="text-[11px] text-stone-500">Gió</p><b className="mt-2 block text-xl">{weatherCurrent.wind ?? "—"} m/s</b></div>
-                    <div className="rounded-xl bg-stone-50 p-3"><p className="text-[11px] text-stone-500">Mây thấp</p><b className="mt-2 block text-xl">{weatherCurrent.lowCloud ?? "—"}%</b></div>
+                    <div className="rounded-xl bg-stone-50 p-3"><p className="text-[11px] text-stone-500">Tốc độ gió</p><b className="mt-2 block text-xl">{weatherCurrent.windSpeed ?? "—"} m/s</b></div>
+                    <div className="rounded-xl bg-stone-50 p-3"><p className="text-[11px] text-stone-500">Xác suất mưa trong ngày</p><b className="mt-2 block text-xl">{weatherCurrent.rainProbabilityToday ?? "—"}%</b></div>
                   </div>
-                  <p className="mt-3 text-[11px] text-stone-500">{selectedWeather?.reference} · Nguồn: {weather?.source || "Nguồn dự báo khí tượng"} · Cập nhật mô hình: {weatherUpdated || "Chưa có thời điểm"}.</p>
-                  <div className="mt-4"><h3 className="text-xs font-extrabold text-stone-700">Dự báo theo ngày (tổng hợp từ các mốc giờ)</h3><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {dailyWeather.map(d => <div key={d.date} className="rounded-xl border border-stone-100 p-3"><b className="text-xs">{fmtDate(d.date)}</b><p className="mt-1 text-sm font-black text-emerald-900">{Number.isFinite(d.min) ? Math.round(d.min) + "°" : "—"} / {Number.isFinite(d.max) ? Math.round(d.max) + "°" : "—"}</p><p className="mt-1 text-[10px] text-stone-500">Mức mưa lớn nhất ở một mốc: {d.rain.toFixed(1)} mm</p></div>)}
+                  <p className="mt-3 text-[11px] text-stone-500">{selectedWeather.location.name} · Nguồn: {selectedWeather.source} · Lấy dữ liệu lúc {weatherUpdated || "chưa rõ"} {selectedWeather.cached ? "· dữ liệu cache" : ""}. {selectedWeather.sourceUrl && <a className="font-bold text-emerald-800 underline" href={selectedWeather.sourceUrl} target="_blank" rel="noreferrer">Xem nguồn</a>}</p>
+                  {weatherError && <p className="mt-2 rounded-xl bg-amber-50 p-3 text-[11px] text-amber-900">{weatherError}</p>}
+                  <div className="mt-4"><h3 className="text-xs font-extrabold text-stone-700">Dự báo 7 ngày</h3><div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {dailyWeather.slice(0, 7).map((d, i) => <div key={d.date || i} className="rounded-xl border border-stone-100 p-3"><b className="text-xs">{d.dayLabel} · {d.dateLabel}</b><p className="mt-1 text-sm font-black text-emerald-900">{d.tempMin}° / {d.tempMax}°</p><p className="mt-1 text-[10px] text-stone-600">{d.conditionText}</p><p className="mt-1 text-[10px] text-stone-500">Mưa: {d.precipitationProbabilityMax ?? "—"}%{d.precipitationMm !== undefined ? " · " + d.precipitationMm + " mm" : ""}</p></div>)}
                   </div></div>
-                  <div className="mt-4"><h3 className="text-xs font-extrabold text-stone-700">Các mốc dự báo gần nhất</h3><div className="mt-2 flex gap-2 overflow-x-auto pb-1">
-                    {weatherSlots.slice(0, 8).map(s => <div key={s.time} className="min-w-20 rounded-xl bg-stone-50 p-3 text-center"><p className="text-[10px] text-stone-500">{String(s.local).slice(11, 16)}</p><b className="mt-1 block text-lg">{s.temperature ?? "—"}°</b><p className="text-[10px] text-stone-500">Mây thấp {s.lowCloud ?? "—"}%</p></div>)}
+                  <div className="mt-4"><h3 className="text-xs font-extrabold text-stone-700">Dự báo theo giờ</h3><div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+                    {weatherSlots.slice(0, 10).map((slot, i) => <div key={slot.time || i} className="min-w-24 rounded-xl bg-stone-50 p-3 text-center"><p className="text-[10px] text-stone-500">{slot.hourLabel}</p><b className="mt-1 block text-lg">{slot.temperature}°</b><p className="mt-1 text-[10px] text-stone-500">{slot.conditionText}</p><p className="text-[10px] text-stone-500">Mưa {slot.precipitationProbability}%</p></div>)}
                   </div></div>
-                  <p className="mt-3 rounded-xl bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900">Đây là dự báo mô hình, không phải quan trắc tại từng điểm. Điều kiện săn mây thay đổi nhanh theo địa hình và thời điểm; không thể cam kết chắc chắn có mây đẹp.</p>
+                  {selectedWeather.travelAdvice?.summary && <div className="mt-4 rounded-xl bg-emerald-50 p-3"><p className="text-xs font-extrabold text-emerald-950">{selectedWeather.travelAdvice.suitabilityText}</p><p className="mt-1 text-xs leading-relaxed text-emerald-900">{selectedWeather.travelAdvice.summary}</p>{selectedWeather.travelAdvice.cautions?.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] text-emerald-900">{selectedWeather.travelAdvice.cautions.slice(0, 3).map((c, i) => <li key={i}>{c}</li>)}</ul>}</div>}
+                  <p className="mt-3 rounded-xl bg-amber-50 p-3 text-[11px] leading-relaxed text-amber-900">Đây là dự báo mô hình, không phải quan trắc tại từng điểm. Dự báo hỗ trợ chọn thời điểm đi chơi; săn mây phụ thuộc địa hình và vi khí hậu, không thể cam kết chắc chắn có mây đẹp.</p>
                 </> : <p className="mt-4 text-xs text-stone-500">Chưa có dữ liệu thời tiết.</p>}
               </section>
             </div>
