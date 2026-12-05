@@ -2582,7 +2582,8 @@ bookingRouter.post("/admin/bookings/update-operations", async (req: Request, res
       const target = store.bookings[body.bookingId!];
       if (!target) throw Object.assign(new Error("Không tìm thấy vé trong kho dữ liệu máy chủ. Vé cũ sẽ được đồng bộ lại khi mở quản trị."), { statusCode: 404 });
 
-      const amount = has("depositAmount") ? Math.round(Number(body.depositAmount)) : undefined;
+      let amount = has("depositAmount") ? Math.round(Number(body.depositAmount)) : undefined;
+      let depositUpdateWarning: string | undefined;
       if (amount !== undefined) {
         if (target.totalPrice > 0 && amount > target.totalPrice) {
           throw Object.assign(new Error("Tiền cọc không được lớn hơn tổng tiền vé."), { statusCode: 400 });
@@ -2592,7 +2593,14 @@ bookingRouter.post("/admin/bookings/update-operations", async (req: Request, res
           if (["confirmed", "completed"].includes(canonical)) {
             const recorded = Math.round(Number(target.depositAmount || target.actualAmountReceived || 0));
             if (amount !== recorded) {
-              throw Object.assign(new Error("Vé đã xác nhận. Không thể sửa số tiền cọc tại cửa sổ này; hãy dùng chức năng điều chỉnh tài chính để giữ đúng sổ thu."), { statusCode: 409 });
+              // A locked deposit must never block unrelated operational notes or driver details.
+              // Ignore the stale/unchanged form value and persist only the independently editable fields.
+              const hasOtherChanges = ["operatorNotes", "driverName", "driverPhone", "vehiclePlate"].some(has);
+              if (!hasOtherChanges) {
+                throw Object.assign(new Error("Vé đã xác nhận. Không thể sửa số tiền cọc tại cửa sổ này; hãy dùng chức năng điều chỉnh tài chính để giữ đúng sổ thu."), { statusCode: 409 });
+              }
+              amount = undefined;
+              depositUpdateWarning = "Số tiền cọc đã khóa và được giữ nguyên; các thông tin ghi chú/điều hành vẫn được lưu riêng.";
             }
           }
         }
@@ -2661,7 +2669,7 @@ bookingRouter.post("/admin/bookings/update-operations", async (req: Request, res
     });
 
     for (const booking of result.updatedBookings) void mirrorBookingToFirestore(booking);
-    return res.json({ success: true, ...result });
+    return res.json({ success: true, ...result, ...(depositUpdateWarning ? { warning: depositUpdateWarning } : {}) });
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({
       error: err?.message || "Không lưu được thông tin điều hành.",
