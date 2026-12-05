@@ -2058,6 +2058,93 @@ bookingRouter.post("/admin/bookings/charter-issue",async(req:Request,res:Respons
  }catch(err:any){return res.status(Number(err?.statusCode)||500).json({error:err?.message||"Không phát hành được vé."});}
 });
 
+bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const body = req.body || {};
+    const type = body.type as "limousine" | "shared_car" | "private_charter";
+    const passengerName = String(body.passengerName || "").trim();
+    const passengerPhone = normalizePhoneKey(String(body.passengerPhone || ""));
+    const travelDate = String(body.travelDate || "").trim();
+    const departureTime = String(body.departureTime || "").trim();
+    const routeSelection = String(body.routeSelection || "").trim();
+    const pickupPoint = String(body.pickupPoint || "").trim();
+    const dropoffPoint = String(body.dropoffPoint || "").trim();
+    const totalPrice = Math.round(Number(body.totalPrice));
+    const depositAmount = Math.round(Number(body.depositAmount || 0));
+    const seatCount = Math.floor(Number(body.seatCount || 1));
+    const seatNumbers = Array.isArray(body.seatNumbers)
+      ? body.seatNumbers.map((v: unknown) => String(v).trim().toUpperCase()).filter(Boolean).slice(0, 20)
+      : String(body.seatNumbers || "").split(/[，,\s]+/).map((v: string) => v.trim().toUpperCase()).filter(Boolean).slice(0, 20);
+    const notes = String(body.notes || "").trim().slice(0, 1000);
+    const paymentMethod = body.paymentMethod === "bank_transfer" ? "bank_transfer" : "cash";
+    const transactionCode = String(body.transactionCode || "").trim().toUpperCase();
+    if (!["limousine", "shared_car", "private_charter"].includes(type)) return res.status(400).json({error:"Loại vé không hợp lệ."});
+    if (!passengerName || passengerName.length > 100 || !isValidVnPhone(passengerPhone)) return res.status(400).json({error:"Vui lòng nhập họ tên và số điện thoại hợp lệ."});
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(travelDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(departureTime)) return res.status(400).json({error:"Ngày đi hoặc giờ đi không hợp lệ."});
+    if (!pickupPoint || !dropoffPoint || pickupPoint.length > 300 || dropoffPoint.length > 300) return res.status(400).json({error:"Vui lòng nhập điểm đón và điểm trả."});
+    if (!Number.isSafeInteger(totalPrice) || totalPrice <= 0 || !Number.isSafeInteger(depositAmount) || depositAmount < 0 || depositAmount > totalPrice) return res.status(400).json({error:"Giá vé hoặc tiền cọc không hợp lệ."});
+    if (type !== "private_charter" && (!Number.isSafeInteger(seatCount) || seatCount < 1 || seatCount > 20)) return res.status(400).json({error:"Số lượng ghế không hợp lệ."});
+    if (type !== "private_charter" && seatNumbers.length && seatNumbers.length !== seatCount) return res.status(400).json({error:"Số ghế đã chọn phải khớp số lượng ghế."});
+    if (paymentMethod === "bank_transfer" && depositAmount > 0 && !transactionCode) return res.status(400).json({error:"Vui lòng nhập mã giao dịch ngân hàng hoặc chọn tiền mặt."});
+    const created = await withStoreLock((store) => {
+      if (type !== "private_charter" && seatNumbers.length) {
+        const conflict = Object.values(store.bookings).some((bk) =>
+          bk.type === type && bk.travelDate === travelDate && bk.departureTime === departureTime &&
+          (bk.routeSelection || "Hà Nội ➔ Mộc Châu") === (routeSelection || "Hà Nội ➔ Mộc Châu") &&
+          isHoldingSeats(bk.status, bk.holdExpiresAt) && (bk.seatNumbers || []).some((seat) => seatNumbers.includes(String(seat).toUpperCase()))
+        );
+        if (conflict) throw Object.assign(new Error("Ghế đã có khách giữ hoặc đặt. Vui lòng kiểm tra lại sơ đồ ghế."), {statusCode:409});
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const id = `bk_${nowMs}_${randomBytes(4).toString("hex")}`;
+      const ticketCode = generateNextTicketCode(store, nowMs);
+      const lookupToken = randomBytes(16).toString("hex");
+      const isPaid = depositAmount > 0;
+      const booking: Booking = {
+        id, ticketCode, type, bookingDate: nowIso, travelDate, departureTime,
+        routeSelection: type === "private_charter" ? "CUSTOM" : routeSelection || "Hà Nội ➔ Mộc Châu",
+        passengerName, passengerPhone, passengerEmail: "",
+        pickupPoint, dropoffPoint, totalPrice,
+        requiredDepositAmount: Math.round(totalPrice * 0.5),
+        depositAmount, actualAmountReceived: depositAmount,
+        status: "confirmed", confirmedAt: nowIso, confirmedBy: admin.email || admin.uid,
+        paymentReported: isPaid, seatCount: type === "private_charter" ? seatCount : seatCount,
+        seatNumbers: type === "private_charter" ? [] : (seatNumbers.length ? seatNumbers : Array.from({length:seatCount},(_,i)=>`G${i+1}`)),
+        charterVehicle: type === "private_charter" ? String(body.charterVehicle || "Xe riêng").slice(0,100) : undefined,
+        legType: "single", lookupToken, notes,
+        statusHistory: [{status:"confirmed",at:nowIso,by:admin.email||admin.uid,note:"Admin tạo vé trực tiếp theo thông tin khách cung cấp."}],
+      };
+      store.bookings[id] = booking;
+      if (depositAmount > 0) {
+        const code = paymentMethod === "bank_transfer" ? transactionCode : `ADMIN-CASH-${ticketCode}`;
+        if (paymentMethod === "bank_transfer") {
+          const key = code.replace(/[^A-Z0-9]/g,"");
+          if (store.usedTransactionCodes[key]?.length) throw Object.assign(new Error("Mã giao dịch ngân hàng đã được sử dụng."),{statusCode:409});
+          store.usedTransactionCodes[key] = [id];
+        }
+        store.transactions.unshift({
+          id:`tx_${nowMs}_${randomBytes(3).toString("hex")}`, bookingId:id, ticketCode,
+          tripKey:buildTripKey(travelDate,booking.routeSelection||"",departureTime),
+          travelDate,departureTime,routeSelection:normalizeRouteLabel(booking.routeSelection),
+          transactionCode:code,type:"deposit",method:paymentMethod,amount:depositAmount,signedAmount:depositAmount,
+          status:"confirmed",timestamp:nowIso,confirmedBy:admin.email||admin.uid,
+          notes:"Tiền cọc ghi nhận khi Admin tạo vé trực tiếp.",immutable:true,
+        });
+      }
+      appendAuditLog(store,{actor:admin.email||admin.uid,action:"Admin tạo vé trực tiếp",target:ticketCode,status:"success",detail:`${type} · ${passengerName} · ${totalPrice.toLocaleString("vi-VN")}đ`});
+      return booking;
+    });
+    void mirrorBookingToFirestore(created);
+    try { await sendMemberBookingPush([created],"Nhà xe đã tạo vé cho bạn","Mở trang chủ, chọn Tra cứu vé và nhập mã vé cùng số điện thoại để xem chi tiết."); } catch {}
+    return res.status(201).json({success:true,booking:created});
+  } catch (err:any) {
+    return res.status(Number(err?.statusCode)||500).json({error:err?.message||"Không tạo được vé."});
+  }
+});
+
 bookingRouter.post("/bookings/lookup", async (req: Request, res: Response) => {
   const { ticketCode, phone, lookupToken } = req.body || {};
   res.set("Cache-Control", "no-store");
