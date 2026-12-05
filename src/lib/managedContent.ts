@@ -9,6 +9,7 @@ export function useManagedContent<T extends Row>(kind:Kind,defaults:T[],admin=fa
  const load=useCallback(async()=>{try{const r=await fetch("/api/map/content?kind="+kind,{cache:"no-store"});const j=await r.json();if(!r.ok||!Array.isArray(j.items))throw Error(j.error||"Không tải được dữ liệu.");setOverrides(j.items);setError("")}catch(e){setError("Chưa đồng bộ được nội dung quản trị. Vui lòng tải lại.")}},[kind]);
  useEffect(()=>{void load();const timer=window.setInterval(load,60000);window.addEventListener("focus",load);return()=>{window.clearInterval(timer);window.removeEventListener("focus",load)}},[load]);
  const reloadSource=useCallback(async()=>{
+  if(kind==="explore")return;
   try{
    const loaded=admin?null:await loadPublic(kind,true);
    const result=admin?await fetchAdminCmsApi(kind):loaded!.data;
