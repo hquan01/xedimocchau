@@ -4,7 +4,9 @@ import { Plus, Trash2, MapPin, ShieldCheck, QrCode, Save } from "lucide-react";
 import { DEFAULT_MOC_CHAU_ZONES } from "../../lib/surcharge";
 import { adminSaveMocChauZonesApi } from "../../lib/bookingApi";
 
-type EditableMocChauZoneConfig = MocChauZoneConfig & { mocChauCenterRadiusKm?: number; nongTruongCenterRadiusKm?: number; };\n\ninterface LocationManagementProps {
+type EditableMocChauZoneConfig = MocChauZoneConfig & { mocChauCenterRadiusKm?: number; nongTruongCenterRadiusKm?: number; };
+
+interface LocationManagementProps {
   locations: LocationPoint[];
   onUpdateLocations: (updated: LocationPoint[]) => void;
   limousineConfig?: LimousineConfig;
