@@ -56,6 +56,8 @@ interface TripOperationsPanelProps {
   onRefreshServerState: () => Promise<void> | void;
   defaultDate?: string;
   initialTrip?:{date:string;time:string;route:string}|null;
+  initialPaymentBookingId?: string | null;
+  onPaymentRequestConsumed?: () => void;
 }
 
 function normalizeRouteCanon(route?: string): string {
@@ -79,7 +81,7 @@ export default function TripOperationsPanel({
   tripOps,
   limousineConfig,
   onRefreshServerState,
-  defaultDate,initialTrip,
+  defaultDate,initialTrip,initialPaymentBookingId,onPaymentRequestConsumed,
 }: TripOperationsPanelProps) {
   const [selectedDate, setSelectedDate] = useState<string>(initialTrip?.date||defaultDate || getVietnamToday());
   const [selectedRoute, setSelectedRoute] = useState<string>(initialTrip?normalizeRouteCanon(initialTrip.route):"Hà Nội ➔ Mộc Châu");
@@ -308,6 +310,14 @@ export default function TripOperationsPanel({
     setTxNote("");
     setTxError("");
   };
+
+  React.useEffect(() => {
+    if (!initialPaymentBookingId) return;
+    const target = bookings.find((item) => item.id === initialPaymentBookingId);
+    if (!target) return;
+    openConfirmPaymentModal(target);
+    onPaymentRequestConsumed?.();
+  }, [initialPaymentBookingId, bookings]);
 
   const handleConfirmPaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
