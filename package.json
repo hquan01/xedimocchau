@@ -15,7 +15,8 @@
     "test:booking-engine": "tsx --test tests/bookingEngine.test.mjs",
     "test:finance-security": "tsx --test tests/financeAndSecurity.test.mjs",
     "test:appearance": "tsx --test tests/appearanceTime.test.mjs",
-    "test:all": "npm run test:weather && npm run test:ticket && npm run test:booking-engine && npm run test:finance-security && npm run test:appearance && npm run lint && npm run build"
+    "test:all": "npm run test:weather && npm run test:ticket && npm run test:booking-engine && npm run test:finance-security && npm run test:appearance && npm run lint && npm run build",
+    "test:firestore-rules": "node --test tests/firestoreRules.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^1.29.0",
