@@ -8,7 +8,11 @@ export const ADMIN_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days persist
 const RENEW_THRESHOLD_MS = 12 * 60 * 60 * 1000; // Refresh cookie if older than 12h
 
 function getDataDir(): string {
-  return process.env.QT_DATA_DIR?.trim() || path.join(process.cwd(), ".data");
+  const configured = process.env.QT_DATA_DIR?.trim();
+  if (configured) return configured;
+  // Vercel's /var/task is read-only. Use ephemeral /tmp only for the local
+  // cache; durable Admin credentials/session epoch remain in the encrypted store.
+  return process.env.VERCEL ? path.join("/tmp", "qt-data") : path.join(process.cwd(), ".data");
 }
 
 function getAuthFile(): string {
