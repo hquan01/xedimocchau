@@ -56,6 +56,8 @@ interface TripOperationsPanelProps {
   onRefreshServerState: () => Promise<void> | void;
   defaultDate?: string;
   initialTrip?:{date:string;time:string;route:string}|null;
+  initialPaymentBookingId?: string | null;
+  onPaymentRequestConsumed?: () => void;
 }
 
 function normalizeRouteCanon(route?: string): string {
@@ -79,7 +81,7 @@ export default function TripOperationsPanel({
   tripOps,
   limousineConfig,
   onRefreshServerState,
-  defaultDate,initialTrip,
+  defaultDate,initialTrip,initialPaymentBookingId,onPaymentRequestConsumed,
 }: TripOperationsPanelProps) {
   const [selectedDate, setSelectedDate] = useState<string>(initialTrip?.date||defaultDate || getVietnamToday());
   const [selectedRoute, setSelectedRoute] = useState<string>(initialTrip?normalizeRouteCanon(initialTrip.route):"Hà Nội ➔ Mộc Châu");
@@ -150,7 +152,9 @@ export default function TripOperationsPanel({
     return bookings.filter((b) => {
       const canonical = normalizeBookingStatus(b.status, b.paymentReported);
       const hasPendingChange = b.passengerChangeRequest?.status === "pending";
+      const issuedAwaitingPayment = canonical === "awaiting_payment" && Boolean(b.ticketCode);
       return (
+        issuedAwaitingPayment ||
         canonical === "pending_admin_confirmation" ||
         canonical === "payment_invalid" ||
         Boolean(b.needsManualSurchargeCheck) ||
@@ -299,15 +303,21 @@ export default function TripOperationsPanel({
     setConfirmLegs(targets);
     setSelectedConfirmIds(targets.map((t) => t.id));
     setTxCode(bk.transactionCode || "");setManualVerified(false);
-    const suggestedDeposit = targets.reduce(
-      (s, x) => s + (x.requiredDepositAmount??Math.round((x.totalPrice || 0) * 0.5)),
-      0
-    );
-    setActualAmount(bk.actualAmountReceived || suggestedDeposit);
+    // Never prefill a presumed 50% deposit for a manual reconciliation.
+    // Use an amount already recorded; otherwise require the operator to enter the actual receipt.
+    setActualAmount(Number(bk.actualAmountReceived || bk.depositAmount || 0));
     setBankReceivedAt(bk.bankReceivedAt || new Date().toISOString().slice(0, 16));
     setTxNote("");
     setTxError("");
   };
+
+  React.useEffect(() => {
+    if (!initialPaymentBookingId) return;
+    const target = bookings.find((item) => item.id === initialPaymentBookingId);
+    if (!target) return;
+    openConfirmPaymentModal(target);
+    onPaymentRequestConsumed?.();
+  }, [initialPaymentBookingId, bookings]);
 
   const handleConfirmPaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -592,13 +602,14 @@ export default function TripOperationsPanel({
                   )}
 
                   <div className="flex flex-wrap gap-2 pt-1">
-                    {(canonical === "pending_admin_confirmation" || canonical === "payment_invalid") && (
+                    {(canonical === "awaiting_payment" || canonical === "pending_admin_confirmation" || canonical === "payment_invalid") && (
                       <button
                         type="button"
+                        disabled={busyAction}
                         onClick={() => openConfirmPaymentModal(bk)}
-                        className="px-3 py-1.5 bg-[#1b4332] hover:bg-emerald-800 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                        className="px-3 py-1.5 bg-[#1b4332] hover:bg-emerald-800 text-white rounded-lg text-[11px] font-bold cursor-pointer disabled:opacity-50"
                       >
-                        Đối chiếu & Xác nhận vé
+                        {canonical === "awaiting_payment" ? "Xác nhận đã thu cọc" : "Đối chiếu & Xác nhận vé"}
                       </button>
                     )}
                     {bk.needsManualSurchargeCheck && (
@@ -1023,6 +1034,7 @@ export default function TripOperationsPanel({
                   <label className="text-[11px] font-bold text-stone-700 block mb-1">
                     Số tiền thực nhận (VNĐ) *
                   </label>
+                  <p className="text-[10px] text-stone-500 mb-1">Nhập đúng số tiền đã thực nhận theo sao kê; hệ thống không tự lấy 50% giá vé làm tiền cọc.</p>
                   <input
                     type="number"
                     required

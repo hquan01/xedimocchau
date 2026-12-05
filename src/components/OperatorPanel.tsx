@@ -232,6 +232,7 @@ export default function OperatorPanel({
     }
   }, [requestedModuleId]);
   const [bookingsSubView, setBookingsSubView] = useState<"operations" | "legacy_list">("legacy_list");
+  const [paymentRequestBookingId, setPaymentRequestBookingId] = useState<string | null>(null);
   const [customerSearch, setCustomerSearch] = useState("");
   const [showConflictsOnly, setShowConflictsOnly] = useState(false);
   const [expandedCustomerPhone, setExpandedCustomerPhone] = useState<string | null>(null);
@@ -1514,6 +1515,8 @@ export default function OperatorPanel({
               onRefreshServerState={onRefreshServerState}
               defaultDate={lockDate}
               initialTrip={focusedTrip}
+              initialPaymentBookingId={paymentRequestBookingId}
+              onPaymentRequestConsumed={() => setPaymentRequestBookingId(null)}
               key={focusedTrip?`${focusedTrip.date}-${focusedTrip.time}-${focusedTrip.route}`:"default"}
             />
           ) : (
@@ -1819,7 +1822,7 @@ export default function OperatorPanel({
                         {archiveControl(bk)}
                         {isPendingStage && (
                           <button
-                            onClick={() => setBookingsSubView("operations")}
+                            onClick={() => { setPaymentRequestBookingId(bk.id); setBookingsSubView("operations"); }}
                             className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center justify-center space-x-1 cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" />
@@ -2224,7 +2227,7 @@ export default function OperatorPanel({
                                           return (
                                             <>
                                               <button
-                                                onClick={() => setBookingsSubView("operations")}
+                                                onClick={() => { setPaymentRequestBookingId(bk.id); setBookingsSubView("operations"); }}
                                                 className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] uppercase transition-all flex items-center gap-1 cursor-pointer"
                                                 title="Mở bảng đối chiếu ngân hàng & xác nhận cọc"
                                               >
@@ -2530,7 +2533,7 @@ export default function OperatorPanel({
                                   return (
                                     <>
                                       <button
-                                        onClick={() => setBookingsSubView("operations")}
+                                        onClick={() => { setPaymentRequestBookingId(bk.id); setBookingsSubView("operations"); }}
                                         className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold text-[10px] uppercase transition-all flex items-center gap-1 cursor-pointer"
                                         title="Mở bảng đối chiếu ngân hàng & xác nhận cọc"
                                       >
