@@ -14,8 +14,8 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-      - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
+      - name: Install dependencies (lockfile currently omits platform-specific optional packages)
+        run: npm install --no-audit --no-fund
       - name: Weather provenance tests
         run: npm run test:weather
       - name: Ticket and booking-time tests
