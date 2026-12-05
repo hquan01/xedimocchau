@@ -8,13 +8,24 @@ export function useManagedContent<T extends Row>(kind:Kind,defaults:T[],admin=fa
  const [base,setBase]=useState<T[]|null>(null),[overrides,setOverrides]=useState<T[]|null>(null),[error,setError]=useState(""),[cloudError,setCloudError]=useState("");
  const load=useCallback(async()=>{try{const r=await fetch("/api/map/content?kind="+kind,{cache:"no-store"});const j=await r.json();if(!r.ok||!Array.isArray(j.items))throw Error(j.error||"Không tải được dữ liệu.");setOverrides(j.items);setError("")}catch(e){setError("Chưa đồng bộ được nội dung quản trị. Vui lòng tải lại.")}},[kind]);
  useEffect(()=>{void load();const timer=window.setInterval(load,60000);window.addEventListener("focus",load);return()=>{window.clearInterval(timer);window.removeEventListener("focus",load)}},[load]);
+ const reloadSource=useCallback(async()=>{
+  if(kind==="explore")return;
+  try{
+   const loaded=admin?null:await loadPublic(kind,true);
+   const result=admin?await fetchAdminCmsApi(kind):loaded!.data;
+   if(!Array.isArray(result.items))throw Error("Dữ liệu không hợp lệ.");
+   setBase(result.items);
+   setCloudError(loaded?.stale?"Đang sử dụng nội dung có sẵn trong khi đồng bộ.":"");
+  }catch(e){
+   const reason=e instanceof Error?e.message:"";
+   setCloudError(reason?("Không tải được nội dung quản trị: "+reason):"Chưa đọc được nội dung gốc; dữ liệu hiện có vẫn được giữ nguyên.");
+  }
+ },[kind,admin]);
  useEffect(()=>{
   if(kind==="explore")return;
-  let live=true;
   if(!admin){const cached=cachedPublic(kind);if(Array.isArray(cached?.data?.items))setBase(cached!.data.items);}
-  const read=async()=>{try{const loaded=admin?null:await loadPublic(kind);const result=admin?await fetchAdminCmsApi(kind):loaded!.data;if(!Array.isArray(result.items))throw Error("Dữ liệu không hợp lệ.");if(live){setBase(result.items);setCloudError(loaded?.stale?"Đang sử dụng nội dung có sẵn trong khi đồng bộ.":"");}}catch{if(live)setCloudError("Chưa đọc được nội dung gốc; đang giữ dữ liệu có sẵn.");}};
-  void read();return()=>{live=false};
- },[kind,admin]);
+  void reloadSource();
+ },[kind,admin,reloadSource]);
  const items=useMemo(()=>{const m=new Map<string,T>();for(const x of defaults)m.set(x.id,x);for(const x of base||[])m.set(x.id,x);for(const x of overrides||[])m.set(x.id,x);return [...m.values()].filter(x=>!x.isDeleted&&(admin||x.isPublished!==false))},[defaults,base,overrides,admin]);
  const save=async(next:T[])=>{
   if(overrides===null||collections[kind]&&base===null)throw Error("Dữ liệu chưa tải xong. Không lưu để tránh mất nội dung cũ.");
@@ -25,5 +36,5 @@ export function useManagedContent<T extends Row>(kind:Kind,defaults:T[],admin=fa
   const r=await saveManagedTravelApi(kind,changes);setOverrides(r.items);setError("");window.dispatchEvent(new Event("travel-content-updated"));
  };
  useEffect(()=>{window.addEventListener("travel-content-updated",load);return()=>window.removeEventListener("travel-content-updated",load)},[load]);
- return {items,error:error||cloudError,ready:overrides!==null&&(!collections[kind]||base!==null),save,load};
+ return {items,error:error||cloudError,ready:overrides!==null&&(!collections[kind]||base!==null),save,load,reloadSource};
 }

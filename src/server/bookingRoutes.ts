@@ -641,7 +641,7 @@ bookingRouter.get("/admin/cms/:kind",async(req,res)=>{
  res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
  const kind=String(req.params.kind);if(!["site","community","articles","destinations"].includes(kind))return res.status(404).end();
  try{const current=await loadCms(kind);return res.json({...current.data,revision:current.sha,readOnly:process.env.VERCEL_ENV!=="production"});}
- catch(e){console.warn("Admin CMS load failed",kind,(e as Error).message);return res.status(503).json({error:"Chưa đọc được dữ liệu gốc. Tạm khóa chỉnh sửa để bảo toàn nội dung."});}
+ catch(e){const reason=e instanceof Error?e.message:"Lỗi không xác định";console.warn("Admin CMS load failed",kind,reason);return res.status(503).json({error:"Chưa đọc được dữ liệu gốc ("+reason+"). Tạm khóa chỉnh sửa để bảo toàn nội dung."});}
 });
 bookingRouter.post("/admin/cms/:kind",async(req,res)=>{
  res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
@@ -2582,7 +2582,8 @@ bookingRouter.post("/admin/bookings/update-operations", async (req: Request, res
       const target = store.bookings[body.bookingId!];
       if (!target) throw Object.assign(new Error("Không tìm thấy vé trong kho dữ liệu máy chủ. Vé cũ sẽ được đồng bộ lại khi mở quản trị."), { statusCode: 404 });
 
-      const amount = has("depositAmount") ? Math.round(Number(body.depositAmount)) : undefined;
+      let amount = has("depositAmount") ? Math.round(Number(body.depositAmount)) : undefined;
+      let depositUpdateWarning: string | undefined;
       if (amount !== undefined) {
         if (target.totalPrice > 0 && amount > target.totalPrice) {
           throw Object.assign(new Error("Tiền cọc không được lớn hơn tổng tiền vé."), { statusCode: 400 });
@@ -2592,7 +2593,14 @@ bookingRouter.post("/admin/bookings/update-operations", async (req: Request, res
           if (["confirmed", "completed"].includes(canonical)) {
             const recorded = Math.round(Number(target.depositAmount || target.actualAmountReceived || 0));
             if (amount !== recorded) {
-              throw Object.assign(new Error("Vé đã xác nhận. Không thể sửa số tiền cọc tại cửa sổ này; hãy dùng chức năng điều chỉnh tài chính để giữ đúng sổ thu."), { statusCode: 409 });
+              // A locked deposit must never block unrelated operational notes or driver details.
+              // Ignore the stale/unchanged form value and persist only the independently editable fields.
+              const hasOtherChanges = ["operatorNotes", "driverName", "driverPhone", "vehiclePlate"].some(has);
+              if (!hasOtherChanges) {
+                throw Object.assign(new Error("Vé đã xác nhận. Không thể sửa số tiền cọc tại cửa sổ này; hãy dùng chức năng điều chỉnh tài chính để giữ đúng sổ thu."), { statusCode: 409 });
+              }
+              amount = undefined;
+              depositUpdateWarning = "Số tiền cọc đã khóa và được giữ nguyên; các thông tin ghi chú/điều hành vẫn được lưu riêng.";
             }
           }
         }
@@ -2657,11 +2665,11 @@ bookingRouter.post("/admin/bookings/update-operations", async (req: Request, res
         status: "success",
         detail: changedSummary.join(" | ") || "Không có thay đổi",
       });
-      return { booking: target, updatedBookings: targets };
+      return { booking: target, updatedBookings: targets, depositUpdateWarning };
     });
 
     for (const booking of result.updatedBookings) void mirrorBookingToFirestore(booking);
-    return res.json({ success: true, ...result });
+    return res.json({ success: true, booking: result.booking, updatedBookings: result.updatedBookings, ...(result.depositUpdateWarning ? { warning: result.depositUpdateWarning } : {}) });
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({
       error: err?.message || "Không lưu được thông tin điều hành.",
