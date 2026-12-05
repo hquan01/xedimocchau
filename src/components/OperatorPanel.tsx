@@ -1774,7 +1774,11 @@ export default function OperatorPanel({
                         <div className="flex justify-between text-stone-600 text-[11px]">
                           <span>Chỗ ngồi:</span>
                           <span className="font-bold text-emerald-800">
-                            {bk.seatNumbers && bk.seatNumbers.length > 0 ? `Ghế: ${bk.seatNumbers.join(", ")}` : `${bk.seatCount || 1} chỗ`}
+                            {bk.type === "limousine"
+                              ? `Đặt ${bk.seatCount || bk.seatNumbers?.length || 1} ghế Limousine`
+                              : bk.seatNumbers && bk.seatNumbers.length > 0
+                                ? `Ghế: ${bk.seatNumbers.join(", ")}`
+                                : `${bk.seatCount || 1} chỗ`}
                           </span>
                         </div>
                         {bk.pickupPoint && (
@@ -1969,7 +1973,11 @@ export default function OperatorPanel({
                                     </span>
                                     <span>•</span>
                                     <span>
-                                      Ghế: <strong className="font-mono text-emerald-900">{trip.allSeatNumbers.length > 0 ? trip.allSeatNumbers.join(", ") : `${trip.totalSeats} chỗ`}</strong>
+                                      {trip.serviceType === "limousine" ? (
+                                        <>Đặt <strong className="font-mono text-emerald-900">{trip.totalSeats} ghế Limousine</strong></>
+                                      ) : (
+                                        <>Ghế: <strong className="font-mono text-emerald-900">{trip.allSeatNumbers.length > 0 ? trip.allSeatNumbers.join(", ") : `${trip.totalSeats} chỗ`}</strong></>
+                                      )}
                                     </span>
                                     <span>•</span>
                                     <span className="text-red-700 font-mono font-bold">
