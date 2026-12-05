@@ -413,9 +413,8 @@ export default function OperatorPanel({
         const settled = status === "confirmed" || status === "completed";
 
         if (settled) {
-          if (amount !== currentAmount) {
-            throw new Error("Vé đã xác nhận. Không thể sửa số tiền cọc tại cửa sổ này; hãy dùng chức năng điều chỉnh tài chính. Ghi chú vẫn có thể lưu riêng.");
-          }
+          // Confirmed/completed tickets have immutable deposit amounts.
+          // Save operational notes independently; never resend a potentially stale amount from the form.
           await adminUpdateBookingOperationsApi({
             bookingId: editingDepositBooking.id,
             operatorNotes: editOperatorNotes.trim(),
@@ -2656,14 +2655,16 @@ export default function OperatorPanel({
                           max={editingDepositBooking.totalPrice}
                           value={editDepositAmount}
                           onChange={(e) => setEditDepositAmount(Number(e.target.value) || 0)}
+                          disabled={Boolean(editingDepositBooking.ticketCode && ["confirmed", "completed"].includes(normalizeBookingStatus(editingDepositBooking.status, editingDepositBooking.paymentReported)))}
                           placeholder="Nhập số tiền khách đã cọc..."
-                          className="w-full px-3.5 py-2.5 bg-white border border-stone-300 rounded-xl font-mono text-sm font-extrabold text-stone-800 focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600"
+                          className="w-full px-3.5 py-2.5 bg-white border border-stone-300 rounded-xl font-mono text-sm font-extrabold text-stone-800 focus:outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 disabled:bg-stone-100 disabled:text-stone-500 disabled:cursor-not-allowed"
                         />
                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-stone-400">
                           VNĐ
                         </span>
                       </div>
 
+                      {!(editingDepositBooking.ticketCode && ["confirmed", "completed"].includes(normalizeBookingStatus(editingDepositBooking.status, editingDepositBooking.paymentReported))) && <>
                       {/* Quick preset buttons */}
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         <button
@@ -2702,6 +2703,8 @@ export default function OperatorPanel({
                           Thu đủ 100% ({editingDepositBooking.totalPrice.toLocaleString()}đ)
                         </button>
                       </div>
+                      </>}
+                      {editingDepositBooking.ticketCode && ["confirmed", "completed"].includes(normalizeBookingStatus(editingDepositBooking.status, editingDepositBooking.paymentReported)) && <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">Vé đã xác nhận: số tiền cọc được khóa để bảo toàn sổ thu. Bạn vẫn có thể lưu ghi chú điều hành riêng.</p>}
                     </div>
 
                     {editingDepositBooking.ticketCode && <div className="space-y-1.5"><label className="block text-xs font-black text-emerald-900">Mã giao dịch ngân hàng</label><input value={editTransactionCode} onChange={e=>setEditTransactionCode(e.target.value)} placeholder="Mã giao dịch thực tế" className="w-full rounded-xl border p-3 text-sm"/><label className="flex gap-2 items-start text-xs font-bold text-emerald-900"><input type="checkbox" checked={editManualVerified} onChange={e=>setEditManualVerified(e.target.checked)}/> Tôi đã đối chiếu tiền thực nhận. Nếu không có mã ngân hàng, dùng mã đối soát nội bộ.</label><p className="text-xs text-amber-800">Chỉ xác nhận sau khi đối chiếu tiền đã vào tài khoản. Phân xe/lái xe được thực hiện ở mục điều phối.</p></div>}
