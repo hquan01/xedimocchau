@@ -290,6 +290,65 @@ test("1. Financial reconciliation avoids double counting deposits, handles refun
   assert.equal(inbound.remainingDue, 150000);
 });
 
+test("1b. Confirmed-ticket deposit adjustments change deposit balance, not boarding cash or refunds", () => {
+  const booking = {
+    id: "bk_deposit_adjust",
+    ticketCode: "QT20261205001",
+    totalPrice: 2500000,
+    depositAmount: 500000,
+    status: "confirmed",
+  };
+  const original = {
+    id: "tx_deposit_original",
+    bookingId: booking.id,
+    ticketCode: booking.ticketCode,
+    tripKey: "2026-12-26__CUSTOM__03:00",
+    travelDate: "2026-12-26",
+    departureTime: "03:00",
+    routeSelection: "CUSTOM",
+    transactionCode: "BANK_ORIGINAL",
+    type: "deposit",
+    method: "bank_transfer",
+    amount: 500000,
+    signedAmount: 500000,
+    status: "confirmed",
+    timestamp: "2026-12-05T08:00:00.000Z",
+    confirmedBy: "admin",
+    immutable: true,
+  };
+  const increase = {
+    ...original,
+    id: "tx_deposit_increase",
+    transactionCode: "DEPADJ_INCREASE",
+    type: "adjustment",
+    method: "reserved_credit",
+    amount: 200000,
+    signedAmount: 200000,
+    notes: "Điều chỉnh tiền cọc từ 300.000đ thành 500.000đ. Lý do: Đối chiếu sao kê",
+  };
+  const increased = computeBookingLedgerBreakdown(booking, [original, increase]);
+  assert.equal(increased.depositPaid, 700000);
+  assert.equal(increased.onBoardingPaid, 0);
+  assert.equal(increased.refunded, 0);
+  assert.equal(increased.netCashCollected, 700000);
+  assert.equal(increased.remainingDue, 1800000);
+
+  const decrease = {
+    ...increase,
+    id: "tx_deposit_decrease",
+    transactionCode: "DEPADJ_DECREASE",
+    amount: 100000,
+    signedAmount: -100000,
+    notes: "Điều chỉnh tiền cọc từ 700.000đ thành 600.000đ. Lý do: Đối chiếu lại",
+  };
+  const decreased = computeBookingLedgerBreakdown(booking, [original, increase, decrease]);
+  assert.equal(decreased.depositPaid, 600000);
+  assert.equal(decreased.onBoardingPaid, 0);
+  assert.equal(decreased.refunded, 0);
+  assert.equal(decreased.netCashCollected, 600000);
+  assert.equal(decreased.remainingDue, 1900000);
+});
+
 test("2. Server Admin Auth (scrypt + 30-day cookie + epoch revocation), Finance API, Debt partial payment, and Backup Safe Pre-Restore", async () => {
   resetStoreForTest();
   // Seed a confirmed booking inside store
