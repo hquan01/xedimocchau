@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
-import { generateVAPIDKeys, setVapidDetails, sendNotification } from "web-push";
+import webpush from "web-push";
 import type { PushSubscriptionRecord } from "../types";
 
 function getDataDir(): string {
@@ -44,7 +44,7 @@ export function getVapidConfig(): VapidKeyPair {
         return cachedVapid;
       }
     }
-    const generated = generateVAPIDKeys();
+    const generated = webpush.generateVAPIDKeys();
     const pair: VapidKeyPair = {
       publicKey: generated.publicKey,
       privateKey: generated.privateKey,
@@ -171,7 +171,7 @@ export async function sendAdminWebPush(payload: AdminPushPayload): Promise<{
   }
 
   const vapid = getVapidConfig();
-  setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
+  webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
 
   const body = JSON.stringify({
     title: payload.title,
@@ -191,7 +191,7 @@ export async function sendAdminWebPush(payload: AdminPushPayload): Promise<{
   await Promise.all(
     subs.map(async (sub) => {
       try {
-        await sendNotification(
+        await webpush.sendNotification(
           {
             endpoint: sub.endpoint,
             keys: sub.keys,
