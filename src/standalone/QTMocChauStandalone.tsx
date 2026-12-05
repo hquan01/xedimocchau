@@ -14,6 +14,7 @@ import {externalBannerUrl} from '../lib/publicMedia';
 import TravelWeatherCard from '../components/TravelWeatherCard';
 import {TravelFooter,QuickContact} from '../components/TravelContact';
 import type {ServiceKind} from '../lib/serviceRequests';
+import type { EndpointSelection } from '../lib/surcharge';
 import { onAuthStateChanged } from 'firebase/auth';
 import { lookupTrustApi, type TrustRecord, fetchMyBookingsApi, fetchMemberWalletApi, fetchMemberCouponsApi, type MemberWalletView, fetchTripAvailability, createServerBooking, type TripAvailabilityResponse, type CreateBookingPayload, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
 import {
@@ -931,13 +932,13 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     return `${addr.trim() || 'Địa chỉ nội thành'}, Q. ${dist}, Hà Nội (${kmTxt})`;
   };
 
-  const makeHanoiEndpoint = (mode, district, address, province) => {
+  const makeHanoiEndpoint = (mode, district, address, province): EndpointSelection => {
     if (mode === 'FIXED') return { city: 'Hà Nội', mode: 'hanoi_fixed', address: 'Ngõ 90 Nguyễn Tuân, Thanh Xuân, Hà Nội' };
     if (mode === 'AIRPORT') return { city: 'Hà Nội', mode: 'noibai', address: 'Sân bay Quốc tế Nội Bài' };
     if (mode === 'PROVINCE') return { city: province.trim() || 'Tỉnh khác', mode: 'hanoi_door', address: province.trim() || 'Khách tỉnh khác - Admin xác minh điểm đón/trả' };
     return { city: 'Hà Nội', mode: 'hanoi_door', address: [address.trim(), district, 'Hà Nội'].filter(Boolean).join(', ') };
   };
-  const makeMocChauEndpoint = (mode, address) => ({
+  const makeMocChauEndpoint = (mode, address): EndpointSelection => ({
     city: 'Mộc Châu',
     mode: mode === 'MC_CENTER' ? 'moc_chau_center' : 'moc_chau_pin',
     address: address.trim() || 'Trung tâm thị trấn Mộc Châu',
