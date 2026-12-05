@@ -4,6 +4,8 @@ import { Plus, Trash2, MapPin, ShieldCheck, QrCode, Save } from "lucide-react";
 import { DEFAULT_MOC_CHAU_ZONES } from "../../lib/surcharge";
 import { adminSaveMocChauZonesApi } from "../../lib/bookingApi";
 
+type EditableMocChauZoneConfig = MocChauZoneConfig & { mocChauCenterRadiusKm?: number; nongTruongCenterRadiusKm?: number; };
+
 interface LocationManagementProps {
   locations: LocationPoint[];
   onUpdateLocations: (updated: LocationPoint[]) => void;
@@ -24,7 +26,7 @@ export default function LocationManagement({
   const [newCity, setNewCity] = useState<"Hà Nội" | "Mộc Châu">("Hà Nội");
   const [newService, setNewService] = useState<"limousine" | "shared" | "both">("both");
 
-  const [zones, setZones] = useState<MocChauZoneConfig>(
+  const [zones, setZones] = useState<EditableMocChauZoneConfig>(
     () => limousineConfig?.mocChauZones || DEFAULT_MOC_CHAU_ZONES
   );
   const [staticQrUrl, setStaticQrUrl] = useState<string>(
@@ -128,7 +130,7 @@ export default function LocationManagement({
               type="number"
               step={0.5}
               min={1}
-              value={zones.mocChauCenterRadiusKm}
+              value={zones.mocChauCenterRadiusKm ?? 4}
               onChange={(e) => setZones({ ...zones, mocChauCenterRadiusKm: Number(e.target.value) || 4 })}
               className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl font-mono font-bold"
             />
@@ -141,7 +143,7 @@ export default function LocationManagement({
               type="number"
               step={0.5}
               min={1}
-              value={zones.nongTruongCenterRadiusKm}
+              value={zones.nongTruongCenterRadiusKm ?? 4}
               onChange={(e) => setZones({ ...zones, nongTruongCenterRadiusKm: Number(e.target.value) || 4 })}
               className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl font-mono font-bold"
             />
@@ -180,7 +182,7 @@ export default function LocationManagement({
                 if (!newWhitelistPlace.trim()) return;
                 setZones((prev) => ({
                   ...prev,
-                  whitelistedPlaces: Array.from(new Set([...(prev.whitelistedPlaces || []), newWhitelistPlace.trim()])),
+                  freeHomestayWhitelist: Array.from(new Set([...(prev.freeHomestayWhitelist || []), newWhitelistPlace.trim()])),
                 }));
                 setNewWhitelistPlace("");
               }}
@@ -190,7 +192,7 @@ export default function LocationManagement({
             </button>
           </div>
           <div className="flex flex-wrap gap-1.5 pt-1">
-            {(zones.whitelistedPlaces || []).map((place) => (
+            {(zones.freeHomestayWhitelist || []).map((place) => (
               <span
                 key={place}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-emerald-200 text-emerald-900 rounded-lg text-[11px] font-semibold"
@@ -201,7 +203,7 @@ export default function LocationManagement({
                   onClick={() =>
                     setZones((prev) => ({
                       ...prev,
-                      whitelistedPlaces: prev.whitelistedPlaces.filter((p) => p !== place),
+                      freeHomestayWhitelist: prev.freeHomestayWhitelist.filter((p) => p !== place),
                     }))
                   }
                   className="text-red-500 hover:text-red-700 font-black cursor-pointer"

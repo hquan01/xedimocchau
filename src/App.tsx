@@ -41,7 +41,7 @@ const MocChauTodayView = lazy(() => import("./components/MocChauTodayView"));
 const CommunityView = lazy(() => import("./components/CommunityView"));
 const TripHubView = lazy(() => import("./components/TripHubView"));
 const ServicesHubView = lazy(() => import("./components/ServicesHubView"));
-const TravelPlanStudio = lazy(() => import("./components/TravelPlanStudio"));
+const TravelPlanStudio = lazy(() => import("./components/TravelPlanV2Studio"));
 const TrustCheckView = lazy(() => import("./components/TrustCheckView"));
 
 import { Booking, AppNotification } from "./types";
@@ -202,12 +202,12 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
   // Quick search synchronization states
   // Booking must always have a valid initial search. Before, tapping the QT
   // Limousine tile changed tabs but rendered no booking form because this was null.
-  const [limousineSearch, setLimousineSearch] = useState<{ from: string; to: string; date: string; time: string } | null>(()=>({
+  const [limousineSearch, setLimousineSearch] = useState<{ from: string; to: string; date: string; time: string; pickup?: string; dropoff?: string } | null>(()=>({
     from:"Hà Nội",to:"Mộc Châu",
     date:new Date(Date.now()+7*60*60*1000).toISOString().slice(0,10),
     time:"all"
   }));
-  const [comboSearch, setComboSearch] = useState<{ hotelId: string; date: string; from?: string; to?: string; time?: string } | null>(null);
+  const [comboSearch, setComboSearch] = useState<{ hotelId: string; date: string; from?: string; to?: string; time?: string; pickup?: string; dropoff?: string } | null>(null);
   const [confirmedPopupNotif, setConfirmedPopupNotif] = useState<AppNotification | null>(null);
   const [operatorBookingAlert, setOperatorBookingAlert] = useState<AppNotification | null>(null);
   // A booking may arrive through both the notifications and bookings listeners.
