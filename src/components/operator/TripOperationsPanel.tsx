@@ -837,7 +837,7 @@ export default function TripOperationsPanel({
                         <span className="font-mono text-xs font-bold text-stone-600">{bk.passengerPhone}</span>
                         {bk.roundTripGroupId && (
                           <span className="text-[10px] font-bold bg-indigo-50 text-indigo-800 px-2 py-0.5 rounded-full">
-                            Khứ hồi ({bk.legDirection === "return" ? "Chiều về" : "Chiều đi"})
+                            Khứ hồi ({bk.legType === "return" ? "Chiều về" : "Chiều đi"})
                           </span>
                         )}
                       </div>
