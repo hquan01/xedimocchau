@@ -182,7 +182,7 @@ export default function LocationManagement({
                 if (!newWhitelistPlace.trim()) return;
                 setZones((prev) => ({
                   ...prev,
-                  freeHomestayWhitelist: Array.from(new Set([...(prev.whitelistedPlaces || []), newWhitelistPlace.trim()])),
+                  freeHomestayWhitelist: Array.from(new Set([...(prev.freeHomestayWhitelist || []), newWhitelistPlace.trim()])),
                 }));
                 setNewWhitelistPlace("");
               }}
@@ -192,7 +192,7 @@ export default function LocationManagement({
             </button>
           </div>
           <div className="flex flex-wrap gap-1.5 pt-1">
-            {(zones.whitelistedPlaces || []).map((place) => (
+            {(zones.freeHomestayWhitelist || []).map((place) => (
               <span
                 key={place}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-emerald-200 text-emerald-900 rounded-lg text-[11px] font-semibold"
@@ -203,7 +203,7 @@ export default function LocationManagement({
                   onClick={() =>
                     setZones((prev) => ({
                       ...prev,
-                      whitelistedPlaces: prev.whitelistedPlaces.filter((p) => p !== place),
+                      freeHomestayWhitelist: prev.freeHomestayWhitelist.filter((p) => p !== place),
                     }))
                   }
                   className="text-red-500 hover:text-red-700 font-black cursor-pointer"
