@@ -9,6 +9,7 @@ import { INITIAL_VEHICLES } from "../data/config";
 import { CustomerProfileNoteRecord, buildCustomerDossiers } from "../lib/customerProfiles";
 import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMeta, isConfirmedOrCompleted, isHoldingSeats, normalizeBookingStatus } from "../lib/bookingStatus";
 import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi, adminArchiveBookingsApi, adminManageCharterApi, adminUpdateBookingOperationsApi, adminAdjustConfirmedDepositApi, bootstrapSyncAdminApi, fetchAdminStateApi } from "../lib/bookingApi";
+import AdminManualBookingForm from "./AdminManualBookingForm";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
 import DailyWorkPanel from "./operator/DailyWorkPanel";
 import TravelMapManagement from "./operator/TravelMapManagement";
@@ -1373,6 +1374,7 @@ export default function OperatorPanel({
 
       {panelTab === "bookings" && (
         <div className="mb-6 space-y-4">
+          <AdminManualBookingForm onCreated={onRefreshServerState} />
           {/* DAILY REMINDER CARD */}
           <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 shadow-sm">
             <div className="flex items-center gap-2 mb-4">

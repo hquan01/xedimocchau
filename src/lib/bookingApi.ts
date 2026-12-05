@@ -245,6 +245,29 @@ export function fetchMyBookingsApi(): Promise<{
 }
 
 export interface TicketLookupPreview {key:string;displayCode:string;type:string;status:string;charterQuoteStatus?:string}
+export function adminCreateManualBookingApi(payload: {
+  type: "limousine" | "shared_car" | "private_charter";
+  passengerName: string;
+  passengerPhone: string;
+  travelDate: string;
+  departureTime: string;
+  routeSelection: string;
+  pickupPoint: string;
+  dropoffPoint: string;
+  totalPrice: number;
+  depositAmount: number;
+  seatCount: number;
+  seatNumbers: string[];
+  charterVehicle?: string;
+  paymentMethod: "cash" | "bank_transfer";
+  transactionCode?: string;
+  notes?: string;
+}): Promise<{success:boolean;booking:Booking}> {
+  return apiJson("/api/admin/bookings/manual-create", {
+    method:"POST", body:JSON.stringify(payload)
+  }, true);
+}
+
 export async function lookupBookingsApi(payload: {
   ticketCode?: string;
   phone?: string;

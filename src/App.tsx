@@ -27,6 +27,7 @@ import NotificationCenter from "./components/NotificationCenter";
 const AIPlanner = lazy(() => import("./components/AIPlanner"));
 const ExploreMocChau = lazy(() => import("./components/ExploreMocChau"));
 const ExploreLanding = lazy(() => import("./components/ExploreLanding"));
+const PublicTicketLookup = lazy(() => import("./components/PublicTicketLookup"));
 const TravelGuide = lazy(() => import("./components/TravelGuide"));
 const BookingList = lazy(() => import("./components/BookingList"));
 const PaymentModal = lazy(() => import("./components/PaymentModal"));
@@ -818,10 +819,13 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
             />
           )}
 
-          {activeTab === "explore" && <ExploreLanding articles={articles} setActiveTab={tab=>{setOpenedGuideArticleId(null);setActiveTab(tab)}} onOpenArticle={id=>{
-            if(SEO_ARTICLE_SLUGS[id]){window.location.assign(articlePublicUrl(id));return;}
-            setOpenedGuideArticleId(id);setActiveTab('guide');window.scrollTo({top:0,behavior:'smooth'});
-          }} onOpenLimousineBooking={openLimousineBooking} openMotorbike={() => setIsMotorbikeOpen(true)} openAuth={() => setIsAuthOpen(true)} isSignedIn={!!currentUser} />}
+          {activeTab === "explore" && <>
+            <ExploreLanding articles={articles} setActiveTab={tab=>{setOpenedGuideArticleId(null);setActiveTab(tab)}} onOpenArticle={id=>{
+              if(SEO_ARTICLE_SLUGS[id]){window.location.assign(articlePublicUrl(id));return;}
+              setOpenedGuideArticleId(id);setActiveTab('guide');window.scrollTo({top:0,behavior:'smooth'});
+            }} onOpenLimousineBooking={openLimousineBooking} openMotorbike={() => setIsMotorbikeOpen(true)} openAuth={() => setIsAuthOpen(true)} isSignedIn={!!currentUser} />
+            <PublicTicketLookup />
+          </>}
           {activeTab === "explore_legacy" && (
             <ExploreMocChau 
               destinations={destinations} 
