@@ -237,7 +237,9 @@ service cloud.firestore {
     }
 
     match /taxi_requests/{requestId} {
-      allow read: if true;
+      // Customer contact details and pickup/delivery information are private.
+      // Only authenticated operators may read request records.
+      allow get, list: if isAdmin();
       allow create: if true;
       allow update, delete: if isAdmin();
     }
@@ -248,7 +250,9 @@ service cloud.firestore {
     }
 
     match /motorbike_requests/{requestId} {
-      allow read: if true;
+      // Customer contact details and pickup/delivery information are private.
+      // Only authenticated operators may read request records.
+      allow get, list: if isAdmin();
       allow create: if true;
       allow update, delete: if isAdmin();
     }

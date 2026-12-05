@@ -7,16 +7,28 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Install dependencies
-        run: |
-          npm install --no-audit --no-fund
-      - run: npm run test:weather
-      - run: npm run test:ticket
-      - run: npm run lint
-      - run: npm run build
-        if: always()
+          cache: 'npm'
+      - name: Install dependencies (lockfile currently omits platform-specific optional packages)
+        run: npm install --no-audit --no-fund
+      - name: Weather provenance tests
+        run: npm run test:weather
+      - name: Ticket and booking-time tests
+        run: npm run test:ticket
+      - name: Booking engine regression tests
+        run: npm run test:booking-engine
+      - name: Finance and admin security tests
+        run: npm run test:finance-security
+      - name: Appearance tests
+        run: npm run test:appearance
+      - name: Firestore privacy rules
+        run: npm run test:firestore-rules
+      - name: TypeScript validation
+        run: npm run lint
+      - name: Production build
+        run: npm run build

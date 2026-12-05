@@ -339,14 +339,16 @@ test("2. Server Admin Auth (scrypt + 30-day cookie + epoch revocation), Finance 
     const unauthMyBookings = await fetch(`${baseUrl}/bookings/my?phone=0912345678`);
     assert.equal(unauthMyBookings.status, 401);
 
-    // 2b. Setup initial admin password on server -> receives persistent HttpOnly cookie
-    const setupRes = await fetch(`${baseUrl}/admin/auth/setup`, {
+    // 2b. Production-style server-side password login -> HttpOnly session cookie.
+    // Initial password setup is intentionally restricted to a verified Firebase owner.
+    process.env.GITHUB_ADMIN_PASSWORD = "MocChauSecure#2026";
+    const loginRes = await fetch(`${baseUrl}/admin/auth/login`, {
       method: "POST",
-      headers: { "content-type": "application/json", "X-Admin-Session": "1" },
-      body: JSON.stringify({ password: "MocChauSecure#2026", email: "owner@xedimocchau.com" }),
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ password: "MocChauSecure#2026" }),
     });
-    assert.equal(setupRes.status, 200);
-    const adminCookie1 = extractSessionCookie(setupRes);
+    assert.equal(loginRes.status, 200);
+    const adminCookie1 = extractSessionCookie(loginRes);
     assert.ok(adminCookie1.startsWith("qt_admin_session="));
 
     // 2c. Duplicate payment recording blocked (409), valid on-boarding cash succeeds

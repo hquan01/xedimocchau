@@ -1,11 +1,11 @@
-import {generateVAPIDKeys,sendNotification} from "web-push";
+import webpush from "web-push";
 import {randomBytes} from "node:crypto";
 import type {PushSubscriptionRecord} from "../types";
 import type {AdminPushPayload} from "./pushService";
 export interface PushKeys {publicKey:string;privateKey:string;subject:string}
 export interface DurableSubscription extends PushSubscriptionRecord {owner:string}
 export interface DurablePushState {keys?:PushKeys;subscriptions:DurableSubscription[]}
-export function makePushKeys():PushKeys{return {...generateVAPIDKeys(),subject:"mailto:hquansl001@gmail.com"}}
+export function makePushKeys():PushKeys{return {...webpush.generateVAPIDKeys(),subject:"mailto:hquansl001@gmail.com"}}
 export function validPushEndpoint(value:unknown):value is string{
  if(typeof value!=="string"||value.length>2048)return false;
  try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password&&!u.port&&!u.hash&&(
@@ -23,7 +23,7 @@ export function makeSubscription(owner:string,input:any,deviceLabel:unknown,exis
 }
 export async function deliverPush(keys:PushKeys,subs:DurableSubscription[],payload:AdminPushPayload){
  const results=await Promise.all(subs.filter(s=>validPushEndpoint(s.endpoint)).map(async s=>{
-  try{await sendNotification({endpoint:s.endpoint,keys:s.keys},JSON.stringify({title:payload.title,message:payload.message,tag:payload.tag||"qt-alert",url:payload.url||"/member"}),{TTL:3600,timeout:3500,vapidDetails:keys});return {id:s.id,sent:true,expired:false}}
+  try{await webpush.sendNotification({endpoint:s.endpoint,keys:s.keys},JSON.stringify({title:payload.title,message:payload.message,tag:payload.tag||"qt-alert",url:payload.url||"/member"}),{TTL:3600,timeout:3500,vapidDetails:keys});return {id:s.id,sent:true,expired:false}}
   catch(e:any){return {id:s.id,sent:false,expired:[404,410].includes(Number(e?.statusCode))}}
  }));
  return {attempted:results.length,sent:results.filter(r=>r.sent).length,failed:results.filter(r=>!r.sent&&!r.expired).length,removedExpired:results.filter(r=>r.expired).length,expiredIds:results.filter(r=>r.expired).map(r=>r.id)};
