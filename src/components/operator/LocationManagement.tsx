@@ -4,7 +4,7 @@ import { Plus, Trash2, MapPin, ShieldCheck, QrCode, Save } from "lucide-react";
 import { DEFAULT_MOC_CHAU_ZONES } from "../../lib/surcharge";
 import { adminSaveMocChauZonesApi } from "../../lib/bookingApi";
 
-interface LocationManagementProps {
+type EditableMocChauZoneConfig = MocChauZoneConfig & { mocChauCenterRadiusKm?: number; nongTruongCenterRadiusKm?: number; };\n\ninterface LocationManagementProps {
   locations: LocationPoint[];
   onUpdateLocations: (updated: LocationPoint[]) => void;
   limousineConfig?: LimousineConfig;
@@ -24,7 +24,7 @@ export default function LocationManagement({
   const [newCity, setNewCity] = useState<"Hà Nội" | "Mộc Châu">("Hà Nội");
   const [newService, setNewService] = useState<"limousine" | "shared" | "both">("both");
 
-  const [zones, setZones] = useState<MocChauZoneConfig>(
+  const [zones, setZones] = useState<EditableMocChauZoneConfig>(
     () => limousineConfig?.mocChauZones || DEFAULT_MOC_CHAU_ZONES
   );
   const [staticQrUrl, setStaticQrUrl] = useState<string>(
@@ -128,7 +128,7 @@ export default function LocationManagement({
               type="number"
               step={0.5}
               min={1}
-              value={zones.mocChauCenterRadiusKm}
+              value={zones.mocChauCenterRadiusKm ?? 4}
               onChange={(e) => setZones({ ...zones, mocChauCenterRadiusKm: Number(e.target.value) || 4 })}
               className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl font-mono font-bold"
             />
@@ -141,7 +141,7 @@ export default function LocationManagement({
               type="number"
               step={0.5}
               min={1}
-              value={zones.nongTruongCenterRadiusKm}
+              value={zones.nongTruongCenterRadiusKm ?? 4}
               onChange={(e) => setZones({ ...zones, nongTruongCenterRadiusKm: Number(e.target.value) || 4 })}
               className="w-full px-3 py-2 bg-white border border-stone-300 rounded-xl font-mono font-bold"
             />
@@ -180,7 +180,7 @@ export default function LocationManagement({
                 if (!newWhitelistPlace.trim()) return;
                 setZones((prev) => ({
                   ...prev,
-                  whitelistedPlaces: Array.from(new Set([...(prev.whitelistedPlaces || []), newWhitelistPlace.trim()])),
+                  freeHomestayWhitelist: Array.from(new Set([...(prev.whitelistedPlaces || []), newWhitelistPlace.trim()])),
                 }));
                 setNewWhitelistPlace("");
               }}
