@@ -2730,7 +2730,16 @@ bookingRouter.post("/admin/bookings/confirm-payment", async (req: Request, res: 
       }
 
       const allocation = allocateDepositPayment(targets, amount);
-      if(targets.length===1&&allocation.confirmedIds.length===1&&amount<=targets[0].totalPrice)allocation.allocations[targets[0].id]=amount;
+      // A private-charter quote may have an explicitly agreed deposit below the standard 50% guide.
+      // Record the exact bank receipt as a partial deposit; never inflate it to the suggested amount.
+      if (targets.length === 1 && targets[0].type === "private_charter" && amount > 0 && amount <= Number(targets[0].totalPrice || 0)) {
+        allocation.confirmedIds = [targets[0].id];
+        allocation.unconfirmedIds = [];
+        allocation.allocations[targets[0].id] = amount;
+        allocation.reason = `Đã ghi nhận đúng khoản cọc thực nhận ${amount.toLocaleString("vi-VN")}đ cho vé bao xe riêng.`;
+      } else if(targets.length===1&&allocation.confirmedIds.length===1&&amount<=targets[0].totalPrice) {
+        allocation.allocations[targets[0].id]=amount;
+      }
       if(Object.values(allocation.allocations).reduce((n,v)=>n+v,0)!==amount)throw Object.assign(Error("Số tiền vượt tổng cọc các vé đã chọn. Đối soát riêng để tránh bỏ sót tiền."),{statusCode:400});
       if (allocation.confirmedIds.length === 0) {
         throw Object.assign(new Error(allocation.reason), { statusCode: 400 });
