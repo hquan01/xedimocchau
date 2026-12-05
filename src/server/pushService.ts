@@ -55,7 +55,7 @@ export function getVapidConfig(): VapidKeyPair {
     cachedVapid = pair;
     return pair;
   } catch {
-    const generated = generateVAPIDKeys();
+    const generated = webpush.generateVAPIDKeys();
     cachedVapid = {
       publicKey: generated.publicKey,
       privateKey: generated.privateKey,
