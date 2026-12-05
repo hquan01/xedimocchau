@@ -641,7 +641,7 @@ bookingRouter.get("/admin/cms/:kind",async(req,res)=>{
  res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
  const kind=String(req.params.kind);if(!["site","community","articles","destinations"].includes(kind))return res.status(404).end();
  try{const current=await loadCms(kind);return res.json({...current.data,revision:current.sha,readOnly:process.env.VERCEL_ENV!=="production"});}
- catch(e){console.warn("Admin CMS load failed",kind,(e as Error).message);return res.status(503).json({error:"Chưa đọc được dữ liệu gốc. Tạm khóa chỉnh sửa để bảo toàn nội dung."});}
+ catch(e){const reason=e instanceof Error?e.message:"Lỗi không xác định";console.warn("Admin CMS load failed",kind,reason);return res.status(503).json({error:"Chưa đọc được dữ liệu gốc ("+reason+"). Tạm khóa chỉnh sửa để bảo toàn nội dung."});}
 });
 bookingRouter.post("/admin/cms/:kind",async(req,res)=>{
  res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
