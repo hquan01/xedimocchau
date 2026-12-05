@@ -15,7 +15,7 @@ import TravelWeatherCard from '../components/TravelWeatherCard';
 import {TravelFooter,QuickContact} from '../components/TravelContact';
 import type {ServiceKind} from '../lib/serviceRequests';
 import { onAuthStateChanged } from 'firebase/auth';
-import { lookupTrustApi, type TrustRecord, fetchMyBookingsApi, fetchMemberWalletApi, fetchMemberCouponsApi, type MemberWalletView, fetchTripAvailability, createServerBooking, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
+import { lookupTrustApi, type TrustRecord, fetchMyBookingsApi, fetchMemberWalletApi, fetchMemberCouponsApi, type MemberWalletView, fetchTripAvailability, createServerBooking, type TripAvailabilityResponse, type CreateBookingPayload, createSharedBookingApi, submitPaymentProofApi, lookupBookingsApi, createCharterQuoteRequest, confirmCharterQuoteApi } from '../lib/bookingApi';
 import {
   Phone,
   MessageCircle,
@@ -576,7 +576,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [tripOverrides, setTripOverrides] = useState(saved?.tripOverrides || {});
   const [offlineLocks, setOfflineLocks] = useState(saved?.offlineLocks || {});
   // Never seed a live booking system with a fictional demo ticket.
-  const [liveTrips, setLiveTrips] = useState({});
+  const [liveTrips, setLiveTrips] = useState<Record<string, TripAvailabilityResponse>>({});
   const [tripLoadError, setTripLoadError] = useState('');
   const [bookingBusy, setBookingBusy] = useState(false);
   const [bookingError, setBookingError] = useState('');
@@ -886,7 +886,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     let alive = true;
     const refresh = async () => {
       const legs = [[outDate, outDirection], ...(isRoundTrip ? [[retDate, retDirectionAuto]] : [])];
-      const results = await Promise.allSettled(legs.map(async ([date, dir]) => [serviceType + ':' + date + ':' + dir, await fetchTripAvailability(date, dir, serviceType)]));
+      const results = await Promise.allSettled(legs.map(async ([date, dir]) => [serviceType + ':' + date + ':' + dir, await fetchTripAvailability(date, dir, serviceType)] as const));
       if (!alive) return;
       const failed = results.find(item => item.status === 'rejected');
       setTripLoadError(failed ? String(failed.reason?.message || 'Không tải được lịch xe. Vui lòng thử lại.') : '');
@@ -1043,7 +1043,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     const outMc = makeMocChauEndpoint(outMcMode, outMcAddress);
     const outboundPickup = outDirection === 'HN_MC' ? outHn : outMc;
     const outboundDropoff = outDirection === 'HN_MC' ? outMc : outHn;
-    const payload = {
+    const payload: CreateBookingPayload = {
       tripType: isRoundTrip ? 'round_trip' : 'one_way',
       passengerName: passengerName.trim(),
       passengerPhone: passengerPhone.trim(),
@@ -1228,7 +1228,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
   // Travel Plan countdown & budget
   const daysLeft = useMemo(() => {
-    const diff = Math.ceil((new Date(`${plan.startDate}T00:00:00`) - new Date(`${TODAY}T00:00:00`)) / 86400000);
+    const diff = Math.ceil((new Date(`${plan.startDate}T00:00:00`).getTime() - new Date(`${TODAY}T00:00:00`).getTime()) / 86400000);
     if (diff > 0) return `Còn ${diff} ngày`;
     if (diff === 0) return 'Khởi hành hôm nay!';
     return 'Đang trong chuyến đi';
@@ -1243,7 +1243,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const pendingAdminCount = tickets.filter((t) => t.status === TICKET_STATUSES.PENDING_ADMIN).length;
   const confirmedDepositSum = tickets.reduce((s, t) => s + (Number(t.depositPaid) || 0), 0);
 
-  const renderTicketCard = (t, options = {}) => {
+  const renderTicketCard = (t, options: { hideAddress?: boolean; showPostActions?: boolean } = {}) => {
     const { hideAddress = false, showPostActions = false } = options;
     const dep = t.depositRequired || Math.round((t.finalTotal || 0) * 0.5);
     const rem = Math.max(0, (t.finalTotal || 0) - dep);
