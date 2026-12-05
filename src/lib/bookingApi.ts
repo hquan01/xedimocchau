@@ -314,6 +314,18 @@ export function bootstrapSyncAdminApi(payload: {
   );
 }
 
+export function adminAdjustConfirmedDepositApi(payload: {
+  bookingId: string;
+  depositAmount: number;
+  notes: string;
+}): Promise<{ success: boolean; booking: Booking; transaction: FinancialTransaction }> {
+  return apiJson(
+    "/api/admin/bookings/adjust-deposit",
+    { method: "POST", body: JSON.stringify(payload) },
+    true
+  );
+}
+
 export function adminConfirmPaymentApi(payload: {
   bookingIds: string[];
   transactionCode: string;
