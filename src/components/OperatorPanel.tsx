@@ -408,6 +408,7 @@ export default function OperatorPanel({
 
       if (editingDepositBooking.ticketCode) {
         const [serverBooking] = await ensureServerBookings([editingDepositBooking]);
+        const currentAmount = Math.max(0, Math.round(Number(serverBooking.depositAmount || serverBooking.actualAmountReceived || 0)));
         const status = normalizeBookingStatus(serverBooking.status, serverBooking.paymentReported);
         const settled = status === "confirmed" || status === "completed";
 
