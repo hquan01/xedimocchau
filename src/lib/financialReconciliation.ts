@@ -230,7 +230,11 @@ export function computeBookingLedgerBreakdown(
     } else if (tx.type === "forfeit") {
       forfeited += Math.max(0, tx.amount);
     } else if (tx.type === "adjustment") {
-      if (tx.signedAmount >= 0) onBoardingPaid += tx.signedAmount;
+      // Deposit corrections are signed deltas against the deposit balance, not new
+      // on-board cash collections or refunds. Keep the original deposit transaction intact.
+      if (tx.notes?.startsWith("Điều chỉnh tiền cọc từ ")) {
+        depositPaid = Math.max(0, depositPaid + tx.signedAmount);
+      } else if (tx.signedAmount >= 0) onBoardingPaid += tx.signedAmount;
       else refunded += Math.abs(tx.signedAmount);
     }
   }
