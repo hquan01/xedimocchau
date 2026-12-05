@@ -26,6 +26,8 @@ jobs:
         run: npm run test:finance-security
       - name: Appearance tests
         run: npm run test:appearance
+      - name: Firestore privacy rules
+        run: npm run test:firestore-rules
       - name: TypeScript validation
         run: npm run lint
       - name: Production build
