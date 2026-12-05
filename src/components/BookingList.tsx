@@ -374,7 +374,7 @@ export default function BookingList({
                 const statusMeta = getBookingStatusMeta(bk.status, bk.paymentReported);
                 const holdExpired = isHoldExpired(bk);
                 const canonical = statusMeta.canonical;
-                const depositPaid = Number(bk.depositAmount || 0);
+                const depositPaid = Number(bk.depositAmount ?? bk.actualAmountReceived ?? 0);
                 const remainingDue = Math.max(0, Number(bk.totalPrice || 0) - depositPaid);
                 const cancelInfo = evaluateCancelPolicy({
                   travelDate: bk.travelDate,
@@ -398,7 +398,9 @@ export default function BookingList({
                             ? "Vé QT Limousine VIP"
                             : bk.type === "shared_car"
                               ? "Vé Xe Ghép"
-                              : "Combo Du Lịch"}
+                              : bk.type === "private_charter"
+                                ? "Vé Thuê Xe Riêng"
+                                : "Combo Du Lịch"}
                         </span>
                         {bk.roundTripGroupId && (
                           <span className="bg-amber-400 text-stone-950 text-[10px] font-black px-2 py-0.5 rounded-full inline-flex items-center gap-1">
