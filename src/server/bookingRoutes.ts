@@ -2665,11 +2665,11 @@ bookingRouter.post("/admin/bookings/update-operations", async (req: Request, res
         status: "success",
         detail: changedSummary.join(" | ") || "Không có thay đổi",
       });
-      return { booking: target, updatedBookings: targets };
+      return { booking: target, updatedBookings: targets, depositUpdateWarning };
     });
 
     for (const booking of result.updatedBookings) void mirrorBookingToFirestore(booking);
-    return res.json({ success: true, ...result, ...(depositUpdateWarning ? { warning: depositUpdateWarning } : {}) });
+    return res.json({ success: true, booking: result.booking, updatedBookings: result.updatedBookings, ...(result.depositUpdateWarning ? { warning: result.depositUpdateWarning } : {}) });
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({
       error: err?.message || "Không lưu được thông tin điều hành.",
