@@ -2677,6 +2677,82 @@ bookingRouter.post("/admin/bookings/update-operations", async (req: Request, res
   }
 });
 
+bookingRouter.post("/admin/bookings/adjust-deposit", async (req: Request, res: Response) => {
+  const admin = await requireAdmin(req, res);
+  if (!admin) return;
+  try {
+    const { bookingId, depositAmount, notes } = req.body as {
+      bookingId?: string;
+      depositAmount?: number;
+      notes?: string;
+    };
+    if (!bookingId || typeof depositAmount !== "number" || !Number.isFinite(depositAmount) || depositAmount < 0 || !notes?.trim()) {
+      return res.status(400).json({ error: "Vui lòng nhập số tiền cọc hợp lệ và lý do điều chỉnh." });
+    }
+    const nextAmount = Math.round(depositAmount);
+    const result = await withStoreLock((store) => {
+      const bk = store.bookings[bookingId];
+      if (!bk || !bk.ticketCode) throw Object.assign(new Error("Không tìm thấy vé đã phát hành."), { statusCode: 404 });
+      if (nextAmount > Number(bk.totalPrice || 0)) {
+        throw Object.assign(new Error("Tiền cọc không được lớn hơn tổng tiền vé."), { statusCode: 400 });
+      }
+      const previousAmount = Math.max(0, Math.round(Number(bk.depositAmount || bk.actualAmountReceived || 0)));
+      if (nextAmount === previousAmount) {
+        throw Object.assign(new Error("Số tiền mới trùng với số tiền cọc hiện tại."), { statusCode: 400 });
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const actor = admin.email || admin.uid;
+      const delta = nextAmount - previousAmount;
+      const originalDeposit = store.transactions.find((tx) => tx.bookingId === bk.id && tx.type === "deposit");
+      const txCode = `DEPADJ_${bk.ticketCode || bk.id}_${nowMs}`;
+      const entry: FinancialTransaction = {
+        id: `tx_${nowMs}_${randomBytes(3).toString("hex")}`,
+        bookingId: bk.id,
+        ticketCode: bk.ticketCode,
+        tripKey: buildTripKey(bk.travelDate || "", bk.routeSelection || "Hà Nội ➔ Mộc Châu", bk.departureTime || "07:00"),
+        travelDate: bk.travelDate || "",
+        departureTime: bk.departureTime || "07:00",
+        routeSelection: normalizeRouteLabel(bk.routeSelection),
+        vehicleId: bk.vehicleId,
+        vehiclePlate: bk.vehiclePlate,
+        transactionCode: txCode,
+        type: "adjustment",
+        method: "reserved_credit",
+        amount: Math.abs(delta),
+        signedAmount: delta,
+        status: "confirmed",
+        timestamp: nowIso,
+        confirmedBy: actor,
+        adjustmentOfTransactionId: originalDeposit?.id,
+        notes: `Điều chỉnh tiền cọc từ ${previousAmount.toLocaleString("vi-VN")}đ thành ${nextAmount.toLocaleString("vi-VN")}đ. Lý do: ${notes.trim()}`,
+        immutable: true,
+      };
+      store.transactions.unshift(entry);
+      bk.depositAmount = nextAmount;
+      bk.actualAmountReceived = nextAmount;
+      bk.statusHistory = appendStatusHistory(bk.statusHistory, {
+        status: bk.status,
+        at: nowIso,
+        by: actor,
+        note: `Điều chỉnh tiền cọc: ${previousAmount.toLocaleString("vi-VN")}đ → ${nextAmount.toLocaleString("vi-VN")}đ. ${notes.trim()}`,
+      });
+      appendAuditLog(store, {
+        actor,
+        action: "Điều chỉnh tiền cọc vé đã xác nhận",
+        target: bk.ticketCode,
+        status: "warning",
+        detail: `${previousAmount.toLocaleString("vi-VN")}đ → ${nextAmount.toLocaleString("vi-VN")}đ · ${notes.trim()}`,
+      });
+      return { booking: bk, transaction: entry };
+    });
+    void mirrorBookingToFirestore(result.booking);
+    return res.json({ success: true, ...result });
+  } catch (err: any) {
+    return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không thể điều chỉnh tiền cọc." });
+  }
+});
+
 bookingRouter.post("/admin/bookings/confirm-payment", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
