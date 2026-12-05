@@ -2093,7 +2093,7 @@ bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Re
         const conflict = Object.values(store.bookings).some((bk) =>
           bk.type === type && bk.travelDate === travelDate && bk.departureTime === departureTime &&
           (bk.routeSelection || "Hà Nội ➔ Mộc Châu") === (routeSelection || "Hà Nội ➔ Mộc Châu") &&
-          isHoldingSeats(bk.status, bk.holdExpiresAt) && (bk.seatNumbers || []).some((seat) => seatNumbers.includes(String(seat).toUpperCase()))
+          isHoldingSeats(bk) && (bk.seatNumbers || []).some((seat) => seatNumbers.includes(String(seat).toUpperCase()))
         );
         if (conflict) throw Object.assign(new Error("Ghế đã có khách giữ hoặc đặt. Vui lòng kiểm tra lại sơ đồ ghế."), {statusCode:409});
       }
