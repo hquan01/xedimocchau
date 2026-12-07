@@ -74,8 +74,19 @@ export function useSEO(activeTab: string) {
       metaDesc.setAttribute('content', description);
     }
 
+    // Keep private account and operator portals out of search results. Vercel
+    // also sends X-Robots-Tag on these paths so crawlers see the directive
+    // before client-side JavaScript runs.
+    const privateTab = activeTab === "operator" || activeTab === "member" || activeTab === "dashboard";
+    let robots = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
+    if (!robots) {
+      robots = document.createElement("meta");
+      robots.name = "robots";
+      document.head.appendChild(robots);
+    }
+    robots.content = privateTab ? "noindex,nofollow" : "index,follow,max-image-preview:large";
+
     // Social previews remain fixed to the homepage metadata from index.html.
-    // React route tabs share the same URL, and link-preview crawlers usually do
-    // not run JavaScript; changing og:* dynamically makes shared cards unstable.
+    // React route tabs share the same URL; static OG tags stay stable for crawlers.
   }, [activeTab]);
 }

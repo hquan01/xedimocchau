@@ -1,6 +1,7 @@
 import {INITIAL_ARTICLES} from "../data/articles";
 import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import {SEO_ARTICLE_SLUGS} from "../lib/articleSeo";
+import {SEO_SERVICE_PAGES} from "../data/seoPages";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import fs from "node:fs";
 import path from "node:path";
@@ -2456,6 +2457,15 @@ bookingRouter.post("/admin/trust-records",async(req,res)=>{
 const seoBase="https://xedimocchau.com";
 const seoEscape=(v:unknown)=>String(v??"").replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]||ch));
 const seoSlug=(a:any)=>typeof a.slug==="string"&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(a.slug)?a.slug:SEO_ARTICLE_SLUGS[a.id]||a.id;
+function seoDate(value:unknown):string{
+ const text=String(value??"").trim();if(!text)return "";
+ const dmy=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+ const date=dmy?new Date(Date.UTC(Number(dmy[3]),Number(dmy[2])-1,Number(dmy[1]))):new Date(text);
+ return Number.isNaN(date.getTime())?"":date.toISOString();
+}
+function seoBreadcrumb(items:Array<{name:string,url:string}>){
+ return {"@type":"BreadcrumbList","itemListElement":items.map((item,index)=>({"@type":"ListItem",position:index+1,name:item.name,item:item.url}))};
+}
 async function seoArticles(req:Request){
  const rows=new Map<string,any>([...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES].map(a=>[a.id,a]));
  let complete=true;
@@ -2465,16 +2475,89 @@ async function seoArticles(req:Request){
  return {complete,articles:[...rows.values()].filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content))};
 }
 function seoImage(a:any){const s=String(a.imageUrl||"");return /^https:\/\//i.test(s)?s:s.startsWith("/")&&!s.startsWith("//")&&!s.includes("\\")?seoBase+s:seoBase+"/og-mocchau-1200x630.jpg";}
+function seoCategoryShell(args:{title:string;description:string;canonical:string;body:string;graph:any}){
+ const json=JSON.stringify(args.graph).replace(/</g,"\\u003c");
+ return '<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+ '<title>'+seoEscape(args.title)+'</title><meta name="description" content="'+seoEscape(args.description)+'"><meta name="robots" content="index,follow,max-image-preview:large">'+
+ '<link rel="canonical" href="'+seoEscape(args.canonical)+'"><meta property="og:type" content="website"><meta property="og:locale" content="vi_VN">'+
+ '<meta property="og:site_name" content="Xe Đi Mộc Châu – QT Limousine"><meta property="og:url" content="'+seoEscape(args.canonical)+'">'+
+ '<meta property="og:title" content="'+seoEscape(args.title)+'"><meta property="og:description" content="'+seoEscape(args.description)+'">'+
+ '<meta property="og:image" content="'+seoBase+'/og-mocchau-1200x630.jpg"><meta name="twitter:card" content="summary_large_image">'+
+ '<script type="application/ld+json">'+json+'</script><style>body{font:16px/1.7 system-ui;color:#17382b;background:#f5f9f5;margin:0}header,footer{background:#fff;padding:16px max(18px,calc((100% - 1060px)/2));border-bottom:1px solid #e1eee5}header a{margin-right:16px;color:#176343;text-decoration:none;font-weight:700}main{max-width:1060px;margin:24px auto;padding:20px}h1{font-size:clamp(27px,5vw,40px);line-height:1.25}.lead{font-size:18px;color:#52675b}.crumb{font-size:13px;color:#66786e}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:24px 0}.card{display:block;padding:18px;border:1px solid #dcebe1;border-radius:16px;background:white;color:inherit;text-decoration:none}.card h2{font-size:19px;margin:0 0 8px}.card p{margin:0;color:#52675b;font-size:14px}.meta{font-size:12px;color:#54715f;margin-bottom:7px}.cta{padding:20px;background:#e7f5eb;border-radius:16px;margin-top:26px}.cta a{display:inline-block;margin:6px 10px 0 0;background:#145b40;color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700}@media(max-width:650px){main{padding:14px}.cards{grid-template-columns:1fr}}</style></head><body>'+
+ '<header><a href="/">Xe Đi Mộc Châu</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/ban-do-du-lich/">Bản đồ</a></header><main>'+args.body+
+ '</main><footer>Xe Đi Mộc Châu – QT Limousine · <a href="tel:0971050324">0971 050 324</a> · <a href="https://zalo.me/0971050324">Zalo</a></footer></body></html>';
+}
 bookingRouter.get("/map/seo-sitemap",async(req,res)=>{
- try{const {articles,complete}=await seoArticles(req);if(!complete)return res.status(503).set("Cache-Control","no-store").send("Sitemap migration pending");const paths=["/","/dich-vu/xe-limousine-ha-noi-moc-chau","/dich-vu/xe-ghep-ha-noi-moc-chau","/dich-vu/thue-xe-may-moc-chau","/dich-vu/taxi-du-lich-moc-chau",...articles.map(a=>"/cam-nang/"+encodeURIComponent(seoSlug(a)))];return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("application/xml").send('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+[...new Set(paths)].map(p=>"<url><loc>"+seoEscape(seoBase+p)+"</loc></url>").join("")+"</urlset>");}catch{return res.status(503).set("Cache-Control","no-store").send("Sitemap temporarily unavailable");}
+ try{
+  const {articles,complete}=await seoArticles(req);
+  if(!complete)return res.status(503).set("Cache-Control","no-store").send("Sitemap migration pending");
+  const entries:Array<{path:string;lastmod?:string}>=[
+   {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},{path:"/ban-do-du-lich/"},
+   ...SEO_SERVICE_PAGES.map(page=>({path:"/dich-vu/"+page.slug})),
+   ...articles.map(a=>({path:"/cam-nang/"+seoSlug(a),lastmod:seoDate(a.updatedAt).slice(0,10)}))
+  ];
+  const unique=new Map<string,{path:string;lastmod?:string}>();
+  for(const item of entries)if(!unique.has(item.path))unique.set(item.path,item);
+  const xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
+   [...unique.values()].map(item=>"<url><loc>"+seoEscape(seoBase+item.path)+"</loc>"+(item.lastmod?"<lastmod>"+item.lastmod+"</lastmod>":"")+"</url>").join("")+"</urlset>";
+  return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("application/xml").send(xml);
+ }catch{return res.status(503).set("Cache-Control","no-store").send("Sitemap temporarily unavailable");}
+});
+bookingRouter.get("/map/seo-category/:kind",async(req,res)=>{
+ try{
+  const kind=String(req.params.kind||"");
+  if(kind!=="guides"&&kind!=="services")return res.status(404).send("Không tìm thấy danh mục");
+  const {articles,complete}=await seoArticles(req);
+  if(!complete)return res.status(503).set("Cache-Control","no-store").send("Danh mục đang được đồng bộ");
+  const guides=kind==="guides";
+  const canonical=seoBase+(guides?"/cam-nang":"/dich-vu");
+  const title=guides?"Cẩm nang du lịch Mộc Châu | Kinh nghiệm, địa điểm và mùa hoa":"Dịch vụ xe đi Mộc Châu | Limousine, xe ghép và bao xe riêng";
+  const description=guides?"Cẩm nang du lịch Mộc Châu: kinh nghiệm tự túc, địa điểm check-in, mùa hoa, săn mây, ẩm thực, lưu trú và lịch trình.":"Các lựa chọn di chuyển của Xe Đi Mộc Châu: Limousine, xe ghép, bao xe riêng, thuê xe máy và xe du lịch có lái.";
+  const items=guides?articles.map(a=>({name:String(a.title),description:String(a.metaDescription||a.excerpt||""),path:"/cam-nang/"+seoSlug(a),category:String(a.categoryLabel||"Cẩm nang"),image:seoImage(a)})):
+   SEO_SERVICE_PAGES.map(p=>({name:p.name,description:p.description,path:"/dich-vu/"+p.slug,category:"Dịch vụ xe",image:seoBase+"/og-mocchau-1200x630.jpg"}));
+  const cards=items.map(item=>'<a class="card" href="'+seoEscape(item.path)+'">'+
+   '<p class="meta">'+seoEscape(item.category)+'</p><h2>'+seoEscape(item.name)+'</h2><p>'+seoEscape(item.description)+'</p></a>').join("");
+  const body='<p class="crumb"><a href="/">Trang chủ</a> › '+(guides?"Cẩm nang du lịch":"Dịch vụ xe")+'</p>'+
+   '<h1>'+(guides?"Cẩm nang du lịch Mộc Châu":"Dịch vụ xe đi Mộc Châu")+'</h1><p class="lead">'+seoEscape(description)+'</p>'+
+   '<p>'+(guides?"Chọn bài viết theo nhu cầu: chuẩn bị chuyến đi, tìm điểm tham quan, xem mùa hoa, chọn chỗ ở, ăn uống hoặc di chuyển an toàn. Thông tin theo mùa có thể thay đổi, hãy kiểm tra lại trước ngày đi.":"Chọn phương tiện theo số người, hành lý, điểm đón trả và lịch trình. Với dịch vụ cần báo giá hoặc kiểm tra phương tiện, hãy chờ QT Limousine xác nhận trước khi chốt.")+'</p>'+
+   '<div class="cards">'+cards+'</div><div class="cta"><strong>'+(guides?"Đang lên kế hoạch đi Mộc Châu?":"Cần tư vấn phương tiện?")+'</strong><p>Tra cứu thông tin và liên hệ QT Limousine trước khi chốt lịch.</p><a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xe Limousine Hà Nội – Mộc Châu</a><a href="https://zalo.me/0971050324">Nhắn Zalo</a></div>';
+  const graph={"@context":"https://schema.org","@graph":[
+   {"@type":"CollectionPage","@id":canonical+"#page",name:title,description,url:canonical,inLanguage:"vi-VN",mainEntity:{"@type":"ItemList",itemListElement:items.map((item,index)=>({"@type":"ListItem",position:index+1,name:item.name,url:seoBase+item.path}))}},
+   seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:guides?"Cẩm nang du lịch":"Dịch vụ xe",url:canonical}])
+  ]};
+  return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(seoCategoryShell({title,description,canonical,body,graph}));
+ }catch{return res.status(503).set("Cache-Control","no-store").send("Category temporarily unavailable");}
 });
 bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
- try{const {articles,complete}=await seoArticles(req),slug=req.params.slug;const a=articles.find(x=>seoSlug(x)===slug)||articles.find(x=>SEO_ARTICLE_SLUGS[x.id]===slug||x.id===slug);if(!a)return res.status(complete?404:503).set("Cache-Control","no-store").send(complete?"Không tìm thấy bài viết":"Bài viết đang được đồng bộ");
- const canonical=seoBase+"/cam-nang/"+encodeURIComponent(seoSlug(a));if(slug!==seoSlug(a))return res.redirect(301,canonical);
- const title=a.seoTitle||a.title,desc=a.metaDescription||a.excerpt||"",image=seoImage(a),graph={"@context":"https://schema.org","@type":"Article",headline:a.title,description:desc,image:[image],mainEntityOfPage:canonical,inLanguage:"vi-VN",publisher:{"@type":"Organization",name:"Mộc Châu Travel",url:seoBase},...(a.updatedAt&&!isNaN(Date.parse(a.updatedAt))?{dateModified:new Date(a.updatedAt).toISOString()}:{})};
- const body=a.content.filter((p:any)=>typeof p==="string").map((p:string)=>p.startsWith("### ")?"<h3>"+seoEscape(p.slice(4))+"</h3>":p.startsWith("## ")?"<h2>"+seoEscape(p.slice(3))+"</h2>":"<p>"+seoEscape(p)+"</p>").join("");
- const related=articles.filter(x=>x.id!==a.id&&x.category===a.category).slice(0,4).map(x=>'<li><a href="/cam-nang/'+encodeURIComponent(seoSlug(x))+'">'+seoEscape(x.title)+'</a></li>').join("");
- return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send('<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+seoEscape(title)+'</title><meta name="description" content="'+seoEscape(desc)+'"><link rel="canonical" href="'+seoEscape(canonical)+'"><meta property="og:type" content="article"><meta property="og:title" content="'+seoEscape(title)+'"><meta property="og:description" content="'+seoEscape(desc)+'"><meta property="og:image" content="'+seoEscape(image)+'"><meta property="og:url" content="'+seoEscape(canonical)+'"><script type="application/ld+json">'+JSON.stringify(graph).replace(/</g,"\\u003c")+'</script><style>body{font:17px/1.7 system-ui;color:#17382b;background:#f4f8f4;margin:0}main{max-width:850px;margin:24px auto;padding:24px;background:white;border-radius:18px}img{max-width:100%;height:auto;border-radius:12px}a{color:#075b42}h1{line-height:1.3}p{overflow-wrap:anywhere;white-space:pre-line}.cta{display:inline-block;background:#064e3b;color:white;padding:12px 20px;border-radius:12px}</style></head><body><main><nav><a href="/">Trang chủ</a> · <a href="/#guide">Cẩm nang</a></nav><article><h1>'+seoEscape(a.title)+'</h1><p>'+seoEscape(a.excerpt)+'</p><img src="'+seoEscape(image)+'" alt="'+seoEscape(a.imageAlt||a.title)+'">'+body+'<p><a class="cta" href="/?dat-xe=1">Đặt vé xe Limousine</a></p><p><a href="/?bai-viet='+encodeURIComponent(a.id)+'#guide">Mở bài viết tương tác · Like · Share</a></p><h2>Bài viết liên quan</h2><ul>'+related+'</ul></article></main></body></html>');
+ try{
+  const {articles,complete}=await seoArticles(req),slug=req.params.slug;
+  const a=articles.find(x=>seoSlug(x)===slug)||articles.find(x=>SEO_ARTICLE_SLUGS[x.id]===slug||x.id===slug);
+  if(!a)return res.status(complete?404:503).set("Cache-Control","no-store").send(complete?"Không tìm thấy bài viết":"Bài viết đang được đồng bộ");
+  const canonical=seoBase+"/cam-nang/"+encodeURIComponent(seoSlug(a));
+  if(slug!==seoSlug(a))return res.redirect(301,canonical);
+  const title=a.seoTitle||a.title,desc=a.metaDescription||a.excerpt||"",image=seoImage(a),published=seoDate(a.date),modified=seoDate(a.updatedAt);
+  const graph={"@context":"https://schema.org","@graph":[
+   {"@type":"Article","@id":canonical+"#article",headline:a.title,name:title,description:desc,image:[image],mainEntityOfPage:canonical,inLanguage:"vi-VN",
+    author:{"@type":"Organization",name:"Xe Đi Mộc Châu"},publisher:{"@type":"Organization",name:"Xe Đi Mộc Châu – QT Limousine",url:seoBase},
+    ...(published?{datePublished:published}:{}),...(modified?{dateModified:modified}:{})},
+   seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:"Cẩm nang du lịch",url:seoBase+"/cam-nang"},{name:a.title,url:canonical}])
+  ]};
+  const body=a.content.filter((p:any)=>typeof p==="string").map((p:string)=>p.startsWith("### ")? "<h3>"+seoEscape(p.slice(4))+"</h3>":p.startsWith("## ")? "<h2>"+seoEscape(p.slice(3))+"</h2>":"<p>"+seoEscape(p)+"</p>").join("");
+  const related=articles.filter(x=>x.id!==a.id&&x.category===a.category).slice(0,4).map(x=>'<li><a href="/cam-nang/'+seoEscape(seoSlug(x))+'">'+seoEscape(x.title)+'</a></li>').join("");
+  const publishedLabel=a.date?'<p class="meta">Ngày đăng: '+seoEscape(a.date)+'</p>':"";
+  const html='<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+   '<title>'+seoEscape(title)+'</title><meta name="description" content="'+seoEscape(desc)+'"><meta name="robots" content="index,follow,max-image-preview:large">'+
+   '<link rel="canonical" href="'+seoEscape(canonical)+'"><meta property="og:type" content="article"><meta property="og:locale" content="vi_VN">'+
+   '<meta property="og:site_name" content="Xe Đi Mộc Châu – QT Limousine"><meta property="og:title" content="'+seoEscape(title)+'">'+
+   '<meta property="og:description" content="'+seoEscape(desc)+'"><meta property="og:image" content="'+seoEscape(image)+'"><meta property="og:url" content="'+seoEscape(canonical)+'">'+
+   '<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="'+seoEscape(title)+'"><meta name="twitter:description" content="'+seoEscape(desc)+'"><meta name="twitter:image" content="'+seoEscape(image)+'">'+
+   (published?'<meta property="article:published_time" content="'+published+'">':"")+(modified?'<meta property="article:modified_time" content="'+modified+'">':"")+
+   '<script type="application/ld+json">'+JSON.stringify(graph).replace(/</g,"\\u003c")+'</script>'+
+   '<style>body{font:17px/1.7 system-ui;color:#17382b;background:#f4f8f4;margin:0}header{background:#fff;padding:14px 20px;border-bottom:1px solid #e2eee5}header a{margin-right:14px;color:#075b42;text-decoration:none;font-weight:700}main{max-width:900px;margin:24px auto;padding:clamp(18px,4vw,36px);background:white;border-radius:18px}img{max-width:100%;height:auto;border-radius:12px}a{color:#075b42}h1{line-height:1.3}h2{margin-top:28px}p{overflow-wrap:anywhere;white-space:pre-line}.meta{font-size:13px;color:#65776b}.cta{display:inline-block;background:#064e3b;color:white;padding:12px 20px;border-radius:12px;text-decoration:none;font-weight:700}.related{background:#f4f8f4;padding:16px;border-radius:12px}@media(max-width:600px){main{margin:12px}}</style></head><body>'+
+   '<header><a href="/">Trang chủ</a> · <a href="/cam-nang">Cẩm nang du lịch</a> · <a href="/dich-vu">Dịch vụ xe</a></header><main><nav class="meta" aria-label="Đường dẫn"><a href="/">Trang chủ</a> › <a href="/cam-nang">Cẩm nang du lịch</a> › '+seoEscape(a.title)+'</nav>'+
+   '<article><h1>'+seoEscape(a.title)+'</h1>'+publishedLabel+'<p class="lead">'+seoEscape(a.excerpt)+'</p><img src="'+seoEscape(image)+'" alt="'+seoEscape(a.imageAlt||a.title)+'" fetchpriority="high">'+body+
+   '<p><a class="cta" href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xem dịch vụ xe Hà Nội – Mộc Châu</a></p><h2>Bài viết liên quan</h2><ul>'+related+'</ul><p><a href="/cam-nang">Xem toàn bộ cẩm nang du lịch Mộc Châu</a></p></article></main></body></html>';
+  return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(html);
  }catch{return res.status(503).set("Cache-Control","no-store").send("Article temporarily unavailable");}
 });
 // Durable lightweight article counters using the existing encrypted store.
