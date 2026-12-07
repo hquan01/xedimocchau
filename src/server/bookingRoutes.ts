@@ -4287,6 +4287,173 @@ bookingRouter.get("/admin/auth/status", async (req: Request, res: Response) => {
   });
 });
 
+
+const SITE_ANALYTICS_DAY_MS = 24 * 60 * 60 * 1000;
+let siteAnalyticsCleanupAt = 0;
+
+function siteAnalyticsDayKey(date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(date);
+  const value = (type: string) => parts.find(part => part.type === type)?.value || "00";
+  return value("year") + "-" + value("month") + "-" + value("day");
+}
+function shiftSiteAnalyticsDay(day: string, offset: number): string {
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, date + offset)).toISOString().slice(0, 10);
+}
+function normalizeSiteAnalyticsPath(value: unknown): string {
+  const raw = String(value || "").slice(0, 300);
+  const path = (raw.split(/[?#]/, 1)[0] || "/").replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/";
+  if (!path.startsWith("/") || /^\/(admin|member|api)(\/|$)/i.test(path)) return "";
+  return path.slice(0, 120);
+}
+function siteAnalyticsSource(value: unknown): string {
+  const raw = String(value || "").trim().slice(0, 255);
+  if (!raw) return "direct";
+  let host = "";
+  try { host = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : "https://" + raw).hostname.toLowerCase(); } catch { return "other"; }
+  if (!host || host === "xedimocchau.com" || host === "www.xedimocchau.com") return "direct";
+  if (/(^|\.)google\./i.test(host)) return "google";
+  if (/(facebook|fb\.com|instagram)/i.test(host)) return "facebook";
+  if (/tiktok/i.test(host)) return "tiktok";
+  if (/zalo/i.test(host)) return "zalo";
+  return "other";
+}
+function siteAnalyticsDevice(userAgent: string): "mobile" | "tablet" | "desktop" {
+  if (/ipad|tablet|playbook|silk/i.test(userAgent)) return "tablet";
+  if (/mobile|android|iphone|ipod|opera mini|iemobile/i.test(userAgent)) return "mobile";
+  return "desktop";
+}
+function siteAnalyticsSalt(): string {
+  return process.env.SITE_ANALYTICS_HASH_SALT?.trim() || process.env.CONTENT_METRICS_HASH_SALT?.trim() || process.env.ADMIN_SESSION_SECRET?.trim() || process.env.GITHUB_SESSION_SECRET?.trim() || "";
+}
+async function cleanupExpiredSiteAnalytics(db: any): Promise<void> {
+  if (Date.now() - siteAnalyticsCleanupAt < 6 * 60 * 60 * 1000) return;
+  siteAnalyticsCleanupAt = Date.now();
+  try {
+    const now = new Date();
+    const oldVisitors = await db.collection("site_analytics_visitor_days").where("expiresAt", "<=", now).limit(100).get();
+    const batch = db.batch();
+    let count = 0;
+    for (const doc of oldVisitors.docs) { batch.delete(doc.ref); count++; }
+    if (count) await batch.commit();
+  } catch (error) {
+    console.warn("[SiteAnalytics] Cleanup deferred:", error instanceof Error ? error.message : "unknown");
+  }
+}
+
+// Public page-view collector. Stores only aggregated counters and salted HMAC identifiers;
+// raw IP addresses, user-agent strings, referrer URLs, query strings and cookies are never persisted.
+bookingRouter.post("/site-analytics/track", async (req: Request, res: Response) => {
+  res.set("Cache-Control", "no-store");
+  const userAgent = String(req.headers["user-agent"] || "").slice(0, 300);
+  if (/googlebot|bingbot|slurp|facebookexternalhit|tiktokbot|bytespider|crawler|spider|headless/i.test(userAgent)) return res.status(204).end();
+  const page = normalizeSiteAnalyticsPath(req.body?.path);
+  if (!page) return res.status(204).end();
+
+  const services = getFirebaseAdminServices();
+  const salt = siteAnalyticsSalt();
+  if (!services?.db || !salt) return res.status(503).json({ recorded: false, reason: "analytics-not-configured" });
+
+  const forwarded = req.headers["x-vercel-forwarded-for"] || req.headers["x-forwarded-for"];
+  const ip = (typeof forwarded === "string" ? forwarded.split(",")[0] : Array.isArray(forwarded) ? forwarded[0] : req.ip || "unknown").trim().slice(0, 100);
+  const visitorHash = createHmac("sha256", salt).update("site-analytics:v1|" + ip + "|" + userAgent).digest("hex");
+  const day = siteAnalyticsDayKey();
+  const source = siteAnalyticsSource(req.body?.referrerHost);
+  const device = siteAnalyticsDevice(userAgent);
+  const dailyRef = services.db.collection("site_analytics_daily").doc(day);
+  const visitorRef = services.db.collection("site_analytics_visitor_days").doc(day + "_" + visitorHash);
+  try {
+    await services.db.runTransaction(async (tx: any) => {
+      const [visitorSnapshot, dailySnapshot] = await Promise.all([tx.get(visitorRef), tx.get(dailyRef)]);
+      const current = dailySnapshot.data() || {};
+      const isNewVisitor = !visitorSnapshot.exists;
+      const pages: Record<string, number> = { ...(current.pages || {}) };
+      if (Object.prototype.hasOwnProperty.call(pages, page)) pages[page] = Math.max(0, Number(pages[page]) || 0) + 1;
+      else if (Object.keys(pages).length < 100) pages[page] = 1;
+      else pages["__other__"] = Math.max(0, Number(pages["__other__"]) || 0) + 1;
+      const sources: Record<string, number> = { ...(current.sources || {}) };
+      const devices: Record<string, number> = { ...(current.devices || {}) };
+      const now = Date.now();
+      const activeVisitors: Record<string, number> = {};
+      for (const [key, value] of Object.entries(current.activeVisitors || {})) {
+        const lastSeen = Number(value) || 0;
+        if (lastSeen >= now - 5 * 60 * 1000) activeVisitors[key] = lastSeen;
+      }
+      activeVisitors[visitorHash] = now;
+      const cappedActiveVisitors = Object.fromEntries(
+        Object.entries(activeVisitors).sort((a, b) => b[1] - a[1]).slice(0, 1500)
+      );
+      if (isNewVisitor) {
+        sources[source] = Math.max(0, Number(sources[source]) || 0) + 1;
+        devices[device] = Math.max(0, Number(devices[device]) || 0) + 1;
+        tx.create(visitorRef, { day, createdAt: new Date(), expiresAt: new Date(Date.now() + 35 * SITE_ANALYTICS_DAY_MS) });
+      }
+      tx.set(dailyRef, {
+        day,
+        pageViews: Math.max(0, Number(current.pageViews) || 0) + 1,
+        uniqueVisitors: Math.max(0, Number(current.uniqueVisitors) || 0) + (isNewVisitor ? 1 : 0),
+        pages, sources, devices, activeVisitors: cappedActiveVisitors, updatedAt: new Date().toISOString()
+      }, { merge: true });
+    });
+    void cleanupExpiredSiteAnalytics(services.db);
+    return res.status(204).end();
+  } catch (error) {
+    console.warn("[SiteAnalytics] Could not record page view:", error instanceof Error ? error.message : "unknown");
+    return res.status(503).json({ recorded: false, reason: "temporarily-unavailable" });
+  }
+});
+
+// Admin-only aggregate dashboard; the public collector never exposes these records.
+bookingRouter.get("/admin/site-analytics", async (req: Request, res: Response) => {
+  res.set("Cache-Control", "no-store");
+  if (!await requireAdmin(req, res)) return;
+  const days = req.query.days === "30" ? 30 : req.query.days === "90" ? 90 : 7;
+  const services = getFirebaseAdminServices();
+  if (!services?.db || !siteAnalyticsSalt()) {
+    return res.json({ enabled: false, periodDays: days, reason: "server-not-configured" });
+  }
+  try {
+    const today = siteAnalyticsDayKey();
+    const start = shiftSiteAnalyticsDay(today, -(days - 1));
+    const dailySnapshot = await services.db.collection("site_analytics_daily").where("day", ">=", start).orderBy("day", "asc").limit(days).get();
+    const stored = new Map<string, any>(dailySnapshot.docs.map((doc: any) => [doc.id, doc.data()]));
+    const daily = Array.from({ length: days }, (_, index) => {
+      const day = shiftSiteAnalyticsDay(start, index);
+      const row = stored.get(day) || {};
+      return { day, pageViews: Math.max(0, Number(row.pageViews) || 0), uniqueVisitors: Math.max(0, Number(row.uniqueVisitors) || 0) };
+    });
+    const totals = daily.reduce((sum, row) => ({
+      pageViews: sum.pageViews + row.pageViews,
+      uniqueVisitors: sum.uniqueVisitors + row.uniqueVisitors
+    }), { pageViews: 0, uniqueVisitors: 0 });
+    const sources: Record<string, number> = {};
+    const devices: Record<string, number> = {};
+    const pages: Record<string, number> = {};
+    for (const row of stored.values()) {
+      for (const [key, value] of Object.entries(row.sources || {})) sources[key] = (sources[key] || 0) + Math.max(0, Number(value) || 0);
+      for (const [key, value] of Object.entries(row.devices || {})) devices[key] = (devices[key] || 0) + Math.max(0, Number(value) || 0);
+      for (const [key, value] of Object.entries(row.pages || {})) pages[key] = (pages[key] || 0) + Math.max(0, Number(value) || 0);
+    }
+    const todayRow = daily.find(row => row.day === today) || { day: today, pageViews: 0, uniqueVisitors: 0 };
+    const todayStored = stored.get(today) || {};
+    const onlineNow = Object.values(todayStored.activeVisitors || {}).filter((lastSeen: any) => Number(lastSeen) >= Date.now() - 5 * 60 * 1000).length;
+    const topPages = Object.entries(pages).filter(([path]) => path !== "__other__")
+      .map(([path, views]) => ({ path, views })).sort((a, b) => b.views - a.views).slice(0, 10);
+    void cleanupExpiredSiteAnalytics(services.db);
+    return res.json({
+      enabled: true, periodDays: days, timezone: "Asia/Ho_Chi_Minh", today,
+      todayStats: { pageViews: todayRow.pageViews, uniqueVisitors: todayRow.uniqueVisitors },
+      totals, onlineNow, daily, sources, devices, topPages,
+      generatedAt: new Date().toISOString()
+    });
+  } catch (error) {
+    console.warn("[SiteAnalytics] Admin dashboard unavailable:", error instanceof Error ? error.message : "unknown");
+    return res.status(503).json({ error: "Chưa tải được thống kê truy cập. Vui lòng thử lại." });
+  }
+});
+
 bookingRouter.post("/admin/auth/setup", async (req: Request, res: Response) => {
   try {
     const { password, email } = req.body as { password?: string; email?: string };

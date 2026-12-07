@@ -895,3 +895,22 @@ export function adminSaveTrustApi(payload:{action:"save";row:TrustRecord}|{actio
 export function fetchAdminCmsApi(kind:"site"|"community"|"articles"|"destinations"){return apiJson<any>("/api/admin/cms/"+kind);}
 export function saveAdminCmsApi(kind:"site"|"community",body:unknown){return apiJson<any>("/api/admin/cms/"+kind,{method:"POST",body:JSON.stringify(body)});}
 export function uploadCmsImageApi(image:string){return apiJson<{url:string}>("/api/admin/cms-image",{method:"POST",body:JSON.stringify({image})});}
+
+export interface SiteAnalyticsDashboard {
+  enabled: boolean;
+  reason?: string;
+  periodDays: 7 | 30 | 90;
+  timezone?: string;
+  today?: string;
+  todayStats?: { pageViews: number; uniqueVisitors: number };
+  totals?: { pageViews: number; uniqueVisitors: number };
+  onlineNow?: number;
+  daily?: Array<{ day: string; pageViews: number; uniqueVisitors: number }>;
+  sources?: Record<string, number>;
+  devices?: Record<string, number>;
+  topPages?: Array<{ path: string; views: number }>;
+  generatedAt?: string;
+}
+export function fetchAdminSiteAnalyticsApi(days: 7 | 30 | 90) {
+  return apiJson<SiteAnalyticsDashboard>("/api/admin/site-analytics?days=" + days, {}, true);
+}
