@@ -845,7 +845,7 @@ export default function CustomerDashboard({
                       confirmedAt: bk.confirmedAt,
                     });
                     const seatQty = bk.seatCount || bk.seatNumbers?.length || 1;
-                    const depositPaid = bk.depositAmount || 0;
+                    const depositPaid = Number(bk.depositAmount ?? bk.actualAmountReceived ?? 0);
                     const remainingAmount = Math.max(0, (bk.totalPrice || 0) - depositPaid);
                     const canShowDriver = Boolean(bk.driverPublished && (bk.driverName || bk.vehiclePlate));
                     const isPastOrInactive =

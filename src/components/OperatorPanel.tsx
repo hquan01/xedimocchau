@@ -137,6 +137,7 @@ interface OperatorPanelProps {
   onUpdateLimousineConfig: (updated: LimousineConfig) => void;
   sharedCarConfig: SharedCarConfig;
   onUpdateSharedCarConfig: (updated: SharedCarConfig) => void;
+  onSavePricing: (limousine: LimousineConfig, shared: SharedCarConfig) => Promise<void>;
   coupons: Coupon[];
   onUpdateCoupons: (updated: Coupon[]) => void;
   locations: LocationPoint[];
@@ -201,6 +202,7 @@ export default function OperatorPanel({
   onUpdateLimousineConfig,
   sharedCarConfig,
   onUpdateSharedCarConfig,
+  onSavePricing,
   coupons,
   onUpdateCoupons,
   locations,
@@ -684,7 +686,7 @@ export default function OperatorPanel({
 
     // Calculate Date Group aggregates
     const seatsInBooking = bk.seatNumbers?.length || bk.seatCount || 1;
-    const deposit = bk.depositAmount || 0;
+    const deposit = Number(bk.depositAmount ?? bk.actualAmountReceived ?? 0);
     const remaining = Math.max(0, bk.totalPrice - deposit);
 
     dateGroup.bookingsCount += 1;
@@ -3678,7 +3680,7 @@ export default function OperatorPanel({
       )}
       {panelTab === "pricing" && (
         <div className="bg-white rounded-2xl shadow-sm border border-stone-100 p-6 sm:p-8" id="pricing_manager_section">
-          <PricingManagement limousineConfig={limousineConfig} onUpdateLimousineConfig={onUpdateLimousineConfig} sharedCarConfig={sharedCarConfig} onUpdateSharedCarConfig={onUpdateSharedCarConfig} />
+          <PricingManagement limousineConfig={limousineConfig} sharedCarConfig={sharedCarConfig} onSavePricing={onSavePricing} />
         </div>
       )}
       {panelTab === "coupons" && (

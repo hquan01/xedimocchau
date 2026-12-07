@@ -828,7 +828,7 @@ export default function TripOperationsPanel({
               const meta = getBookingStatusMeta(bk.status, bk.paymentReported);
               const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
               const expired = isHoldExpired(bk);
-              const deposit = bk.depositAmount || 0;
+              const deposit = Number(bk.depositAmount ?? bk.actualAmountReceived ?? 0);
               const remaining = Math.max(0, (bk.totalPrice || 0) - deposit);
               const phoneDigits = (bk.passengerPhone || "").replace(/[^0-9+]/g, "");
               const addrSummary = `Đón: ${bk.pickupPoint} | Trả: ${bk.dropoffPoint}`;

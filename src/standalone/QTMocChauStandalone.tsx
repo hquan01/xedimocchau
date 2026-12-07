@@ -397,7 +397,8 @@ function downloadTicketPNG(ticket) {
   ctx.fillText(`Trả: ${ticket.dropoffLabel.slice(0, 62)}`, 90, 704);
 
   const paid = Math.max(0, Number(ticket.depositPaid || 0));
-  const dep = paid > 0 ? paid : Math.max(0, Number(ticket.depositRequired || Math.round((ticket.finalTotal || 0) * 0.5)));
+  const depositRecorded = paid > 0 || ticket.status === TICKET_STATUSES.CONFIRMED || ticket.status === TICKET_STATUSES.COMPLETED;
+  const dep = depositRecorded ? paid : Math.max(0, Number(ticket.depositRequired || Math.round((ticket.finalTotal || 0) * 0.5)));
   const rem = Math.max(0, (ticket.finalTotal || 0) - dep);
   ctx.fillStyle = '#ECFDF5';
   drawRoundRect(ctx, 90, 756, 900, 220, 24);
@@ -413,7 +414,7 @@ function downloadTicketPNG(ticket) {
   ctx.textAlign = 'left';
   ctx.fillStyle = '#064E3B';
   ctx.font = '800 28px sans-serif';
-  ctx.fillText(paid > 0 ? 'Tiền cọc đã thanh toán:' : 'Tiền cọc cần thanh toán (50%):', 126, 878);
+  ctx.fillText(depositRecorded ? 'Tiền cọc đã ghi nhận:' : 'Tiền cọc cần thanh toán (50%):', 126, 878);
   ctx.textAlign = 'right';
   ctx.font = '900 34px sans-serif';
   ctx.fillText(formatVND(dep), 954, 878);
@@ -948,7 +949,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
   const toServerTicket = (b) => ({
           id: b.id, serverBookingId: b.id, ticketCode: b.ticketCode || b.charterRequestCode || b.id,
-          charterRequestCode: b.charterRequestCode, charterVehicle: b.charterVehicle?.replace(/Limousine VIP 11 chỗ/i,'Limousine VIP 9–11 chỗ'), charterQuoteStatus: b.charterQuoteStatus, charterQuoteAmount: b.charterQuoteAmount, charterQuoteMessage: b.charterQuoteMessage, charterQuoteSentAt:b.charterQuoteSentAt,
+          charterRequestCode: b.charterRequestCode, charterVehicle: b.charterVehicle ? String(b.charterVehicle).replace(/Limousine\s+VIP\s+11\s+chỗ/ig,'Limousine VIP 9–11 chỗ').replace(/Limousine\s+VIP\s+9\s*[-–]\s*11\s+chỗ/ig,'Limousine VIP 9–11 chỗ') : undefined, charterQuoteStatus: b.charterQuoteStatus, charterQuoteAmount: b.charterQuoteAmount, charterQuoteMessage: b.charterQuoteMessage, charterQuoteSentAt:b.charterQuoteSentAt,
           legType: b.legType === 'outbound' ? 'Chiều đi' : b.legType === 'return' ? 'Chiều về' : 'Một chiều',
           serviceType: b.type === 'shared_car' ? 'shared' : b.type === 'private_charter' ? 'charter' : 'limousine',
           tripId: `${b.type === 'shared_car' ? 'shared' : 'limousine'}-${String(b.routeSelection).startsWith('Mộc Châu') || b.routeSelection === 'MC_HN' ? 'MC_HN' : 'HN_MC'}-${b.travelDate}-${b.departureTime}`, direction: b.routeSelection,
@@ -1249,7 +1250,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const renderTicketCard = (t, options: { hideAddress?: boolean; showPostActions?: boolean } = {}) => {
     const { hideAddress = false, showPostActions = false } = options;
     const paid = Math.max(0, Number(t.depositPaid || 0));
-    const dep = paid > 0 ? paid : Math.max(0, Number(t.depositRequired || Math.round((t.finalTotal || 0) * 0.5)));
+    const depositRecorded = paid > 0 || t.status === TICKET_STATUSES.CONFIRMED || t.status === TICKET_STATUSES.COMPLETED;
+    const dep = depositRecorded ? paid : Math.max(0, Number(t.depositRequired || Math.round((t.finalTotal || 0) * 0.5)));
     const rem = Math.max(0, (t.finalTotal || 0) - dep);
     const isCharterRequest = t.serviceType === 'charter' && t.charterQuoteStatus !== 'accepted';
     const isUnpaid = t.status === TICKET_STATUSES.PENDING_PAYMENT && !isCharterRequest;
@@ -1290,7 +1292,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             <strong className="text-sm text-stone-900">{isCharterRequest && t.charterQuoteStatus !== 'quoted' ? 'Đang chờ báo giá' : formatVND(t.charterQuoteAmount || t.finalTotal)}</strong>
           </div>
           <div>
-            <span className="text-[#064E3B] block font-bold">{paid > 0 ? 'Tiền cọc đã thanh toán' : 'Tiền cọc cần thanh toán (50%)'}</span>
+            <span className="text-[#064E3B] block font-bold">{depositRecorded ? 'Tiền cọc đã ghi nhận' : 'Tiền cọc cần thanh toán (50%)'}</span>
             <strong className="text-sm text-[#064E3B]">{isCharterRequest ? (t.charterQuoteStatus === 'quoted' ? formatVND(Math.round((t.charterQuoteAmount || t.finalTotal || 0) * 0.5)) : 'Chưa xác định') : formatVND(dep)}</strong>
           </div>
           <div>

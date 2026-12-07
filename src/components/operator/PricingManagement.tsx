@@ -1,35 +1,35 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Calendar, Plus, Trash2, CheckCircle2 } from "lucide-react";
 import { LimousineConfig, SharedCarConfig } from "../../types";
 
 interface PricingManagementProps {
   limousineConfig: LimousineConfig;
-  onUpdateLimousineConfig: (updated: LimousineConfig) => void;
   sharedCarConfig: SharedCarConfig;
-  onUpdateSharedCarConfig: (updated: SharedCarConfig) => void;
+  onSavePricing: (limousine: LimousineConfig, shared: SharedCarConfig) => Promise<void>;
 }
 
-export default function PricingManagement({
-  limousineConfig,
-  onUpdateLimousineConfig,
-  sharedCarConfig,
-  onUpdateSharedCarConfig,
-}: PricingManagementProps) {
+export default function PricingManagement({ limousineConfig, sharedCarConfig, onSavePricing }: PricingManagementProps) {
   const [newHolidayDate, setNewHolidayDate] = useState("");
   const [savedFeedback, setSavedFeedback] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [draftLimousineConfig, setDraftLimousineConfig] = useState<LimousineConfig>(limousineConfig);
+  const [draftSharedCarConfig, setDraftSharedCarConfig] = useState<SharedCarConfig>(sharedCarConfig);
+  useEffect(() => { if (!dirty) setDraftLimousineConfig(limousineConfig); }, [limousineConfig, dirty]);
+  useEffect(() => { if (!dirty) setDraftSharedCarConfig(sharedCarConfig); }, [sharedCarConfig, dirty]);
 
-  const limoWeekdayStd = limousineConfig.weekdayPriceStandard ?? 280000;
-  const limoWeekdayVip = limousineConfig.weekdayPriceVip ?? limoWeekdayStd;
-  const limoWeekendStd = limousineConfig.weekendPriceStandard || 300000;
-  const limoWeekendVip = limousineConfig.weekendPriceVip || limoWeekendStd;
+  const limoWeekdayStd = draftLimousineConfig.weekdayPriceStandard ?? 280000;
+  const limoWeekdayVip = draftLimousineConfig.weekdayPriceVip ?? limoWeekdayStd;
+  const limoWeekendStd = draftLimousineConfig.weekendPriceStandard || 300000;
+  const limoWeekendVip = draftLimousineConfig.weekendPriceVip || limoWeekendStd;
 
-  const sharedWeekday = sharedCarConfig.weekdayPriceStandard ?? 320000;
-  const sharedWeekend = sharedCarConfig.weekendPriceStandard || 350000;
+  const sharedWeekday = draftSharedCarConfig.weekdayPriceStandard ?? 320000;
+  const sharedWeekend = draftSharedCarConfig.weekendPriceStandard || 350000;
 
   const customHolidays = Array.from(
     new Set([
-      ...(limousineConfig.holidayDates || []),
-      ...(sharedCarConfig.holidayDates || []),
+      ...(draftLimousineConfig.holidayDates || []),
+      ...(draftSharedCarConfig.holidayDates || []),
     ])
   ).sort();
 
@@ -39,42 +39,46 @@ export default function PricingManagement({
   };
 
   const updateLimoPricing = (patch: Partial<LimousineConfig>) => {
-    const next = { ...limousineConfig, ...patch };
+    const next = { ...draftLimousineConfig, ...patch };
     const wknd = next.weekendPriceStandard || 300000;
     const wkdy = next.weekdayPriceStandard ?? 280000;
     next.weekdayDiscountPercentage =
       wknd > 0 ? Math.max(0, Math.round(((wknd - wkdy) / wknd) * 100)) : 0;
-    onUpdateLimousineConfig(next);
+    setDraftLimousineConfig(next);
+    setDirty(true);
   };
 
   const updateSharedPricing = (patch: Partial<SharedCarConfig>) => {
-    const next = { ...sharedCarConfig, ...patch };
+    const next = { ...draftSharedCarConfig, ...patch };
     const wknd = next.weekendPriceStandard || 350000;
     const wkdy = next.weekdayPriceStandard ?? 320000;
     next.weekdayDiscountPercentage =
       wknd > 0 ? Math.max(0, Math.round(((wknd - wkdy) / wknd) * 100)) : 0;
-    onUpdateSharedCarConfig(next);
+    setDraftSharedCarConfig(next);
+    setDirty(true);
   };
 
   const handleAddHoliday = () => {
     if (!newHolidayDate) return;
     const nextHolidays = Array.from(new Set([...customHolidays, newHolidayDate])).sort();
-    onUpdateLimousineConfig({ ...limousineConfig, holidayDates: nextHolidays });
-    onUpdateSharedCarConfig({ ...sharedCarConfig, holidayDates: nextHolidays });
+    setDraftLimousineConfig((prev) => ({ ...prev, holidayDates: nextHolidays }));
+    setDraftSharedCarConfig((prev) => ({ ...prev, holidayDates: nextHolidays }));
+    setDirty(true);
     setNewHolidayDate("");
-    flashSaved(`Đã thêm ngày Lễ/Cao điểm ${newHolidayDate}`);
+    flashSaved(`Đã thêm ${newHolidayDate} vào bản nháp. Nhấn Lưu bảng giá mới để áp dụng.`);
   };
 
   const handleRemoveHoliday = (dateToRemove: string) => {
     const nextHolidays = customHolidays.filter((d) => d !== dateToRemove);
-    onUpdateLimousineConfig({ ...limousineConfig, holidayDates: nextHolidays });
-    onUpdateSharedCarConfig({ ...sharedCarConfig, holidayDates: nextHolidays });
-    flashSaved(`Đã xóa ngày ${dateToRemove}`);
+    setDraftLimousineConfig((prev) => ({ ...prev, holidayDates: nextHolidays }));
+    setDraftSharedCarConfig((prev) => ({ ...prev, holidayDates: nextHolidays }));
+    setDirty(true);
+    flashSaved(`Đã xóa ${dateToRemove} khỏi bản nháp. Nhấn Lưu bảng giá mới để áp dụng.`);
   };
 
   const applyStandardPreset = () => {
-    onUpdateLimousineConfig({
-      ...limousineConfig,
+    setDraftLimousineConfig({
+      ...draftLimousineConfig,
       weekdayPriceStandard: 280000,
       weekdayPriceVip: 280000,
       weekendPriceStandard: 300000,
@@ -82,14 +86,30 @@ export default function PricingManagement({
       weekdayDiscountPercentage: 7,
       holidayDates: customHolidays,
     });
-    onUpdateSharedCarConfig({
-      ...sharedCarConfig,
+    setDraftSharedCarConfig({
+      ...draftSharedCarConfig,
       weekdayPriceStandard: 320000,
       weekendPriceStandard: 350000,
       weekdayDiscountPercentage: 9,
       holidayDates: customHolidays,
     });
-    flashSaved("Đã áp dụng bảng giá chuẩn 280k/300k & 320k/350k");
+    setDirty(true);
+    flashSaved("Đã khôi phục bảng giá trong bản nháp. Nhấn Lưu bảng giá mới để áp dụng.");
+  };
+
+  const handleSavePricing = async () => {
+    if (saving) return;
+    setSaving(true);
+    setSavedFeedback("");
+    try {
+      await onSavePricing(draftLimousineConfig, draftSharedCarConfig);
+      setDirty(false);
+      flashSaved("Đã lưu bảng giá Limousine và Xe ghép lên máy chủ.");
+    } catch (error: any) {
+      setSavedFeedback(error?.message || "Không lưu được bảng giá. Vui lòng thử lại.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -101,13 +121,10 @@ export default function PricingManagement({
             Nhập trực tiếp giá Ngày thường (Thứ 2 – Thứ 5) và giá Cuối tuần / Lễ Tết (Thứ 6 – Chủ Nhật & Lễ).
           </p>
         </div>
-        <button
-          type="button"
-          onClick={applyStandardPreset}
-          className="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1b4332] border border-emerald-200 text-xs font-extrabold transition-colors cursor-pointer shrink-0"
-        >
-          Khôi phục bảng giá chuẩn mới
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={applyStandardPreset} disabled={saving} className="px-4 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-[#1b4332] border border-emerald-200 text-xs font-extrabold disabled:opacity-50">Khôi phục bảng giá chuẩn mới</button>
+          <button type="button" onClick={() => void handleSavePricing()} disabled={saving} className="px-4 py-2.5 rounded-xl bg-[#064E3B] hover:bg-emerald-900 text-white text-xs font-extrabold disabled:opacity-50">{saving ? "Đang lưu…" : "Lưu bảng giá mới"}</button>
+        </div>
       </div>
 
       {savedFeedback && (
