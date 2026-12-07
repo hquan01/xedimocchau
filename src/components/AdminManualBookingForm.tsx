@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Booking } from "../types";
 import { adminCreateManualBookingApi } from "../lib/bookingApi";
 
@@ -6,6 +6,67 @@ function todayVN() {
   return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 const money = (n:number) => Math.max(0,Number(n)||0).toLocaleString("vi-VN") + "đ";
+
+function createTicketPng(booking: Booking): string {
+  const canvas=document.createElement("canvas");
+  canvas.width=1200; canvas.height=960;
+  const ctx=canvas.getContext("2d");
+  if(!ctx) throw new Error("Trình duyệt không hỗ trợ tạo ảnh vé.");
+  const rounded=(x:number,y:number,w:number,h:number,r:number,fill:string,stroke?:string)=>{
+    ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);
+    ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);
+    ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);
+    ctx.closePath();ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=3;ctx.stroke();}
+  };
+  const wrapped=(value:string,x:number,y:number,maxWidth:number,lineHeight:number,maxLines=2)=>{
+    const words=String(value||"—").split(/\s+/);const lines:string[]=[];let line="";
+    for(const word of words){const test=line?line+" "+word:word;if(ctx.measureText(test).width>maxWidth&&line){lines.push(line);line=word;}else line=test;}
+    if(line)lines.push(line);
+    const shown=lines.slice(0,maxLines);
+    if(lines.length>maxLines&&shown.length){let last=shown[shown.length-1];while(last&&ctx.measureText(last+"…").width>maxWidth)last=last.slice(0,-1);shown[shown.length-1]=last+"…";}
+    shown.forEach((lineText,i)=>ctx.fillText(lineText,x,y+i*lineHeight));
+  };
+  const deposit=Math.max(0,Number(booking.depositAmount??booking.actualAmountReceived??0)||0);
+  const total=Math.max(0,Number(booking.totalPrice)||0);
+  const remaining=Math.max(0,total-deposit);
+  const service=booking.type==="private_charter"?(booking.charterVehicle||"Bao xe riêng"):booking.type==="shared_car"?"Xe ghép":"Xe Limousine";
+  const route=booking.routeSelection==="CUSTOM"||!booking.routeSelection?booking.pickupPoint+" → "+booking.dropoffPoint:booking.routeSelection;
+  const date=(booking.travelDate||"").split("-").reverse().join("/");
+  const seats=String(booking.seatCount||1)+(booking.seatNumbers?.length?" · Ghế "+booking.seatNumbers.join(", "):"");
+  ctx.fillStyle="#edf7f1";ctx.fillRect(0,0,canvas.width,canvas.height);
+  rounded(36,36,1128,888,34,"#ffffff","#cfe7da");
+  rounded(36,36,1128,238,34,"#075c46");
+  ctx.fillStyle="#d9f4e7";ctx.font="700 22px Arial, sans-serif";ctx.fillText("XE ĐI MỘC CHÂU · QT LIMOUSINE",88,94);
+  ctx.fillStyle="#ffffff";ctx.font="800 38px Arial, sans-serif";ctx.fillText("PHIẾU XÁC NHẬN VÉ",88,151);
+  ctx.font="800 48px Arial, sans-serif";ctx.fillText(String(booking.ticketCode||"VÉ ĐÃ ĐẶT"),88,224);
+  rounded(870,78,238,54,24,"#d1fae5");
+  ctx.fillStyle="#065f46";ctx.font="700 19px Arial, sans-serif";ctx.textAlign="center";ctx.fillText("ĐÃ PHÁT HÀNH VÉ",989,113);ctx.textAlign="left";
+  const field=(label:string,value:string,x:number,y:number,w:number,maxLines=2)=>{
+    ctx.fillStyle="#64748b";ctx.font="700 18px Arial, sans-serif";ctx.fillText(label.toUpperCase(),x,y);
+    ctx.fillStyle="#172b24";ctx.font="700 27px Arial, sans-serif";wrapped(value,x,y+38,w,34,maxLines);
+  };
+  field("Hành khách",booking.passengerName||"",88,326,480,1);
+  field("Số điện thoại",booking.passengerPhone||"",630,326,480,1);
+  field("Dịch vụ / loại xe",service,88,438,480,1);
+  field("Hành trình",route,630,438,480,2);
+  field("Ngày khởi hành",date+" · "+(booking.departureTime||""),88,550,480,1);
+  field("Số hành khách / ghế",seats,630,550,480,1);
+  field("Điểm đón",booking.pickupPoint||"",88,662,480,2);
+  field("Điểm trả",booking.dropoffPoint||"",630,662,480,2);
+  rounded(78,786,1044,100,22,"#f2faf6","#d8eee3");
+  const pay=(label:string,value:string,x:number)=>{
+    ctx.fillStyle="#64748b";ctx.font="700 17px Arial, sans-serif";ctx.fillText(label,x,824);
+    ctx.fillStyle="#075c46";ctx.font="800 29px Arial, sans-serif";ctx.fillText(value,x,864);
+  };
+  pay("TỔNG TIỀN VÉ",money(total),108);
+  pay("TIỀN CỌC ĐÃ GHI NHẬN",money(deposit),440);
+  pay("CÒN LẠI THANH TOÁN",money(remaining),790);
+  ctx.fillStyle="#64748b";ctx.font="600 17px Arial, sans-serif";ctx.textAlign="center";
+  ctx.fillText("Tra cứu vé tại xedimocchau.com · Nhập mã vé và số điện thoại để xem chi tiết",600,910);
+  ctx.textAlign="left";
+  return canvas.toDataURL("image/png");
+}
+
 
 export default function AdminManualBookingForm({ onCreated }: { onCreated?: () => void | Promise<void> }) {
   const [type,setType]=useState<"limousine"|"shared_car"|"private_charter">("limousine");
@@ -27,6 +88,13 @@ export default function AdminManualBookingForm({ onCreated }: { onCreated?: () =
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState("");
   const [created,setCreated]=useState<Booking|null>(null);
+  const [ticketPng,setTicketPng]=useState("");
+  const [copied,setCopied]=useState(false);
+  const createdDeposit=created?Math.max(0,Number(created.depositAmount??created.actualAmountReceived??0)||0):0;
+  const createdRemaining=created?Math.max(0,Number(created.totalPrice||0)-createdDeposit):0;
+  useEffect(()=>{if(!created){setTicketPng("");return;}try{setTicketPng(createTicketPng(created));}catch{setTicketPng("");}},[created]);
+  const downloadTicketImage=()=>{if(!created)return;try{const data=ticketPng||createTicketPng(created);const link=document.createElement("a");link.href=data;link.download="Phieu-ve-"+(created.ticketCode||"xe-di-moc-chau")+".png";document.body.appendChild(link);link.click();link.remove();}catch(err:any){setError(err?.message||"Không tạo được ảnh vé PNG.");}};
+  const copyTicketText=async()=>{try{await navigator.clipboard.writeText(shareText);setCopied(true);}catch{setError("Không thể sao chép tự động. Vui lòng thử lại trên trình duyệt HTTPS.");}};
   const seatList=useMemo(()=>seats.split(/[，,\s]+/).map(s=>s.trim().toUpperCase()).filter(Boolean),[seats]);
   const remaining=Math.max(0,price-deposit);
   const shareText=created ? [
@@ -35,14 +103,15 @@ export default function AdminManualBookingForm({ onCreated }: { onCreated?: () =
     "Hành khách: "+created.passengerName,
     "Số điện thoại: "+created.passengerPhone,
     "Dịch vụ: "+(created.type==="limousine"?"Xe Limousine":created.type==="shared_car"?"Xe ghép":"Bao xe riêng"),
+    "Loại xe: "+(created.charterVehicle||(created.type==="limousine"?"Limousine VIP 9–11 chỗ":created.type==="shared_car"?"Xe ghép":"Xe riêng")),
     "Hành trình: "+(created.routeSelection==="CUSTOM"?created.pickupPoint+" → "+created.dropoffPoint:created.routeSelection),
     "Ngày đi: "+created.travelDate+" · Giờ đi: "+created.departureTime,
     "Điểm đón: "+created.pickupPoint,
     "Điểm trả: "+created.dropoffPoint,
     "Số khách/ghế: "+(created.seatCount||1)+(created.seatNumbers?.length?" · Ghế: "+created.seatNumbers.join(", "):""),
     "Tổng tiền: "+money(created.totalPrice),
-    "Đã cọc: "+money(created.depositAmount||0),
-    "Còn lại: "+money(Math.max(0,created.totalPrice-(created.depositAmount||0))),
+    "Đã cọc: "+money(createdDeposit),
+    "Còn lại: "+money(createdRemaining),
     "Tra cứu vé: https://xedimocchau.com",
     "Vào mục Tra cứu vé, nhập mã vé và số điện thoại để xem chi tiết."
   ].join("\n") : "";
@@ -96,9 +165,11 @@ export default function AdminManualBookingForm({ onCreated }: { onCreated?: () =
       <button disabled={saving} className="sm:col-span-2 rounded-xl bg-emerald-800 text-white py-3 font-black disabled:opacity-60">{saving?"ĐANG TẠO VÉ...":"TẠO VÉ VÀ PHÁT HÀNH MÃ VÉ"}</button>
     </form>
     {created && <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-4 space-y-3">
-      <div className="text-center"><p className="text-xs font-bold text-emerald-800">ĐÃ TẠO VÉ THÀNH CÔNG</p><p className="text-2xl font-black tracking-wider text-emerald-950">{created.ticketCode}</p><p className="text-xs text-emerald-800">{created.userId ? "Vé đã tự động liên kết với tài khoản hội viên. Khách sẽ thấy vé trong mục Vé & Tài khoản." : "Chưa tự liên kết tài khoản: khách vẫn tra cứu được bằng mã vé và số điện thoại. Nếu khách đã có tài khoản, cần xác minh đúng số điện thoại để bảo đảm an toàn."}</p></div>
-      <div className="bg-white rounded-xl p-3 text-sm space-y-1"><p><b>Khách:</b> {created.passengerName} · {created.passengerPhone}</p><p><b>Chuyến:</b> {created.travelDate} · {created.departureTime}</p><p><b>Đón/trả:</b> {created.pickupPoint} → {created.dropoffPoint}</p><p><b>Tổng:</b> {money(created.totalPrice)} · <b>Đã cọc:</b> {money(created.depositAmount||0)} · <b>Còn:</b> {money(remaining)}</p></div>
-      <button type="button" onClick={()=>void navigator.clipboard.writeText(shareText)} className="w-full rounded-xl bg-emerald-800 text-white py-3 font-bold">Sao chép phiếu vé để gửi Zalo / SMS</button>
+      <div className="text-center"><p className="text-xs font-black tracking-wide text-emerald-800">ĐÃ TẠO VÉ THÀNH CÔNG</p><p className="text-3xl font-black tracking-wider text-emerald-950">{created.ticketCode}</p><p className="text-xs text-emerald-800">{created.userId ? "Vé đã tự động liên kết với tài khoản hội viên. Khách sẽ thấy vé trong mục Vé & Tài khoản." : "Chưa tự liên kết tài khoản: khách vẫn tra cứu được bằng mã vé và số điện thoại. Nếu khách đã có tài khoản, cần xác minh đúng số điện thoại để bảo đảm an toàn."}</p></div>
+      <div className="bg-white rounded-xl p-3 text-sm space-y-1"><p><b>Khách:</b> {created.passengerName} · {created.passengerPhone}</p><p><b>Dịch vụ / loại xe:</b> {created.type==="limousine"?"Xe Limousine":created.type==="shared_car"?"Xe ghép":"Bao xe riêng"} · {created.charterVehicle||(created.type==="limousine"?"Limousine VIP 9–11 chỗ":created.type==="shared_car"?"Xe ghép":"Xe riêng")}</p><p><b>Chuyến:</b> {created.travelDate} · {created.departureTime}</p><p><b>Đón/trả:</b> {created.pickupPoint} → {created.dropoffPoint}</p><p><b>Tổng:</b> {money(created.totalPrice)} · <b>Đã cọc:</b> {money(createdDeposit)} · <b>Còn:</b> {money(createdRemaining)}</p></div>
+      {ticketPng&&<div className="rounded-xl bg-white border border-emerald-100 p-2 space-y-2"><p className="text-xs font-bold text-emerald-900">ẢNH VÉ ĐIỆN TỬ GỬI KHÁCH</p><img src={ticketPng} alt={"Ảnh vé "+created.ticketCode} className="w-full max-h-[420px] object-contain rounded-lg"/></div>}
+      <button type="button" onClick={()=>void downloadTicketImage()} className="w-full rounded-xl bg-emerald-800 text-white py-3 font-black">Tải ảnh vé (PNG)</button>
+      <button type="button" onClick={()=>void copyTicketText()} className="w-full rounded-xl border border-emerald-700 py-3 font-bold text-emerald-900">{copied?"Đã sao chép phiếu vé":"Sao chép phiếu vé để gửi Zalo / SMS"}</button>
       <a target="_blank" rel="noreferrer" href={"https://zalo.me/"+created.passengerPhone.replace(/\D/g,"")} className="block text-center rounded-xl border border-emerald-700 py-3 font-bold text-emerald-900">Mở Zalo khách</a>
     </div>}
   </section>;

@@ -1997,9 +1997,9 @@ bookingRouter.post("/admin/bookings/charter-manage",async(req:Request,res:Respon
   let note="";
   if(action==="restore"){if(!b.charterArchivedAt)return b;b.charterArchivedAt=null;note="Khôi phục hiển thị yêu cầu bao xe; không đổi trạng thái.";}
   else if(action==="archive"||action==="cancel"){
-   if(issued&&!closed)throw Object.assign(Error("Vé đã phát hành còn hiệu lực. Xử lý hủy/đối soát trong Quản lý vé trước."),{statusCode:409});
+   if(action==="cancel"&&issued&&!closed)throw Object.assign(Error("Vé đã phát hành còn hiệu lực. Xử lý hủy/đối soát trong Quản lý vé trước."),{statusCode:409});
    if(!issued&&!closed){if(Number(b.depositAmount)>0||b.paymentReported)throw Object.assign(Error("Có thông tin thanh toán. Cần đối soát trước khi hủy."),{statusCode:409});b.status="cancelled";b.charterQuoteStatus="declined";note="Nhà xe hủy yêu cầu chưa phát hành vé.";}
-   if(action==="archive"){b.charterArchivedAt=now;note+=(note?" ":"")+"Chuyển yêu cầu vào lưu trữ.";}
+   if(action==="archive"){b.charterArchivedAt=now;note+=(note?" ":"")+(issued?"Chuyển vé đã phát hành khỏi danh sách quản trị; giữ nguyên vé khách, trạng thái và lịch sử thanh toán.":"Chuyển yêu cầu vào lưu trữ.");}
    if(!note)return b;
   }else{
    if(closed||b.charterArchivedAt)throw Object.assign(Error("Không thể sửa yêu cầu đã kết thúc hoặc lưu trữ."),{statusCode:409});
