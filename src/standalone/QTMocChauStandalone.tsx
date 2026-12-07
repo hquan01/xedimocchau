@@ -959,7 +959,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           baseFareTotal: b.baseFareAmount || b.totalPrice, surchargeTotal: (b.pickupSurcharge || 0) + (b.dropoffSurcharge || 0),
           promoDiscount: b.discountAmount || 0, finalTotal: b.totalPrice || b.charterQuoteAmount || 0,
           depositRequired: b.requiredDepositAmount || Math.round((b.totalPrice || 0) * 0.5),
-          depositPaid: b.depositAmount || 0,
+          depositPaid: Number(b.depositAmount ?? b.actualAmountReceived ?? 0),
           status: b.status === 'confirmed' || b.status === 'success' ? TICKET_STATUSES.CONFIRMED
             : b.status === 'completed' ? TICKET_STATUSES.COMPLETED
             : b.status === 'no_show' ? TICKET_STATUSES.NO_SHOW
