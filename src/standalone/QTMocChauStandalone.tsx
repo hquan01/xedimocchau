@@ -379,13 +379,14 @@ function downloadTicketPNG(ticket) {
 
   ctx.fillStyle = '#57534E';
   ctx.font = '700 24px sans-serif';
-  ctx.fillText(`${ticket.serviceType === 'shared' ? 'Xe ghép 24/24' : 'QT Limousine VIP'} • ${ticket.legType}`, 90, 422);
+  ctx.fillText(`${ticket.serviceType === 'shared' ? 'Xe ghép 24/24' : ticket.serviceType === 'charter' ? 'Bao xe riêng' : 'QT Limousine VIP'} • ${ticket.legType}`, 90, 422);
   ctx.fillStyle = '#1C1917';
   ctx.font = '900 36px sans-serif';
   ctx.fillText(ticket.routeLabel, 90, 482);
   ctx.fillStyle = '#064E3B';
   ctx.font = '800 30px sans-serif';
-  ctx.fillText(`${ticket.time} • Ngày ${formatDisplayDate(ticket.date)} • ${ticket.seats} ghế`, 90, 532);
+  const vehicleOrSeats = ticket.serviceType === 'charter' ? (ticket.charterVehicle || 'Xe riêng') : `${ticket.seats} ghế`;
+  ctx.fillText(`${ticket.time} • Ngày ${formatDisplayDate(ticket.date)} • ${vehicleOrSeats}`, 90, 532);
 
   ctx.fillStyle = '#44403C';
   ctx.font = '700 26px sans-serif';
@@ -395,7 +396,8 @@ function downloadTicketPNG(ticket) {
   ctx.fillText(`Đón: ${ticket.pickupLabel.slice(0, 62)}`, 90, 656);
   ctx.fillText(`Trả: ${ticket.dropoffLabel.slice(0, 62)}`, 90, 704);
 
-  const dep = ticket.depositRequired || Math.round((ticket.finalTotal || 0) * 0.5);
+  const paid = Math.max(0, Number(ticket.depositPaid || 0));
+  const dep = paid > 0 ? paid : Math.max(0, Number(ticket.depositRequired || Math.round((ticket.finalTotal || 0) * 0.5)));
   const rem = Math.max(0, (ticket.finalTotal || 0) - dep);
   ctx.fillStyle = '#ECFDF5';
   drawRoundRect(ctx, 90, 756, 900, 220, 24);
@@ -411,7 +413,7 @@ function downloadTicketPNG(ticket) {
   ctx.textAlign = 'left';
   ctx.fillStyle = '#064E3B';
   ctx.font = '800 28px sans-serif';
-  ctx.fillText('Tiền cọc giữ chỗ (50%):', 126, 878);
+  ctx.fillText(paid > 0 ? 'Tiền cọc đã thanh toán:' : 'Tiền cọc cần thanh toán (50%):', 126, 878);
   ctx.textAlign = 'right';
   ctx.font = '900 34px sans-serif';
   ctx.fillText(formatVND(dep), 954, 878);
@@ -1246,7 +1248,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
   const renderTicketCard = (t, options: { hideAddress?: boolean; showPostActions?: boolean } = {}) => {
     const { hideAddress = false, showPostActions = false } = options;
-    const dep = t.depositRequired || Math.round((t.finalTotal || 0) * 0.5);
+    const paid = Math.max(0, Number(t.depositPaid || 0));
+    const dep = paid > 0 ? paid : Math.max(0, Number(t.depositRequired || Math.round((t.finalTotal || 0) * 0.5)));
     const rem = Math.max(0, (t.finalTotal || 0) - dep);
     const isCharterRequest = t.serviceType === 'charter' && t.charterQuoteStatus !== 'accepted';
     const isUnpaid = t.status === TICKET_STATUSES.PENDING_PAYMENT && !isCharterRequest;
@@ -1273,7 +1276,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-stone-700">
           <p><strong>Hành khách:</strong> {t.passengerName} ({t.passengerPhone})</p>
-          <p><strong>Lịch trình:</strong> {t.routeLabel} • <strong>{t.time}</strong> ({formatDisplayDate(t.date)}) • <strong>{t.charterVehicle || `${t.seats} ghế`}</strong></p>
+          <p><strong>Lịch trình:</strong> {t.routeLabel} • <strong>{t.time}</strong> ({formatDisplayDate(t.date)}) • <strong>{t.charterVehicle || (t.serviceType === 'charter' ? 'Xe riêng' : `${t.seats} ghế`)}</strong></p>
           <p className="sm:col-span-2"><strong>Điểm đón:</strong> {hideAddress ? maskAddress(t.pickupLabel) : t.pickupLabel}</p>
           <p className="sm:col-span-2"><strong>Điểm trả:</strong> {hideAddress ? maskAddress(t.dropoffLabel) : t.dropoffLabel}</p>
           {t.note && <p className="sm:col-span-2 text-stone-500"><strong>Ghi chú:</strong> {t.note}</p>}
@@ -1287,7 +1290,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             <strong className="text-sm text-stone-900">{isCharterRequest && t.charterQuoteStatus !== 'quoted' ? 'Đang chờ báo giá' : formatVND(t.charterQuoteAmount || t.finalTotal)}</strong>
           </div>
           <div>
-            <span className="text-[#064E3B] block font-bold">Tiền cọc (50%)</span>
+            <span className="text-[#064E3B] block font-bold">{paid > 0 ? 'Tiền cọc đã thanh toán' : 'Tiền cọc cần thanh toán (50%)'}</span>
             <strong className="text-sm text-[#064E3B]">{isCharterRequest ? (t.charterQuoteStatus === 'quoted' ? formatVND(Math.round((t.charterQuoteAmount || t.finalTotal || 0) * 0.5)) : 'Chưa xác định') : formatVND(dep)}</strong>
           </div>
           <div>
