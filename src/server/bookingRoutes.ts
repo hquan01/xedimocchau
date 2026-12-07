@@ -2489,8 +2489,8 @@ function seoCategoryShell(args:{title:string;description:string;canonical:string
 }
 bookingRouter.get("/map/seo-sitemap",async(req,res)=>{
  try{
-  const {articles,complete}=await seoArticles(req);
-  if(!complete)return res.status(503).set("Cache-Control","no-store").send("Sitemap migration pending");
+  // Keep built-in and managedTravel articles discoverable even while legacy CMS migration is pending.
+  const {articles}=await seoArticles(req);
   const entries:Array<{path:string;lastmod?:string}>=[
    {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},{path:"/ban-do-du-lich/"},
    ...SEO_SERVICE_PAGES.map(page=>({path:"/dich-vu/"+page.slug})),
@@ -2507,8 +2507,8 @@ bookingRouter.get("/map/seo-category/:kind",async(req,res)=>{
  try{
   const kind=String(req.params.kind||"");
   if(kind!=="guides"&&kind!=="services")return res.status(404).send("Không tìm thấy danh mục");
-  const {articles,complete}=await seoArticles(req);
-  if(!complete)return res.status(503).set("Cache-Control","no-store").send("Danh mục đang được đồng bộ");
+  // The editorial catalogue is self-contained; do not take the public hub offline during CMS migration.
+  const {articles}=await seoArticles(req);
   const guides=kind==="guides";
   const canonical=seoBase+(guides?"/cam-nang":"/dich-vu");
   const title=guides?"Cẩm nang du lịch Mộc Châu | Kinh nghiệm, địa điểm và mùa hoa":"Dịch vụ xe đi Mộc Châu | Limousine, xe ghép và bao xe riêng";
