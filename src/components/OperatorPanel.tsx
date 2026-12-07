@@ -327,7 +327,7 @@ export default function OperatorPanel({
   const [statusFilter, setStatusFilter] = useState<"all" | "awaiting_payment" | "pending_admin_confirmation" | "payment_invalid" | "confirmed" | "completed" | "no_show" | "cancelled">("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "limousine" | "shared_car" | "private_charter" | "combo">("all");
   const [dateFilter, setDateFilter] = useState("");
-  const [ticketScope, setTicketScope] = useState<"upcoming" | "history" | "trash">("upcoming");
+  const [ticketScope, setTicketScope] = useState<"upcoming" | "history" | "all" | "trash">("upcoming");
   const [archiveBusy,setArchiveBusy]=useState(false);
   const [historyEdit,setHistoryEdit]=useState<Booking|null>(null);
   const [archiveMessage,setArchiveMessage]=useState("");
@@ -604,7 +604,7 @@ export default function OperatorPanel({
   const archiveEligible=(b:Booking)=>ticketScope==="trash"?archivedTicket(b):(closedTicket(b)||unpaidTicket(b))&&!archivedTicket(b);
   useEffect(()=>{setSelectedBookingIds([]);setBulkDeleteConfirm(false);setDeleteConfirmId(null)},[ticketScope,searchTerm,statusFilter,typeFilter,dateFilter]);
   useEffect(()=>{setArchiveOverrides(prev=>{const next={...prev};let changed=false;for(const b of bookings){if(Object.prototype.hasOwnProperty.call(next,b.id)&&(next[b.id]??null)===(b.adminArchivedAt??null)){delete next[b.id];changed=true;}}return changed?next:prev;})},[bookings]);
-  const scopedBookings = bookings.filter(bk => !isQuoteRequest(bk)&&(pendingOnly||focusedTrip ? !archivedTicket(bk) : ticketScope === "trash" ? archivedTicket(bk) : !archivedTicket(bk)&&(ticketScope === "upcoming" ? isUpcomingTicket(bk) : !isUpcomingTicket(bk))));
+  const scopedBookings = bookings.filter(bk => !isQuoteRequest(bk)&&(pendingOnly||focusedTrip ? !archivedTicket(bk) : ticketScope === "trash" ? archivedTicket(bk) : !archivedTicket(bk)&&(ticketScope === "all" || (ticketScope === "upcoming" ? isUpcomingTicket(bk) : !isUpcomingTicket(bk)))));
   const openBooking=(id:string)=>{const b=bookings.find(x=>x.id===id||x.ticketCode===id||x.charterRequestCode===id);if(b&&isQuoteRequest(b)){setFocusedCharter(b.id);setActiveModuleId("charter_quotes");return;}setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm(b?.ticketCode||id);setTypeFilter("all");setStatusFilter("all");setDateFilter("");setPendingOnly(false);setFocusedTrip(null);setTicketScope(b&&archivedTicket(b)?"trash":b&&!isUpcomingTicket(b)?"history":"upcoming");setFocusNotice(b?"Đang mở vé "+(b.ticketCode||b.id):"Chưa tìm thấy vé "+id+". Bấm đồng bộ để kiểm tra.");};
   const routeKey=(v:string)=>v==="MC_HN"||String(v).startsWith("Mộc Châu")?"MC_HN":"HN_MC";
   const openTrip=(date:string,time:string,route:string,type?:string)=>{setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setSearchTerm("");setStatusFilter("all");setTypeFilter("all");setDateFilter(date);setPendingOnly(false);setFocusedTrip({date,time,route,type});setFocusNotice("Chi tiết chuyến "+route+" · "+time+" · "+date);};
@@ -1516,7 +1516,7 @@ export default function OperatorPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3">
-            {([{id:"upcoming",label:"Đơn mới & chưa đi",count:bookings.filter(isUpcomingTicket).length},{id:"history",label:"Lịch sử",count:bookings.filter(b=>!isQuoteRequest(b)&&!isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"trash",label:"Thùng rác",count:bookings.filter(b=>!isQuoteRequest(b)&&archivedTicket(b)).length}] as const).map(t=><button key={t.id} type="button" onClick={()=>{resetFocus();setTicketScope(t.id);setBookingsSubView("legacy_list");}} className={`min-h-[42px] px-3 rounded-xl font-bold text-xs ${ticketScope===t.id?"bg-emerald-800 text-white":"bg-stone-100"}`}>{t.label} ({t.count})</button>)}
+            {([{id:"upcoming",label:"Đơn mới & chưa đi",count:bookings.filter(b=>isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"all",label:"Tất cả vé",count:bookings.filter(b=>!isQuoteRequest(b)&&!archivedTicket(b)).length},{id:"history",label:"Lịch sử",count:bookings.filter(b=>!isQuoteRequest(b)&&!isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"trash",label:"Thùng rác",count:bookings.filter(b=>!isQuoteRequest(b)&&archivedTicket(b)).length}] as const).map(t=><button key={t.id} type="button" onClick={()=>{resetFocus();setTicketScope(t.id);setBookingsSubView("legacy_list");}} className={`min-h-[42px] px-3 rounded-xl font-bold text-xs ${ticketScope===t.id?"bg-emerald-800 text-white":"bg-stone-100"}`}>{t.label} ({t.count})</button>)}
             <span className="w-full text-xs text-stone-500">{ticketScope==="trash"?"Vé đã xóa khỏi danh sách quản trị. Có thể khôi phục; doanh thu và lịch sử khách hàng được giữ nguyên.":"Có thể chỉnh sửa hoặc xóa vé hoàn thành, không đến, đã hủy. Vé chưa đi và chờ đối soát được bảo vệ."}</span>
             {archiveMessage&&<p role="status" className="w-full text-xs font-bold text-emerald-800">{archiveMessage}</p>}
           </div>

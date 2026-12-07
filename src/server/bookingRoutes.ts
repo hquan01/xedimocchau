@@ -1874,6 +1874,7 @@ bookingRouter.post("/members/me", async (req: Request, res: Response) => {
 });
 
 bookingRouter.get("/bookings/my", async (req: Request, res: Response) => {
+  res.set("Cache-Control", "no-store");
   const authUser = await verifyBearerUser(req);
   if (!authUser) {
     return res.status(401).json({ error: "Vui lòng đăng nhập để xem danh sách vé." });
@@ -1885,11 +1886,9 @@ bookingRouter.get("/bookings/my", async (req: Request, res: Response) => {
   const bookings = Object.values(store.bookings)
     .filter((bk) => {
       if (authUser.isAdmin) return true;
-      if (bk.userId && bk.userId === authUser.uid) return true;
-      if (authUser.verifiedPhone && normalizePhoneKey(bk.passengerPhone) === authUser.verifiedPhone) {
-        return true;
-      }
-      return false;
+      if (bk.userId) return bk.userId === authUser.uid;
+      // Only unowned legacy records may be matched using a unique server-verified phone.
+      return resolveVerifiedGuestOwner(store, bk.passengerPhone) === authUser.uid;
     })
     .map((booking) => maskUnpublishedDriverInfo({
       ...booking,
@@ -2003,18 +2002,20 @@ bookingRouter.post("/admin/bookings/charter-manage",async(req:Request,res:Respon
    if(action==="archive"){b.charterArchivedAt=now;note+=(note?" ":"")+"Chuyển yêu cầu vào lưu trữ.";}
    if(!note)return b;
   }else{
-   if(closed||b.charterArchivedAt)throw Object.assign(Error("Chỉ sửa yêu cầu/vé còn hiệu lực."),{statusCode:409});
-   if(issued&&Object.keys(patch||{}).some(k=>["travelDate","departureTime","charterVehicle"].includes(k)))throw Object.assign(Error("Vé đã phát hành: chỉ được sửa tên khách, điểm đón/trả và ghi chú tại mục này. Muốn đổi ngày/giờ/loại xe, hãy xử lý đổi chuyến trong Quản lý vé."),{statusCode:409});
-   if(Number(b.depositAmount)>0||b.paymentReported)throw Object.assign(Error("Cần đối soát thanh toán trước khi sửa."),{statusCode:409});
+   if(closed||b.charterArchivedAt)throw Object.assign(Error("Không thể sửa yêu cầu đã kết thúc hoặc lưu trữ."),{statusCode:409});
+   if(!issued&&(Number(b.depositAmount)>0||b.paymentReported))throw Object.assign(Error("Cần đối soát thanh toán trước khi sửa yêu cầu chưa phát hành."),{statusCode:409});
    const changed:string[]=[];
    for(const k of fields){if(!Object.hasOwn(patch,k))continue;if((b[k]||"")!==expected[k])throw Object.assign(Error("Dữ liệu đã thay đổi. Tải lại trước khi sửa."),{statusCode:409});const next=patch[k].trim();if((b[k]||"")!==next){b[k]=next;changed.push(k)}}
    if(!changed.length)return b;
-   if(!issued){
-    if(changed.includes("charterVehicle"))b.seatCount=/limousine/i.test(b.charterVehicle||"")?11:Number(b.charterVehicle?.match(/(16|7|4)/)?.[1]||4);
+   // Preserve passenger count for issued tickets when vehicle capacity changes.
+   if(!issued&&changed.includes("charterVehicle"))b.seatCount=/limousine/i.test(b.charterVehicle||"")?11:Number(b.charterVehicle?.match(/(16|7|4)/)?.[1]||4);
+   if(issued){
+    // Keep issued-ticket status, agreed fare, deposit and payment ledger unchanged.
+    note="Admin cập nhật thông tin vé bao xe đã phát hành ("+changed.join(", ")+"); không thay đổi giá vé, tiền cọc hoặc lịch sử thanh toán.";
+   }else{
+    // A changed pre-issue itinerary requires a fresh quote and customer consent.
     b.charterQuoteStatus="pending_quote";b.charterQuoteAmount=0;b.charterQuoteMessage="";b.charterQuoteSentAt="";b.charterQuoteAcceptedAt="";
     note="Nhà xe sửa yêu cầu ("+changed.join(", ")+"); báo giá cũ hết hiệu lực, cần gửi báo giá mới.";
-   }else{
-    note="Admin chỉnh sửa thông tin vé đã phát hành ("+changed.join(", ")+"); giữ nguyên mã vé, giá, cọc, trạng thái và lịch sử thanh toán.";
    }
   }
   b.statusHistory=appendStatusHistory(b.statusHistory,{status:b.status,at:now,by:admin.email||admin.uid,note});
@@ -2060,6 +2061,8 @@ bookingRouter.post("/admin/bookings/charter-issue",async(req:Request,res:Respons
    if(b.charterQuoteStatus==="accepted"&&b.ticketCode)return b;
    if(b.charterQuoteStatus!=="customer_accepted"||b.charterArchivedAt||b.ticketCode||b.status==="cancelled"||!(Number(b.charterQuoteAmount)>0))throw Object.assign(Error("Khách chưa đồng ý báo giá hoặc yêu cầu đã hủy."),{statusCode:409});
    const now=Date.now(),iso=new Date(now).toISOString();
+   // Link issued charter tickets only to a unique member with a server-verified phone.
+   b.userId=b.userId||resolveVerifiedGuestOwner(store,b.passengerPhone)||undefined;
    b.ticketCode=generateNextTicketCode(store,now);b.totalPrice=Math.round(Number(b.charterQuoteAmount));b.baseFareAmount=b.totalPrice;
    b.requiredDepositAmount=Math.round(b.totalPrice*0.5);b.depositAmount=0;b.status="awaiting_payment";b.charterQuoteStatus="accepted";
    delete b.holdExpiresAt;b.lookupToken=b.lookupToken||randomBytes(16).toString("hex");
@@ -2119,7 +2122,7 @@ bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Re
       const lookupToken = randomBytes(16).toString("hex");
       const isPaid = depositAmount > 0;
       const booking: Booking = {
-        id, ticketCode, userId: resolveVerifiedGuestOwner(store, passengerPhone), type, bookingDate: nowIso, travelDate, departureTime,
+        id, ticketCode, userId: resolveVerifiedGuestOwner(store, passengerPhone) || undefined, type, bookingDate: nowIso, travelDate, departureTime,
         routeSelection: type === "private_charter" ? "CUSTOM" : routeSelection || "Hà Nội ➔ Mộc Châu",
         passengerName, passengerPhone, passengerEmail: "",
         pickupPoint, dropoffPoint, totalPrice,
@@ -2129,6 +2132,7 @@ bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Re
         paymentReported: isPaid, seatCount: type === "private_charter" ? seatCount : seatCount,
         seatNumbers: type === "private_charter" ? [] : (seatNumbers.length ? seatNumbers : Array.from({length:seatCount},(_,i)=>`G${i+1}`)),
         charterVehicle: type === "private_charter" ? String(body.charterVehicle || "Xe riêng").slice(0,100) : undefined,
+        ...(type === "private_charter" ? { charterQuoteStatus: "accepted" as const, charterQuoteAmount: totalPrice } : {}),
         legType: "single", lookupToken, notes,
         statusHistory: [{status:"confirmed",at:nowIso,by:admin.email||admin.uid,note:"Admin tạo vé trực tiếp theo thông tin khách cung cấp."}],
       };

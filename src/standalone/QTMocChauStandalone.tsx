@@ -949,7 +949,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
   const toServerTicket = (b) => ({
           id: b.id, serverBookingId: b.id, ticketCode: b.ticketCode || b.charterRequestCode || b.id,
-          charterRequestCode: b.charterRequestCode, charterVehicle: b.charterVehicle ? String(b.charterVehicle).replace(/Limousine\s+VIP\s+11\s+chỗ/ig,'Limousine VIP 9–11 chỗ').replace(/Limousine\s+VIP\s+9\s*[-–]\s*11\s+chỗ/ig,'Limousine VIP 9–11 chỗ') : undefined, charterQuoteStatus: b.charterQuoteStatus, charterQuoteAmount: b.charterQuoteAmount, charterQuoteMessage: b.charterQuoteMessage, charterQuoteSentAt:b.charterQuoteSentAt,
+          charterRequestCode: b.charterRequestCode, charterVehicle: b.charterVehicle ? String(b.charterVehicle).replace(/Limousine\s+VIP\s+11\s+chỗ/ig,'Limousine VIP 9–11 chỗ').replace(/Limousine\s+VIP\s+9\s*[-–]\s*11\s+chỗ/ig,'Limousine VIP 9–11 chỗ') : undefined, charterQuoteStatus: b.type === "private_charter" && b.ticketCode ? "accepted" : b.charterQuoteStatus, charterQuoteAmount: b.charterQuoteAmount, charterQuoteMessage: b.charterQuoteMessage, charterQuoteSentAt:b.charterQuoteSentAt,
           legType: b.legType === 'outbound' ? 'Chiều đi' : b.legType === 'return' ? 'Chiều về' : 'Một chiều',
           serviceType: b.type === 'shared_car' ? 'shared' : b.type === 'private_charter' ? 'charter' : 'limousine',
           tripId: `${b.type === 'shared_car' ? 'shared' : 'limousine'}-${String(b.routeSelection).startsWith('Mộc Châu') || b.routeSelection === 'MC_HN' ? 'MC_HN' : 'HN_MC'}-${b.travelDate}-${b.departureTime}`, direction: b.routeSelection,
@@ -1289,7 +1289,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
         {!isCharterRequest&&<div className="p-3 rounded-2xl bg-[#FAFAF7] border border-stone-200 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
           <div>
             <span className="text-stone-500 block">Tổng tiền vé</span>
-            <strong className="text-sm text-stone-900">{isCharterRequest && t.charterQuoteStatus !== 'quoted' ? 'Đang chờ báo giá' : formatVND(t.charterQuoteAmount || t.finalTotal)}</strong>
+            <strong className="text-sm text-stone-900">{isCharterRequest && t.charterQuoteStatus !== 'quoted' ? 'Đang chờ báo giá' : formatVND(t.finalTotal)}</strong>
           </div>
           <div>
             <span className="text-[#064E3B] block font-bold">{depositRecorded ? 'Tiền cọc đã ghi nhận' : 'Tiền cọc cần thanh toán (50%)'}</span>
@@ -1324,7 +1324,27 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           )}
           {!isCharterRequest && (          <button
             type="button"
-            onClick={() => downloadTicketPNG(t)}
+            onClick={async () => {
+              try {
+                if (!t.serverBookingId) throw new Error("Vé chưa có dữ liệu máy chủ.");
+                const result = role === "member" && auth.currentUser
+                  ? await fetchMyBookingsApi()
+                  : await lookupBookingsApi({ticketCode:t.ticketCode,phone:t.passengerPhone});
+                let booking = (result.bookings || []).find(b => b.id === t.serverBookingId);
+                if (!booking && role === "member") {
+                  const lookup = await lookupBookingsApi({ticketCode:t.ticketCode,phone:t.passengerPhone});
+                  booking = (lookup.bookings || []).find(b => b.id === t.serverBookingId);
+                }
+                if (!booking || !booking.ticketCode) throw new Error("Không tìm thấy vé đã phát hành trên máy chủ.");
+                const latest = toServerTicket(booking);
+                ticketMutationEpoch.current++;
+                setTickets(p=>p.map(x=>x.id===latest.id?latest:x));
+                setGuestLookupTickets(p=>p.map(x=>x.id===latest.id?latest:x));
+                downloadTicketPNG(latest);
+              } catch (error) {
+                showToast("error",error?.message || "Không cập nhật được vé. Chưa xuất ảnh cũ; vui lòng thử lại.");
+              }
+            }}
             className="min-h-[38px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[#064E3B] font-extrabold text-xs inline-flex items-center gap-1.5"
           >
             <Download className="w-3.5 h-3.5" />
