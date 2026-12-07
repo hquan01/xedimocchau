@@ -3,7 +3,7 @@ import type { Booking } from "../types";
 export function normalizeCharterVehicleLabel(value?: string | null): string {
   const raw = String(value || "").trim();
   if (!raw) return raw;
-  return raw.replace(/\\bVIP\\s*[-–]?\\s*11(?:\\s*chỗ)?\\b/i, "VIP 9–11 chỗ");
+  return raw.replace(/\bVIP\s*[-–]?\s*11(?:\s*chỗ)?\b/i, "VIP 9–11 chỗ");
 }
 
 export type CanonicalBookingStatus =
