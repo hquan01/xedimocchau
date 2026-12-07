@@ -42,11 +42,11 @@ export default function PublicTicketLookup(){
       <p><b>Hình thức:</b> Bao nguyên xe</p>
       <p><b>Số hành khách dự kiến:</b> {b.seatCount||1} người</p>
       {b.charterVehicle&&<p><b>Loại xe / sức chứa:</b> {normalizeCharterVehicleLabel(b.charterVehicle)}</p>}
-     </> : <p><b>Số lượng ghế:</b> {b.seatCount||1}{b.seatNumbers?.length?" · "+b.seatNumbers.join(", "):""}</p>}
+     </> : b.type==="limousine" ? <p><b>Khách đã đặt:</b> {b.seatCount||b.seatNumbers?.length||1} chỗ Limousine</p> : <p><b>Số lượng ghế:</b> {b.seatCount||1}{b.seatNumbers?.length?" · "+b.seatNumbers.join(", "):""}</p>}
     </div>
     <div className="grid grid-cols-3 gap-2 rounded-xl bg-stone-50 p-3 text-xs sm:text-sm"><div><span className="text-stone-500 block">Tổng tiền</span><b>{money(b.totalPrice)}</b></div><div><span className="text-stone-500 block">Đã cọc</span><b className="text-emerald-700">{money(b.depositAmount||b.actualAmountReceived||0)}</b></div><div><span className="text-stone-500 block">Còn lại</span><b className="text-red-700">{money(Math.max(0,b.totalPrice-(b.depositAmount||b.actualAmountReceived||0)))}</b></div></div>
     {b.notes&&<p className="text-xs text-stone-500"><b>Ghi chú:</b> {b.notes}</p>}
-    <button type="button" onClick={()=>void navigator.clipboard.writeText(["PHIẾU VÉ XE ĐI MỘC CHÂU", "Mã vé: "+b.ticketCode,"Khách: "+b.passengerName,"Điện thoại: "+b.passengerPhone,"Dịch vụ: "+b.type,"Ngày đi: "+b.travelDate+" "+(b.departureTime||""),"Điểm đón: "+b.pickupPoint,"Điểm trả: "+b.dropoffPoint,"Tổng: "+money(b.totalPrice),"Đã cọc: "+money(b.depositAmount||b.actualAmountReceived||0),"Còn lại: "+money(Math.max(0,b.totalPrice-(b.depositAmount||b.actualAmountReceived||0)))].join("\n"))} className="w-full rounded-xl border border-emerald-700 text-emerald-900 py-2.5 text-sm font-bold">Sao chép thông tin vé</button>
+    <button type="button" onClick={()=>void navigator.clipboard.writeText(["PHIẾU VÉ XE ĐI MỘC CHÂU", "Mã vé: "+b.ticketCode,"Khách: "+b.passengerName,"Điện thoại: "+b.passengerPhone,"Dịch vụ: "+b.type,"Ngày đi: "+b.travelDate+" "+(b.departureTime||""),"Điểm đón: "+b.pickupPoint,"Điểm trả: "+b.dropoffPoint,"Số lượng ghế: "+(b.type==="limousine"?(b.seatCount||b.seatNumbers?.length||1)+" chỗ Limousine":(b.seatCount||1)+(b.seatNumbers?.length?" · "+b.seatNumbers.join(", "):"")),"Tổng: "+money(b.totalPrice),"Đã cọc: "+money(b.depositAmount||b.actualAmountReceived||0),"Còn lại: "+money(Math.max(0,b.totalPrice-(b.depositAmount||b.actualAmountReceived||0)))].join("\n"))} className="w-full rounded-xl border border-emerald-700 text-emerald-900 py-2.5 text-sm font-bold">Sao chép thông tin vé</button>
    </article>)}
    {searched&&!loading&&!error&&!items.length&&<div className="p-4"/>}
   </div>

@@ -940,9 +940,11 @@ export default function CustomerDashboard({
                                 <b>Điểm trả:</b> {bk.dropoffPoint}
                               </p>
                               <p>
-                                <b>{bk.type === "private_charter" ? "Số hành khách dự kiến:" : "Số lượng ghế:"}</b>{" "}
-                                <span className="font-extrabold text-emerald-700">{bk.type === "private_charter" ? seatQty + " người" : seatQty + " ghế"}</span>
-                                {bk.seatNumbers && bk.seatNumbers.length > 0 && (
+                                <b>{bk.type === "limousine" ? "Khách đã đặt:" : bk.type === "private_charter" ? "Số hành khách dự kiến:" : "Số lượng ghế:"}</b>{" "}
+                                <span className="font-extrabold text-emerald-700">
+                                  {bk.type === "limousine" ? seatQty + " chỗ Limousine" : bk.type === "private_charter" ? seatQty + " người" : seatQty + " ghế"}
+                                </span>
+                                {bk.type !== "limousine" && bk.seatNumbers && bk.seatNumbers.length > 0 && (
                                   <span className="ml-1 font-mono text-stone-500">
                                     ({bk.seatNumbers.join(", ")})
                                   </span>
