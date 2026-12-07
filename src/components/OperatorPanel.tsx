@@ -752,7 +752,9 @@ export default function OperatorPanel({
     csvContent += "Mã Vé,Họ Tên Khách,Số Điện Thoại,Loại Hình,Hành Trình,Chi Tiết Ghế/Phòng,Ngày Khởi Hành,Giờ Chạy,Lái Xe Phụ Trách,SĐT Lái Xe,Biển Số Xe,Điểm Đón,Điểm Trả,Tổng Tiền (VNĐ),Đã Cọc (VNĐ),Còn Phải Thu (VNĐ),Ghi Chú Nhà Xe,Ghi Chú Khách,Trạng Thái\n";
     
     activeBookings.forEach(b => {
-      const seatOrRooms = (b.type === "limousine" || b.type === "shared_car")
+      const seatOrRooms = b.type === "limousine"
+        ? `${b.seatCount || b.seatNumbers?.length || 1} chỗ Limousine`
+        : b.type === "shared_car"
         ? (b.seatNumbers?.join("; ") || `${b.seatCount || 1} ghế`)
         : b.type === "private_charter"
         ? "Bao nguyên xe · " + (normalizeCharterVehicleLabel(b.charterVehicle) || "Xe riêng")
@@ -1797,7 +1799,7 @@ export default function OperatorPanel({
                             {bk.type === "private_charter"
                               ? "Bao nguyên xe · " + (normalizeCharterVehicleLabel(bk.charterVehicle) || "Xe riêng")
                               : bk.type === "limousine"
-                                ? `Đặt ${bk.seatCount || bk.seatNumbers?.length || 1} ghế Limousine`
+                                ? `Khách đã đặt ${bk.seatCount || bk.seatNumbers?.length || 1} chỗ Limousine`
                                 : bk.seatNumbers && bk.seatNumbers.length > 0
                                   ? `Ghế: ${bk.seatNumbers.join(", ")}`
                                   : `${bk.seatCount || 1} chỗ`}
@@ -1996,7 +1998,7 @@ export default function OperatorPanel({
                                     <span>•</span>
                                     <span>
                                       {trip.serviceType === "limousine" ? (
-                                        <>Đặt <strong className="font-mono text-emerald-900">{trip.totalSeats} ghế Limousine</strong></>
+                                        <>Khách đã đặt <strong className="font-mono text-emerald-900">{trip.totalSeats} chỗ Limousine</strong></>
                                       ) : (
                                         <>Ghế: <strong className="font-mono text-emerald-900">{trip.allSeatNumbers.length > 0 ? trip.allSeatNumbers.join(", ") : `${trip.totalSeats} chỗ`}</strong></>
                                       )}
@@ -2044,7 +2046,7 @@ export default function OperatorPanel({
                                       </p>
                                       <div className="flex items-center gap-1.5 pt-0.5">
                                         <a 
-                                          href={`sms:${bk.passengerPhone}?body=${encodeURIComponent(`[Limousine Moc Chau] Xac nhan thanh cong ve xe #${(bk.id||'').replace('bk_','').toUpperCase()} cho quy khach ${bk.passengerName}. Chuyen ${formatDisplayDate(bk.travelDate)} luc ${bk.departureTime||''} (${(bk.seatNumbers||[]).join(', ')}). Hotline: 0971050324`)}`}
+                                          href={`sms:${bk.passengerPhone}?body=${encodeURIComponent(`[Limousine Moc Chau] Xac nhan thanh cong ve xe #${(bk.id||'').replace('bk_','').toUpperCase()} cho quy khach ${bk.passengerName}. Chuyen ${formatDisplayDate(bk.travelDate)} luc ${bk.departureTime||''} (${bk.type === "limousine" ? `Da dat ${bk.seatCount || bk.seatNumbers?.length || 1} cho Limousine` : (bk.seatNumbers||[]).join(', ')}). Hotline: 0971050324`)}`}
                                           className="text-[9px] bg-stone-100 hover:bg-emerald-50 text-stone-600 hover:text-emerald-700 font-bold px-1.5 py-0.5 rounded border border-stone-200 transition-colors"
                                           title="Gửi SMS xác nhận đến điện thoại khách"
                                         >
@@ -2073,10 +2075,7 @@ export default function OperatorPanel({
                                         </p>
                                         <p className="text-stone-600 font-sans text-[11px]">
                                           Ngày đi: <strong className="text-emerald-900 font-extrabold bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200">{formatDisplayDate(bk.travelDate)}</strong> | Giờ: <strong className="text-stone-900 font-extrabold">{bk.departureTime}</strong>
-                                        </p>
-                                        <p className="text-[10px] text-emerald-700 font-bold">
-                                          Ghế đặt: {bk.seatNumbers?.join(", ")}
-                                        </p>
+                                        </p>(_,indent)=>`${indent}<p className="text-[10px] text-emerald-700 font-bold">\n${indent}  Khách đã đặt {bk.seatCount || bk.seatNumbers?.length || 1} chỗ Limousine\n${indent}</p>`
                                       </div>
                                     )}
                                     {bk.type === "shared_car" && (
@@ -2350,7 +2349,7 @@ export default function OperatorPanel({
                               </p>
                               <div className="flex items-center gap-1.5 pt-0.5">
                                 <a 
-                                  href={`sms:${bk.passengerPhone}?body=${encodeURIComponent(`[Limousine Moc Chau] Xac nhan thanh cong ve xe #${(bk.id||'').replace('bk_','').toUpperCase()} cho quy khach ${bk.passengerName}. Chuyen ${formatDisplayDate(bk.travelDate)} luc ${bk.departureTime||''} (${(bk.seatNumbers||[]).join(', ')}). Hotline: 0971050324`)}`}
+                                  href={`sms:${bk.passengerPhone}?body=${encodeURIComponent(`[Limousine Moc Chau] Xac nhan thanh cong ve xe #${(bk.id||'').replace('bk_','').toUpperCase()} cho quy khach ${bk.passengerName}. Chuyen ${formatDisplayDate(bk.travelDate)} luc ${bk.departureTime||''} (${bk.type === "limousine" ? `Da dat ${bk.seatCount || bk.seatNumbers?.length || 1} cho Limousine` : (bk.seatNumbers||[]).join(', ')}). Hotline: 0971050324`)}`}
                                   className="text-[9px] bg-stone-100 hover:bg-emerald-50 text-stone-600 hover:text-emerald-700 font-bold px-1.5 py-0.5 rounded border border-stone-200 transition-colors"
                                   title="Gửi SMS xác nhận đến điện thoại khách"
                                 >
@@ -2379,10 +2378,7 @@ export default function OperatorPanel({
                                 </p>
                                 <p className="text-stone-600 font-sans text-[11px]">
                                   Ngày đi: <strong className="text-emerald-900 font-extrabold bg-emerald-50 px-1 py-0.5 rounded border border-emerald-200">{formatDisplayDate(bk.travelDate)}</strong> | Giờ: <strong className="text-stone-900 font-extrabold">{bk.departureTime}</strong>
-                                </p>
-                                <p className="text-[10px] text-emerald-700 font-bold">
-                                  Ghế đặt: {bk.seatNumbers?.join(", ")}
-                                </p>
+                                </p>(_,indent)=>`${indent}<p className="text-[10px] text-emerald-700 font-bold">\n${indent}  Khách đã đặt {bk.seatCount || bk.seatNumbers?.length || 1} chỗ Limousine\n${indent}</p>`
                               </div>
                             )}
                             {bk.type === "shared_car" && (
@@ -2933,7 +2929,7 @@ export default function OperatorPanel({
                     Chuyến {assigningTripGroup.departureTime} • {assigningTripGroup.routeSelection}
                   </h3>
                   <p className="text-blue-200 text-xs mt-0.5">
-                    Áp dụng lái xe & biển số xe cho <strong>{assigningTripGroup.bookings.length} vé đặt</strong> ({assigningTripGroup.allSeatNumbers.length > 0 ? assigningTripGroup.allSeatNumbers.join(", ") : `${assigningTripGroup.totalSeats} khách`})
+                    Áp dụng lái xe & biển số xe cho <strong>{assigningTripGroup.bookings.length} vé đặt</strong> ({assigningTripGroup.serviceType === "limousine" ? `${assigningTripGroup.totalSeats} chỗ Limousine` : assigningTripGroup.allSeatNumbers.length > 0 ? assigningTripGroup.allSeatNumbers.join(", ") : `${assigningTripGroup.totalSeats} khách`})
                   </p>
                 </div>
 
@@ -3019,7 +3015,7 @@ export default function OperatorPanel({
                       {assigningTripGroup.bookings.map((b, idx) => (
                         <div key={`trip-bk-item-${idx}`} className="text-[11px] text-stone-700 flex justify-between">
                           <span>• <strong>{b.passengerName}</strong> ({b.passengerPhone})</span>
-                          <span className="font-mono text-emerald-800 font-bold">{b.seatNumbers?.join(", ") || `${b.seatCount || 1} chỗ`}</span>
+                          <span className="font-mono text-emerald-800 font-bold">{b.type === "limousine" ? `${b.seatCount || b.seatNumbers?.length || 1} chỗ Limousine` : b.seatNumbers?.join(", ") || `${b.seatCount || 1} chỗ`}</span>
                         </div>
                       ))}
                     </div>
