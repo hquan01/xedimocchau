@@ -1,6 +1,52 @@
 {
   "redirects": [
     {
+      "source": "/cam-nang/",
+      "destination": "/cam-nang",
+      "permanent": true
+    },
+    {
+      "source": "/dich-vu/",
+      "destination": "/dich-vu",
+      "permanent": true
+    },
+    {
+      "source": "/cam-nang/:slug/",
+      "destination": "/cam-nang/:slug",
+      "permanent": true
+    },
+    {
+      "source": "/dich-vu/:slug/",
+      "destination": "/dich-vu/:slug",
+      "permanent": true
+    },
+    {
+      "source": "/cam-nang/:slug.html",
+      "destination": "/cam-nang/:slug",
+      "permanent": true
+    },
+    {
+      "source": "/dich-vu/:slug.html",
+      "destination": "/dich-vu/:slug",
+      "permanent": true
+    },
+    {
+      "source": "/ban-do-du-lich",
+      "destination": "/ban-do-du-lich/",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.xedimocchau.com"
+        }
+      ],
+      "destination": "https://xedimocchau.com/:path*",
+      "permanent": true
+    },
+    {
       "source": "/cam-nang-du-lich-moc-chau",
       "destination": "/cam-nang",
       "permanent": true
