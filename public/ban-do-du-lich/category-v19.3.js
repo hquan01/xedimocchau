@@ -29,4 +29,16 @@ const previousLayout=applyMarkerDeclutter;applyMarkerDeclutter=function(){previo
 const previousPadding=overviewPadding162;overviewPadding162=function(){const p=previousPadding();return {...p,top:p.top+strip.offsetHeight+5};};
 filter='sight';$('search').value='';selected=null;showAll=false;tripShowing=false;document.body.classList.add('mc193');render();mapPanel13(false);scheduleLabels15();
 window.addEventListener('pageshow',e=>{if(e.persisted){selectGroup('sight');strip.scrollLeft=0;}});
+// Deep link used by Travel Plan: focus the existing public map record by its stable ID.
+const requestedPlaceId=new URLSearchParams(location.search).get('place');
+if(requestedPlaceId){
+ const openRequestedPlace=()=>{
+  const p=places.find(x=>x.id===requestedPlaceId);
+  if(!p){$('summary').textContent='Địa điểm này hiện không còn được công khai trên bản đồ.';setMobileTab('explore');return;}
+  if(map&&!loaded)map.once('load',()=>{if(selected?.id===p.id){setMobileTab('map');map.easeTo({center:coord(p),zoom:Math.max(14,map.getZoom()),pitch:viewPitch171(),duration:500});}});
+  reveal13(p);
+ };
+ if(window.MC_MAP_READY&&typeof window.MC_MAP_READY.then==='function')window.MC_MAP_READY.then(openRequestedPlace);
+ else openRequestedPlace();
+}
 })();
