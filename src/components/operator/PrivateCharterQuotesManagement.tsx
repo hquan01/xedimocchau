@@ -12,7 +12,17 @@ export default function PrivateCharterQuotesManagement({ bookings, onRefresh,tar
   const closed=(b:Booking)=>["cancelled","completed","no_show"].includes(normalizeBookingStatus(b.status,b.paymentReported));
   const all=bookings.filter(b=>b.type==="private_charter").map(b=>overrides[b.id]||b).map(b=>!b.ticketCode&&!b.charterQuoteStatus?{...b,charterQuoteStatus:(closed(b)?"declined":"pending_quote") as Booking["charterQuoteStatus"]}:b);
   const editable=(b:Booking)=>!b.ticketCode&&!closed(b)&&!b.charterArchivedAt;
-  const requests=all.filter(b=>(!focus||b.id===focus)&&(focus||scope==="all"||scope==="trash"&&!!b.charterArchivedAt||!b.charterArchivedAt&&(scope==="closed"?closed(b):scope==="active"?!closed(b)&&!b.ticketCode:!closed(b)&&b.charterQuoteStatus===scope))&&[b.charterRequestCode,b.ticketCode,b.passengerName,b.passengerPhone].join(" ").toLowerCase().includes(search.toLowerCase().trim())).sort((a,b)=>(b.bookingDate||"").localeCompare(a.bookingDate||""));
+  const inScope=(b:Booking)=>{
+    if(focus)return b.id===focus;
+    if(scope==="all")return true;
+    if(scope==="trash")return !!b.charterArchivedAt;
+    if(scope==="issued")return Boolean(b.ticketCode);
+    if(b.charterArchivedAt)return false;
+    if(scope==="closed")return closed(b);
+    if(scope==="active")return !closed(b)&&!b.ticketCode;
+    return !closed(b)&&!b.ticketCode&&b.charterQuoteStatus===scope;
+  };
+  const requests=all.filter(b=>inScope(b)&&[b.charterRequestCode,b.ticketCode,b.passengerName,b.passengerPhone].join(" ").toLowerCase().includes(search.toLowerCase().trim())).sort((a,b)=>(b.bookingDate||"").localeCompare(a.bookingDate||""));
   const [amounts,setAmounts] = useState<Record<string,string>>({});
   const [messages,setMessages] = useState<Record<string,string>>({});
   const [saving,setSaving] = useState("");
@@ -35,12 +45,12 @@ export default function PrivateCharterQuotesManagement({ bookings, onRefresh,tar
   return <section className="bg-white border border-stone-200 rounded-2xl p-4 sm:p-6 space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="text-lg font-black text-[#1b4332]">Báo giá Bao xe riêng</h2><p className="text-xs text-stone-500">Khách gửi lịch trình → Admin báo giá → Khách đồng ý → Admin xác nhận phát hành vé</p></div><div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs font-black text-amber-900">{pending} chờ báo giá · {awaitingIssue} chờ phát hành vé · {requests.length} tổng đơn</div></div>
     <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Tìm mã yêu cầu, tên, SĐT..." className="w-full min-h-[44px] rounded-xl border p-3 text-sm"/>
-    <div className="flex flex-wrap gap-2">{[["active","Đang xử lý"],["pending_quote","Chờ báo giá"],["quoted","Chờ khách"],["customer_accepted","Chờ phát hành"],["closed","Lịch sử"],["trash","Thùng rác"],["all","Tất cả"]].map(([id,title])=><button type="button" key={id} onClick={()=>{setScope(id);setFocus("")}} className={"min-h-[40px] px-3 rounded-xl border text-xs font-bold "+(scope===id?"bg-emerald-900 text-white":"bg-white")}>{title}</button>)}<button type="button" onClick={()=>void onRefresh()} className="min-h-[40px] px-3 rounded-xl border text-xs font-bold">Làm mới</button></div>
+    <div className="flex flex-wrap gap-2">{[["active","Đang xử lý"],["pending_quote","Chờ báo giá"],["quoted","Chờ khách"],["customer_accepted","Chờ phát hành"],["issued","Đã phát hành"],["closed","Lịch sử"],["trash","Thùng rác"],["all","Tất cả"]].map(([id,title])=><button type="button" key={id} onClick={()=>{setScope(id);setFocus("")}} className={"min-h-[40px] px-3 rounded-xl border text-xs font-bold "+(scope===id?"bg-emerald-900 text-white":"bg-white")}>{title}</button>)}<button type="button" onClick={()=>void onRefresh()} className="min-h-[40px] px-3 rounded-xl border text-xs font-bold">Làm mới</button></div>
     {focus&&<button type="button" onClick={()=>setFocus("")} className="text-xs underline">Xem toàn bộ yêu cầu báo giá</button>}
     {notice && <p role="status" className="rounded-xl bg-emerald-50 text-emerald-900 p-3 text-xs font-bold">{notice}</p>}
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
       {requests.map(b => <article key={b.id} className="rounded-2xl border border-stone-200 p-4 space-y-3">
-        <div className="flex items-start justify-between gap-2"><div><strong className="text-sm">{(b.charterVehicle || "Bao xe riêng").replace(/Limousine VIP 11 chỗ/i,"Limousine VIP 9–11 chỗ")}</strong><p className="text-[11px] text-stone-500">Mã yêu cầu: {b.charterRequestCode || b.id} · {b.travelDate} {b.departureTime}</p></div><span className="rounded-lg bg-amber-50 text-amber-900 px-2 py-1 text-[10px] font-bold">{b.charterArchivedAt?"Đã lưu trữ":closed(b)?"Đã kết thúc":b.charterQuoteStatus === "quoted" ? "Đã báo giá" : b.charterQuoteStatus === "accepted" ? "Đã phát hành vé" : b.charterQuoteStatus==="customer_accepted" ? "Khách đồng ý · Chờ Admin" : b.charterQuoteStatus==="declined" ? "Khách đã từ chối" : "Chờ báo giá"}</span></div>
+        <div className="flex items-start justify-between gap-2"><div><strong className="text-sm">{(b.charterVehicle || "Bao xe riêng").replace(/Limousine VIP 11 chỗ/i,"Limousine VIP 9–11 chỗ")}</strong><p className="text-[11px] text-stone-500">Mã yêu cầu: {b.charterRequestCode || b.id} · {b.travelDate} {b.departureTime}</p></div><span className="rounded-lg bg-amber-50 text-amber-900 px-2 py-1 text-[10px] font-bold">{b.ticketCode?"Đã phát hành vé":b.charterArchivedAt?"Đã lưu trữ":closed(b)?"Đã kết thúc":b.charterQuoteStatus === "quoted" ? "Đã báo giá" : b.charterQuoteStatus === "accepted" ? "Đã phát hành vé" : b.charterQuoteStatus==="customer_accepted" ? "Khách đồng ý · Chờ Admin" : b.charterQuoteStatus==="declined" ? "Khách đã từ chối" : "Chờ báo giá"}</span></div>
         <p className="text-sm font-bold">{b.passengerName}</p><a className="inline-flex items-center gap-2 text-sm text-emerald-800 font-semibold" href={"tel:" + b.passengerPhone}><Phone className="w-4 h-4"/>{b.passengerPhone}</a>
         <p className="text-xs text-stone-700"><MapPin className="w-3.5 h-3.5 inline"/> Đón: {b.pickupPoint}</p><p className="text-xs text-stone-700"><MapPin className="w-3.5 h-3.5 inline"/> Trả: {b.dropoffPoint}</p>
         {b.notes && <p className="text-xs text-stone-500">Ghi chú: {b.notes}</p>}
