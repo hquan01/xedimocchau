@@ -32,7 +32,10 @@ function createTicketPng(booking: Booking): string {
   const service=booking.type==="private_charter"?(booking.charterVehicle||"Bao xe riêng"):booking.type==="shared_car"?"Xe ghép":"Xe Limousine";
   const route=booking.routeSelection==="CUSTOM"||!booking.routeSelection?booking.pickupPoint+" → "+booking.dropoffPoint:booking.routeSelection;
   const date=(booking.travelDate||"").split("-").reverse().join("/");
-  const seats=String(booking.seatCount||1)+(booking.seatNumbers?.length?" · Ghế "+booking.seatNumbers.join(", "):"");
+  const seats=booking.type==="limousine"
+    ? (booking.seatCount||booking.seatNumbers?.length||1)+" chỗ Limousine"
+    : String(booking.seatCount||1)+(booking.seatNumbers?.length?" · Ghế "+booking.seatNumbers.join(", "):"");
+  const seatLabel=booking.type==="limousine"?"Khách đã đặt":booking.type==="private_charter"?"Số hành khách dự kiến":"Số lượng ghế";
   ctx.fillStyle="#edf7f1";ctx.fillRect(0,0,canvas.width,canvas.height);
   rounded(36,36,1128,888,34,"#ffffff","#cfe7da");
   rounded(36,36,1128,238,34,"#075c46");
@@ -50,7 +53,7 @@ function createTicketPng(booking: Booking): string {
   field("Dịch vụ / loại xe",service,88,438,480,1);
   field("Hành trình",route,630,438,480,2);
   field("Ngày khởi hành",date+" · "+(booking.departureTime||""),88,550,480,1);
-  field("Số hành khách / ghế",seats,630,550,480,1);
+  field(seatLabel,seats,630,550,480,1);
   field("Điểm đón",booking.pickupPoint||"",88,662,480,2);
   field("Điểm trả",booking.dropoffPoint||"",630,662,480,2);
   rounded(78,786,1044,100,22,"#f2faf6","#d8eee3");
@@ -108,7 +111,9 @@ export default function AdminManualBookingForm({ onCreated }: { onCreated?: () =
     "Ngày đi: "+created.travelDate+" · Giờ đi: "+created.departureTime,
     "Điểm đón: "+created.pickupPoint,
     "Điểm trả: "+created.dropoffPoint,
-    "Số khách/ghế: "+(created.seatCount||1)+(created.seatNumbers?.length?" · Ghế: "+created.seatNumbers.join(", "):""),
+    created.type==="limousine"
+      ? "Khách đã đặt: "+(created.seatCount||created.seatNumbers?.length||1)+" chỗ Limousine"
+      : "Số khách/ghế: "+(created.seatCount||1)+(created.seatNumbers?.length?" · Ghế: "+created.seatNumbers.join(", "):""),
     "Tổng tiền: "+money(created.totalPrice),
     "Đã cọc: "+money(createdDeposit),
     "Còn lại: "+money(createdRemaining),
