@@ -24,6 +24,7 @@ import type {
   FinancialTransactionMethod,
   FinancialTransactionType,
   LimousineConfig,
+  SharedCarConfig,
   MocChauZoneConfig,
   ReservedDepositCredit,
   TripOperationConfig,
@@ -135,6 +136,7 @@ interface BookingEngineStore {
   coupons: Record<string, Coupon>;
   couponsManaged?:boolean;
   limousineConfig: LimousineConfig;
+  sharedCarConfig: SharedCarConfig;
   usedTransactionCodes: Record<string, string[]>; // normalized txCode -> bookingIds
   transactions: FinancialTransaction[];
   debts: DebtRecord[];
@@ -176,6 +178,7 @@ function createInitialStore(): BookingEngineStore {
       mocChauZones: DEFAULT_MOC_CHAU_ZONES,
       staticQrUrl: STATIC_BANK_INFO.staticQrPath,
     },
+    sharedCarConfig: { ...DEFAULT_SHARED_CAR_CONFIG },
     usedTransactionCodes: {},
     transactions: [],
     debts: [],
@@ -204,6 +207,7 @@ function loadStoreFromDisk(): BookingEngineStore {
           ...(parsed.limousineConfig || {}),
           mocChauZones: parsed.limousineConfig?.mocChauZones || DEFAULT_MOC_CHAU_ZONES,
         },
+        sharedCarConfig: { ...base.sharedCarConfig, ...(parsed.sharedCarConfig || {}) },
         usedTransactionCodes: parsed.usedTransactionCodes || {},
         transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
         debts: Array.isArray(parsed.debts) ? parsed.debts : [],
@@ -332,6 +336,7 @@ function decryptBookingStore(payloadText: string, key: Buffer): BookingEngineSto
     reservedCredits: parsed.reservedCredits || {},
     coupons: parsed.coupons || {},
     limousineConfig: { ...base.limousineConfig, ...(parsed.limousineConfig || {}), mocChauZones: parsed.limousineConfig?.mocChauZones || DEFAULT_MOC_CHAU_ZONES },
+    sharedCarConfig: { ...base.sharedCarConfig, ...(parsed.sharedCarConfig || {}) },
     usedTransactionCodes: parsed.usedTransactionCodes || {},
     transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
     debts: Array.isArray(parsed.debts) ? parsed.debts : [],
@@ -1100,7 +1105,7 @@ bookingRouter.get("/trips/availability", async (req: Request, res: Response) => 
       const remainingSeats = Math.max(0, 6 - confirmedSeats - heldSeats);
       return {tripKey: "shared__" + buildTripKey(date,route,time),travelDate:date,routeSelection:route,departureTime:time,capacity:6,confirmedSeats,heldSeats,remainingSeats,tripStatus:remainingSeats ? "open" : "full",driverPublished:false};
     });
-    return res.json({date,route,trips,unitFare:resolveSharedCarPrice(date, DEFAULT_SHARED_CAR_CONFIG),mocChauZones:store.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES,staticQrUrl:STATIC_BANK_INFO.staticQrPath});
+    return res.json({date,route,trips,unitFare:resolveSharedCarPrice(date, store.sharedCarConfig),mocChauZones:store.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES,staticQrUrl:STATIC_BANK_INFO.staticQrPath});
   }
   const baseTimes = route === "Hà Nội ➔ Mộc Châu" ? DEFAULT_SCHEDULES_HN_MC : DEFAULT_SCHEDULES_MC_HN;
   const exceptions = store.limousineConfig.scheduleExceptions || [];
@@ -1552,7 +1557,7 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
         (isHoldingSeats(b, now) || ["confirmed", "completed"].includes(normalizeBookingStatus(b.status, b.paymentReported)))
       ).reduce((sum, b) => sum + Number(b.seatCount || 1), 0);
       if (occupied + seats > 6) throw Object.assign(new Error("Khung giờ xe ghép không còn đủ chỗ. Vui lòng chọn giờ khác."), { statusCode: 409 });
-      const baseFareAmount=resolveSharedCarPrice(date, DEFAULT_SHARED_CAR_CONFIG)*seats;
+      const baseFareAmount=resolveSharedCarPrice(date, store.sharedCarConfig)*seats;
       if(authUser)ensureNewWallet(store,authUser);
       if(req.body?.walletVoucherCode&&req.body?.couponCode)throw Object.assign(new Error("Chỉ áp dụng một voucher hoặc mã ưu đãi cho mỗi đơn."),{statusCode:400});
       const appliedCoupon=selectMemberCoupon(store,authUser,req.body?.couponCode);
@@ -2588,6 +2593,7 @@ bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
     coupons:store.couponsManaged||Object.keys(store.coupons).length?Object.values(store.coupons):undefined,
     reservedCredits: Object.values(store.reservedCredits),
     limousineConfig: store.limousineConfig,
+    sharedCarConfig: store.sharedCarConfig,
     transactions: store.transactions,
     debts: store.debts,
     auditLogs: store.auditLogs,
@@ -2597,11 +2603,12 @@ bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
 bookingRouter.post("/admin/bootstrap-sync", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
-  const { bookings, drivers, coupons, limousineConfig } = req.body as {
+  const { bookings, drivers, coupons, limousineConfig, sharedCarConfig } = req.body as {
     bookings?: Booking[];
     drivers?: Driver[];
     coupons?: Coupon[];
     limousineConfig?: LimousineConfig;
+    sharedCarConfig?: SharedCarConfig;
   };
 
   const state = await withStoreLock((store) => {
@@ -2641,6 +2648,7 @@ bookingRouter.post("/admin/bootstrap-sync", async (req: Request, res: Response) 
         mocChauZones: limousineConfig.mocChauZones || store.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES,
       };
     }
+    if (sharedCarConfig) store.sharedCarConfig = { ...store.sharedCarConfig, ...sharedCarConfig };
     return {
       bookings: Object.values(store.bookings),
       tripOps: store.tripOps,
@@ -2649,6 +2657,7 @@ bookingRouter.post("/admin/bootstrap-sync", async (req: Request, res: Response) 
       customerNotes: store.customerNotes,
       reservedCredits: Object.values(store.reservedCredits),
       limousineConfig: store.limousineConfig,
+      sharedCarConfig: store.sharedCarConfig,
       transactions: store.transactions,
       debts: store.debts,
       auditLogs: store.auditLogs,

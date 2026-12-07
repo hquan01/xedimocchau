@@ -55,6 +55,7 @@ import {
   updateStatusInFirebase,
   saveUserToFirebase,
   saveConfigToFirebase,
+  savePricingConfigsToFirebase,
   saveNotificationToFirebase,
   updateBookingStatusWithRewards,
   reconcileConfirmedMemberBooking,
@@ -62,7 +63,7 @@ import {
   getDeviceId
 } from "./lib/firebaseUtils";
 import { isOwnerEmail } from "./lib/simpleAuth";
-import { logoutAdminApi, fetchAdminAuthStatusApi, saveAdminCouponsApi } from "./lib/bookingApi";
+import { logoutAdminApi, fetchAdminAuthStatusApi, saveAdminCouponsApi, bootstrapSyncAdminApi } from "./lib/bookingApi";
 
 function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_tab: string) => {}, onSessionChange = (_role: string) => {} } = {}) {
   const portalPath = window.location.pathname.replace(/\/+$/, "");
@@ -1053,6 +1054,13 @@ function ExistingApp({ embedded = false, portalMode = "", onNavigatePortal = (_t
                   onUpdateSharedCarConfig={(updated) => { 
                       setSharedCarConfig(updated); 
                       saveConfigToFirebase("sharedCarConfig", updated); 
+                  }}
+                  onSavePricing={async (nextLimousine, nextShared) => {
+                    await bootstrapSyncAdminApi({ limousineConfig: nextLimousine, sharedCarConfig: nextShared });
+                    await savePricingConfigsToFirebase(nextLimousine, nextShared);
+                    setLimousineConfig(nextLimousine);
+                    setSharedCarConfig(nextShared);
+                    await refreshServerState();
                   }}
                   coupons={coupons}
                   onUpdateCoupons={async (updated) => { 

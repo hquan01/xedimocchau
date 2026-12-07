@@ -406,6 +406,20 @@ export const saveConfigToFirebase = async (key: string, data: any) => {
   }
 };
 
+export const savePricingConfigsToFirebase = async (limousineConfig: any, sharedCarConfig: any) => {
+  const { writeBatch, doc } = await import("firebase/firestore");
+  const batch = writeBatch(db);
+  batch.set(doc(db, "configs", "limousineConfig"), { limousineConfig: JSON.parse(JSON.stringify(limousineConfig)) });
+  batch.set(doc(db, "configs", "sharedCarConfig"), { sharedCarConfig: JSON.parse(JSON.stringify(sharedCarConfig)) });
+  await batch.commit();
+  const raw = localStorage.getItem("xemc_configs") || "{}";
+  const configs = JSON.parse(raw);
+  configs.limousineConfig = limousineConfig;
+  configs.sharedCarConfig = sharedCarConfig;
+  localStorage.setItem("xemc_configs", JSON.stringify(configs));
+  window.dispatchEvent(new Event("xedimocchau_db_update"));
+};
+
 export const saveCollectionItemsToFirebase = async (collectionName: string, items: any[]) => {
   return saveConfigToFirebase(collectionName, items);
 };

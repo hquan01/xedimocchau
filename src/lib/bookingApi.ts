@@ -11,6 +11,7 @@ import type {
   FinancialTransactionMethod,
   FinancialTransactionType,
   LimousineConfig,
+  SharedCarConfig,
   MocChauZoneConfig,
   PushSubscriptionRecord,
   ReservedDepositCredit,
@@ -299,6 +300,7 @@ export interface AdminServerState {
   customerNotes: Record<string, CustomerProfileNoteRecord>;
   reservedCredits: ReservedDepositCredit[];
   limousineConfig: LimousineConfig;
+  sharedCarConfig?: SharedCarConfig;
   transactions?: FinancialTransaction[];
   debts?: DebtRecord[];
   auditLogs?: AdminAuditLogEntry[];
@@ -313,6 +315,7 @@ export function bootstrapSyncAdminApi(payload: {
   drivers?: Driver[];
   coupons?: Coupon[];
   limousineConfig?: LimousineConfig;
+  sharedCarConfig?: SharedCarConfig;
 }): Promise<AdminServerState> {
   return apiJson<AdminServerState>(
     "/api/admin/bootstrap-sync",

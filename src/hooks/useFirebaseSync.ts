@@ -512,6 +512,7 @@ export function useFirebaseSync() {
     setReservedCredits(state.reservedCredits || []);
     if (state.drivers?.length) setDrivers(state.drivers);
     if (state.limousineConfig) setLimousineConfig((prev) => ({ ...prev, ...state.limousineConfig }));
+    if (state.sharedCarConfig) setSharedCarConfig((prev) => ({ ...prev, ...state.sharedCarConfig }));
     if (Array.isArray(state.transactions)) setTransactions(state.transactions);
     if (Array.isArray(state.debts)) setDebts(state.debts);
     if (Array.isArray(state.auditLogs)) setAuditLogs(state.auditLogs);
