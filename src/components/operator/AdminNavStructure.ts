@@ -306,7 +306,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         name: "Thống kê & Tăng trưởng",
         shortName: "Thống kê",
         group: "partners_finance",
-        description: "Biểu đồ chuyển đổi, lượt xem, kênh truy cập và tỷ lệ giữ chân",
+        description: "Lưu lượng website theo ngày, nguồn khách, thiết bị, trang phổ biến và hiệu quả kinh doanh",
         icon: "TrendingUp",
         keywords: ["thong ke", "tang truong", "phan tich", "luot xem", "chuyen doi"]
       },

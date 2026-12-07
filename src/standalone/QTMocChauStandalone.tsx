@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { auth } from '../firebase';
+import { trackSitePageView } from '../lib/siteAnalytics';
 import {ServiceTicket,ServiceRequestForm} from '../components/ServiceOrderPanel';
 import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
 import NotificationCenter from '../components/NotificationCenter';
@@ -565,6 +566,24 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const clearGuideArticle=()=>{setGuideArticleId(null);const u=new URL(window.location.href);if(u.searchParams.has('bai-viet')){u.searchParams.delete('bai-viet');window.history.replaceState({},'',u.pathname+u.search+u.hash)}};
   useEffect(() => { if((role === 'admin' || ownerLoginHint) && activeTab === 'member') {setActiveTab('admin');window.history.replaceState({},'', '/admin');} }, [role,ownerLoginHint,activeTab]);
   useEffect(() => { const sync = () => {setActiveTab(tabFromPath());setGuideArticleId(new URLSearchParams(window.location.search).get('bai-viet'))}; window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
+  useEffect(() => {
+    if (activeTab === 'admin' || activeTab === 'member' || role === 'admin') return;
+    const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (/^\/(admin|member)(\/|$)/.test(pathname)) return;
+    const tabPaths: Record<string, string> = {
+      home: '/', account: '/tai-khoan', booking: '/dat-ve', travel_plan: '/travel-plan',
+      trust_check: '/check-uy-tin', explore: '/kham-pha', map: '/ban-do-du-lich',
+      review: '/review', guide: '/cam-nang'
+    };
+    let pagePath = pathname;
+    if (pathname === '/' || pathname === '/cam-nang') {
+      pagePath = activeTab === 'guide' && guideArticleId
+        ? '/cam-nang/' + guideArticleId
+        : tabPaths[activeTab] || pathname;
+    }
+    trackSitePageView(pagePath);
+  }, [activeTab, guideArticleId, role]);
+
   const [exploreSubTab, setExploreSubTab] = useState(()=>tabFromPath()==='travel_plan'?'plan':tabFromPath()==='trust_check'?'trust':'services'); // services | plan | trust
   const [serviceCat, setServiceCat] = useState('Nổi bật');
   const [serviceRequest,setServiceRequest]=useState<{name:string;kind:ServiceKind}|null>(null);

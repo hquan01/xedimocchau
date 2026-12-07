@@ -1,6 +1,7 @@
 import React from "react";
 import { TrendingUp, Users, Bus, Sparkles, ArrowUpRight, DollarSign, CheckCircle2, Calendar, Compass } from "lucide-react";
 import { Booking } from "../../types";
+import SiteTrafficAnalytics from "./SiteTrafficAnalytics";
 
 interface GrowthAnalyticsProps {
   bookings: Booking[];
@@ -23,6 +24,7 @@ export default function GrowthAnalytics({ bookings }: GrowthAnalyticsProps) {
 
   return (
     <div className="space-y-6 text-left">
+      <SiteTrafficAnalytics />
       {/* Top Banner */}
       <div className="bg-white p-5 rounded-2xl border border-stone-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shadow-xs">
         <div>
@@ -31,7 +33,7 @@ export default function GrowthAnalytics({ bookings }: GrowthAnalyticsProps) {
             <h3 className="text-base font-black text-stone-900">Thống Kê Tăng Trưởng & Phân Tích Kinh Doanh</h3>
           </div>
           <p className="text-xs text-stone-500 mt-0.5">
-            Số liệu dưới đây dựa trên đơn đã lưu trong hệ thống, không phải số liệu khách truy cập.
+            Phần bên dưới thống kê đơn đặt xe và doanh thu; lưu lượng truy cập website được theo dõi riêng ở phía trên.
           </p>
         </div>
 
