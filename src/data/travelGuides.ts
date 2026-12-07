@@ -3,6 +3,8 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
   {
     "id": "guide-cloud-weather",
     "title": "Săn mây Pa Phách và Mu Náu: đọc dự báo thế nào?",
+    "seoTitle": "Săn mây Pa Phách, Mu Náu: xem dự báo và lưu ý an toàn",
+    "metaDescription": "Cách đọc mây thấp, độ ẩm, gió và mưa khi săn mây Pa Phách, Mu Náu; kiểm tra ảnh tại chỗ và điều kiện đường trước khi khởi hành."
     "excerpt": "Phân biệt mây thấp, sương mù, độ ẩm và gió trước khi chọn giờ lên núi.",
     "category": "season",
     "categoryLabel": "Săn mây",
@@ -23,6 +25,8 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
   {
     "id": "guide-map-planning",
     "title": "Lập lịch trình Mộc Châu bằng bản đồ du lịch",
+    "seoTitle": "Lập lịch trình du lịch Mộc Châu bằng bản đồ",
+    "metaDescription": "Hướng dẫn ghim điểm đến, chọn nơi nghỉ, nhóm địa điểm cùng hướng và chia lịch trình Mộc Châu theo buổi để giảm thời gian di chuyển."
     "excerpt": "Chọn nơi nghỉ, ghim địa điểm và chia chuyến đi theo từng buổi.",
     "category": "tips",
     "categoryLabel": "Lịch trình",
@@ -43,6 +47,8 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
   {
     "id": "guide-stay-location",
     "title": "Chọn homestay theo vị trí: trung tâm Mộc Châu hay Nông trường?",
+    "seoTitle": "Chọn homestay Mộc Châu theo vị trí và lịch trình",
+    "metaDescription": "So sánh vị trí lưu trú ở trung tâm và Nông trường Mộc Châu theo điểm tham quan, đường vào, chỗ đỗ xe, tiện nghi và tổng giá phòng."
     "excerpt": "Cách chọn chỗ ở thuận tiện cho các điểm muốn đi, thay vì chỉ nhìn ảnh phòng.",
     "category": "tips",
     "categoryLabel": "Lưu trú",
@@ -62,6 +68,8 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
   {
     "id": "guide-rain-safety",
     "title": "Đi Mộc Châu khi trời mưa: chỉnh lịch và di chuyển an toàn",
+    "seoTitle": "Du lịch Mộc Châu khi trời mưa: lịch trình an toàn",
+    "metaDescription": "Lưu ý đi Mộc Châu ngày mưa: kiểm tra đường trơn, tầm nhìn, thác suối và điều chỉnh thứ tự điểm tham quan để chuyến đi an toàn hơn."
     "excerpt": "Một checklist linh hoạt để thay đổi kế hoạch khi mưa hoặc sương mù.",
     "category": "tips",
     "categoryLabel": "Kinh nghiệm",
@@ -81,6 +89,8 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
   {
     "id": "guide-flower-check",
     "title": "Kiểm tra mùa hoa, vườn quả trước ngày đi",
+    "seoTitle": "Kiểm tra mùa hoa, vườn quả Mộc Châu trước ngày đi",
+    "metaDescription": "Cách hỏi tình trạng hoa nở, mùa quả, giờ đón khách và vé vào vườn Mộc Châu để tránh đến nơi khi điểm tham quan chưa mở cửa."
     "excerpt": "Cách xác minh tình trạng hoa nở, quả chín và giờ mở cửa, tránh đi nhầm thời điểm.",
     "category": "season",
     "categoryLabel": "Mùa hoa",
@@ -100,6 +110,8 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
   {
     "id": "guide-booking-checklist",
     "title": "Checklist đặt xe Hà Nội – Mộc Châu",
+    "seoTitle": "Checklist đặt xe Hà Nội – Mộc Châu trước chuyến đi",
+    "metaDescription": "Danh sách cần kiểm tra khi đặt xe Hà Nội – Mộc Châu: ngày giờ, điểm đón trả, số chỗ, hành lý, tổng tiền, tiền cọc và mã vé."
     "excerpt": "Những thông tin cần xác nhận trước khi chuyển cọc hoặc ra điểm đón.",
     "category": "tips",
     "categoryLabel": "Đặt xe",
@@ -119,6 +131,8 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
   {
     "id": "guide-food-checklist",
     "title": "Ăn uống ở Mộc Châu: cách chọn quán cho gia đình và nhóm bạn",
+    "seoTitle": "Ăn uống ở Mộc Châu: chọn quán cho gia đình, nhóm bạn",
+    "metaDescription": "Kinh nghiệm chọn quán ăn ở Mộc Châu cho gia đình và nhóm bạn: xem thực đơn, hỏi giá, số lượng món, chỗ ngồi và thời gian phục vụ."
     "excerpt": "Chọn món theo nhu cầu, hỏi giá rõ ràng và tránh lãng phí thời gian chờ.",
     "category": "food",
     "categoryLabel": "Ẩm thực",
@@ -138,6 +152,8 @@ export const NEW_TRAVEL_GUIDES: GuideArticle[] = [
   {
     "id": "guide-family-trip",
     "title": "Du lịch Mộc Châu cùng trẻ nhỏ hoặc người lớn tuổi",
+    "seoTitle": "Du lịch Mộc Châu cùng trẻ nhỏ và người lớn tuổi",
+    "metaDescription": "Lên kế hoạch đi Mộc Châu cùng trẻ nhỏ hoặc người lớn tuổi với lịch trình vừa sức, chỗ nghỉ thuận tiện, điểm dừng và phương án di chuyển phù hợp."
     "excerpt": "Sắp xếp nhịp đi chậm, thời gian nghỉ và điểm tham quan dễ tiếp cận.",
     "category": "tips",
     "categoryLabel": "Gia đình",

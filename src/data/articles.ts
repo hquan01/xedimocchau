@@ -4,6 +4,8 @@ export const INITIAL_ARTICLES: GuideArticle[] = [
   {
     id: "guide-1",
     title: "Kinh nghiệm du lịch Mộc Châu tự túc: Đi đâu, Ăn gì & Chi phí từ A - Z",
+    seoTitle: "Kinh nghiệm du lịch Mộc Châu tự túc: lịch trình, chi phí",
+    metaDescription: "Lên kế hoạch đi Mộc Châu tự túc với gợi ý phương tiện, nơi ở, lịch trình 2 ngày 1 đêm và các khoản chi phí cần dự trù trước chuyến đi."
     excerpt: "Lên kế hoạch trọn vẹn cho chuyến đi Mộc Châu 2 ngày 1 đêm hoàn hảo, tối ưu chi phí từ phương tiện di chuyển, phòng nghỉ đến lịch trình tham quan chi tiết.",
     category: "tips",
     categoryLabel: "Kinh nghiệm",
@@ -29,6 +31,8 @@ export const INITIAL_ARTICLES: GuideArticle[] = [
   {
     id: "guide-2",
     title: "Top 7 tọa độ Check-in 'vạn người mê' không thể bỏ qua tại Mộc Châu",
+    seoTitle: "7 địa điểm check-in Mộc Châu đáng đi",
+    metaDescription: "Gợi ý 7 điểm check-in Mộc Châu như đồi chè, Nà Ka, cầu kính và thác nước; kèm lưu ý kiểm tra mùa hoa, đường đi và điều kiện tham quan."
     excerpt: "Khám phá danh sách những điểm check-in siêu hot: Thung lũng Nà Ka, Đồi chè trái tim, Thác Nàng Tiên, Cầu kính Bạch Long,... giữ trọn từng khoảnh khắc thanh xuân.",
     category: "checkin",
     categoryLabel: "Điểm Check-in",
@@ -50,6 +54,8 @@ export const INITIAL_ARTICLES: GuideArticle[] = [
   {
     id: "guide-3",
     title: "Ẩm thực Mộc Châu: Thử ngay 6 món ngon đỉnh chóp của núi rừng Tây Bắc",
+    seoTitle: "Ăn gì ở Mộc Châu? 6 món đặc sản Tây Bắc",
+    metaDescription: "Khám phá món ngon Mộc Châu như bê chao, cá suối, gà đồi và đặc sản Tây Bắc; lưu ý cách chọn quán, hỏi giá và sắp xếp bữa ăn cho chuyến đi."
     excerpt: "Đừng bỏ qua Bê chao nóng hổi, Gà đồi nướng mắc khén, Cá suối chiên giòn hay đĩa xôi ngũ sắc dẻo thơm khi ghé thăm vùng đất cao nguyên xinh đẹp.",
     category: "food",
     categoryLabel: "Ẩm thực",
@@ -71,6 +77,8 @@ export const INITIAL_ARTICLES: GuideArticle[] = [
   {
     id: "guide-4",
     title: "Thời điểm lý tưởng du lịch Mộc Châu săn hoa mận, hoa cải trắng nở rộ",
+    seoTitle: "Mùa hoa Mộc Châu: hoa mận, hoa cải nở khi nào?",
+    metaDescription: "Tìm hiểu mùa hoa mận, hoa cải ở Mộc Châu và cách kiểm tra tình trạng vườn trước ngày đi vì thời điểm nở thay đổi theo thời tiết từng năm."
     excerpt: "Tham khảo thời điểm mùa hoa mận, hoa mơ, hoa cải ở Mộc Châu và cách kiểm tra ảnh thực tế trước khi lên lịch.",
     category: "season",
     categoryLabel: "Săn hoa & Thời tiết",

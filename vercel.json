@@ -2,12 +2,12 @@
   "redirects": [
     {
       "source": "/cam-nang-du-lich-moc-chau",
-      "destination": "/",
+      "destination": "/cam-nang",
       "permanent": true
     },
     {
       "source": "/cam-nang-du-lich-moc-chau/",
-      "destination": "/",
+      "destination": "/cam-nang",
       "permanent": true
     },
     {
@@ -24,6 +24,14 @@
     {
       "source": "/api/:path*",
       "destination": "/api/index"
+    },
+    {
+      "source": "/cam-nang",
+      "destination": "/api/map/seo-category/guides"
+    },
+    {
+      "source": "/dich-vu",
+      "destination": "/api/map/seo-category/services"
     },
     {
       "source": "/cam-nang/:slug",
@@ -50,6 +58,44 @@
     {
       "path": "/api/cron/cms-migration",
       "schedule": "0 9 * * *"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/admin",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/admin/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/member",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/member/:path*",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
     }
   ]
 }

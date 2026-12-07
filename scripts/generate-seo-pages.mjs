@@ -1,130 +1,278 @@
-import {build} from 'esbuild';
-import {mkdir,writeFile} from 'node:fs/promises';
-import path from 'node:path';
+import { build } from "esbuild";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 
-const root=process.cwd();
-const base='https://xedimocchau.com';
-const compiled=await build({entryPoints:[path.join(root,'src/data/articles.ts')],bundle:true,write:false,platform:'node',format:'esm',logLevel:'silent'});
-const {INITIAL_ARTICLES:articles}=await import('data:text/javascript;base64,'+Buffer.from(compiled.outputFiles[0].text).toString('base64'));
-const slugs={
-  'guide-1':'kinh-nghiem-du-lich-moc-chau-tu-tuc',
-  'guide-2':'dia-diem-check-in-moc-chau',
-  'guide-3':'an-gi-o-moc-chau-dac-san',
-  'guide-4':'mua-hoa-man-moc-chau'
+const root = process.cwd();
+const base = "https://xedimocchau.com";
+const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[ch]));
+const safeJson = value => JSON.stringify(value).replace(/</g, "\\u003c");
+const loadTs = async file => {
+  const result = await build({
+    entryPoints: [path.join(root, file)],
+    bundle: true,
+    write: false,
+    platform: "node",
+    format: "esm",
+    logLevel: "silent"
+  });
+  return import("data:text/javascript;base64," + Buffer.from(result.outputFiles[0].text).toString("base64"));
 };
-const photos={
-  'guide-1':'/mocchau-hero-v5.jpg',
-  'guide-2':'/mocchau-tea-v5.jpg',
-  'guide-3':'/mocchau-stay-v5.jpg',
-  'guide-4':'/mocchau-flower-v5.jpg'
+const [articleData, guideData, slugData, serviceData] = await Promise.all([
+  loadTs("src/data/articles.ts"),
+  loadTs("src/data/travelGuides.ts"),
+  loadTs("src/lib/articleSeo.ts"),
+  loadTs("src/data/seoPages.ts")
+]);
+const articles = [...new Map([...articleData.INITIAL_ARTICLES, ...guideData.NEW_TRAVEL_GUIDES].map(item => [item.id, item])).values()]
+  .filter(item => !item.isDeleted && item.isPublished !== false && Array.isArray(item.content));
+const slugs = slugData.SEO_ARTICLE_SLUGS;
+const services = serviceData.SEO_SERVICE_PAGES;
+const photos = {
+  "guide-1": "/mocchau-hero-v5.jpg",
+  "guide-2": "/mocchau-tea-v5.jpg",
+  "guide-3": "/mocchau-stay-v5.jpg",
+  "guide-4": "/mocchau-flower-v5.jpg"
 };
-const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const safeJson=o=>JSON.stringify(o).replace(/</g,'\\u003c');
-const pages=[];
-const nav='<a href="/">Trang chủ</a> <a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Đặt xe Limousine</a> <a href="/#guide">Tất cả cẩm nang</a>';
-const css=`
-:root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f7faf7;color:#17382b;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.7}a{color:#146c49}a:hover{text-decoration:underline}
-header{background:#fff;border-bottom:1px solid #dfeee6}header .inner{max-width:1060px;margin:auto;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}header img{width:200px;max-width:44vw;height:auto}nav{display:flex;flex-wrap:wrap;gap:14px}nav a{font-weight:650;text-decoration:none;font-size:13px}
-main{max-width:860px;margin:24px auto 70px;padding:0 18px}article{background:#fff;border:1px solid #dfede3;border-radius:22px;padding:clamp(20px,4vw,46px);box-shadow:0 12px 25px #163e2910}.eyebrow{font-weight:800;font-size:12px;letter-spacing:.08em;color:#22714c;text-transform:uppercase}h1{font-size:clamp(26px,5vw,39px);line-height:1.25;margin:10px 0 18px}h2{font-size:22px;line-height:1.35;margin-top:30px}.lead{font-size:17px;color:#41574d}figure{margin:24px 0}figure img{display:block;width:100%;max-height:350px;object-fit:cover;border-radius:18px}figure figcaption{font-size:12px;color:#66776d;margin-top:7px}
-p{margin:16px 0;overflow-wrap:break-word;white-space:pre-line}.note{background:#fff8e8;border-left:4px solid #d6a444;padding:14px 18px;border-radius:10px;font-size:13px}.cta{display:flex;gap:10px;flex-wrap:wrap;margin:30px 0;padding:22px;border-radius:18px;background:#e4f5eb}.cta a{border-radius:12px;background:#1b4332;color:#fff;padding:12px 20px;text-decoration:none;font-weight:800}.cta a.secondary{background:#fff;color:#1b4332;border:1px solid #1b4332}footer{text-align:center;padding:32px 18px;color:#566960;background:#eef5f0;font-size:13px}
-@media(max-width:600px){header .inner{padding:10px 14px}nav{gap:10px}nav a{font-size:12px}}
-`;
-function shell({title,description,pathname,image,body,type='WebPage'}){
-  const url=base+pathname;
-  const graph={'@context':'https://schema.org','@type':type,'headline':title,'name':title,'description':description,'url':url,'image':base+image,'inLanguage':'vi-VN','publisher':{'@type':'Organization','name':'QT Limousine – Xe Đi Mộc Châu','url':base}};
-  return `<!doctype html><html lang="vi"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(description)}"/><meta name="robots" content="index,follow,max-image-preview:large"/><link rel="canonical" href="${url}"/><meta property="og:type" content="${type==='Article'?'article':'website'}"/><meta property="og:locale" content="vi_VN"/><meta property="og:url" content="${url}"/><meta property="og:title" content="${escapeHtml(title)}"/><meta property="og:description" content="${escapeHtml(description)}"/><meta property="og:image" content="${base+image}"/><meta name="twitter:card" content="summary_large_image"/><link rel="icon" href="/brand-xedimocchau-favicon.ico"/><script type="application/ld+json">${safeJson(graph)}</script><style>${css}</style></head><body><header><div class="inner"><a href="/" aria-label="Trang chủ Xe Đi Mộc Châu"><img src="/brand-xedimocchau-header.png" width="520" height="114" alt="Xe Đi Mộc Châu"/></a><nav aria-label="Điều hướng">${nav}</nav></div></header><main><article>${body}</article></main><footer>QT Limousine • Tư vấn chuyến xe Hà Nội – Mộc Châu • <a href="tel:0971050324">0971 050 324</a> • <a href="/">xedimocchau.com</a></footer></body></html>`;
+const nav = '<a href="/">Trang chủ</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang du lịch</a><a href="/ban-do-du-lich/">Bản đồ du lịch</a>';
+const css = [
+  ":root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f7faf7;color:#17382b;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.7}a{color:#146c49}a:hover{text-decoration:underline}",
+  "header{background:#fff;border-bottom:1px solid #dfeee6}header .inner{max-width:1100px;margin:auto;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}header img{width:200px;max-width:44vw;height:auto}nav{display:flex;flex-wrap:wrap;gap:14px}nav a{font-weight:650;text-decoration:none;font-size:13px}",
+  "main{max-width:960px;margin:24px auto 70px;padding:0 18px}article,.hub{background:#fff;border:1px solid #dfede3;border-radius:22px;padding:clamp(20px,4vw,46px);box-shadow:0 12px 25px #163e2910}.eyebrow{font-weight:800;font-size:12px;letter-spacing:.08em;color:#22714c;text-transform:uppercase}.breadcrumbs{font-size:13px;color:#60756a;margin:0 0 18px}.breadcrumbs a{color:#386b50}h1{font-size:clamp(26px,5vw,39px);line-height:1.25;margin:10px 0 18px}h2{font-size:22px;line-height:1.35;margin-top:30px}.lead{font-size:17px;color:#41574d}figure{margin:24px 0}figure img{display:block;width:100%;max-height:380px;object-fit:cover;border-radius:18px}figure figcaption{font-size:12px;color:#66776d;margin-top:7px}p{margin:16px 0;overflow-wrap:break-word;white-space:pre-line}.note{background:#fff8e8;border-left:4px solid #d6a444;padding:14px 18px;border-radius:10px;font-size:13px}",
+  ".cta{display:flex;gap:10px;flex-wrap:wrap;margin:30px 0;padding:22px;border-radius:18px;background:#e4f5eb;align-items:center}.cta a{border-radius:12px;background:#1b4332;color:#fff;padding:12px 20px;text-decoration:none;font-weight:800}.cta a.secondary{background:#fff;color:#1b4332;border:1px solid #1b4332}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:22px}.card{display:block;border:1px solid #dfede3;border-radius:16px;padding:18px;text-decoration:none;background:#fff}.card h2,.card h3{margin:0 0 8px;font-size:18px;line-height:1.4}.card p{margin:0;color:#566960;font-size:14px}.meta{font-size:12px;color:#64776b;margin:0 0 8px}.faq{border-top:1px solid #e4eee7;padding:14px 0}.faq summary{font-weight:750;cursor:pointer}.faq p{margin:10px 0 0}footer{text-align:center;padding:32px 18px;color:#566960;background:#eef5f0;font-size:13px}",
+  "@media(max-width:640px){header .inner{padding:10px 14px}nav{gap:10px}nav a{font-size:12px}.cards{grid-template-columns:1fr}main{margin-top:14px}}"
+].join("");
+const orgRef = { "@id": base + "/#business" };
+const dateIso = value => {
+  if (!value) return "";
+  const text = String(value).trim();
+  const dmy = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+  const date = dmy ? new Date(Date.UTC(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]))) : new Date(text);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
+};
+const breadcrumb = (items, currentUrl) => ({
+  "@type": "BreadcrumbList",
+  "@id": currentUrl + "#breadcrumb",
+  itemListElement: items.map((item, index) => ({
+    "@type": "ListItem",
+    position: index + 1,
+    name: item.name,
+    item: item.url
+  }))
+});
+const breadcrumbHtml = items => '<nav class="breadcrumbs" aria-label="Đường dẫn">' +
+  items.map((item, index) => (index ? " › " : "") + (item.url ? '<a href="' + escapeHtml(item.url.replace(base, "")) + '">' + escapeHtml(item.name) + "</a>" : "<span>" + escapeHtml(item.name) + "</span>")).join("") +
+  "</nav>";
+function shell({ title, description, pathname, image, body, graph, type = "website" }) {
+  const url = base + pathname;
+  const imageUrl = image && image.startsWith("http") ? image : base + (image || "/og-mocchau-1200x630.jpg");
+  const json = safeJson(graph || {
+    "@context": "https://schema.org",
+    "@type": "WebPage",
+    name: title,
+    description,
+    url,
+    inLanguage: "vi-VN"
+  });
+  return '<!doctype html><html lang="vi"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>' + escapeHtml(title) + '</title><meta name="description" content="' + escapeHtml(description) + '">' +
+    '<meta name="robots" content="index,follow,max-image-preview:large"><link rel="canonical" href="' + escapeHtml(url) + '">' +
+    '<meta property="og:type" content="' + escapeHtml(type) + '"><meta property="og:locale" content="vi_VN"><meta property="og:site_name" content="Xe Đi Mộc Châu – QT Limousine">' +
+    '<meta property="og:url" content="' + escapeHtml(url) + '"><meta property="og:title" content="' + escapeHtml(title) + '">' +
+    '<meta property="og:description" content="' + escapeHtml(description) + '"><meta property="og:image" content="' + escapeHtml(imageUrl) + '">' +
+    '<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + escapeHtml(title) + '">' +
+    '<meta name="twitter:description" content="' + escapeHtml(description) + '"><meta name="twitter:image" content="' + escapeHtml(imageUrl) + '">' +
+    '<link rel="icon" href="/brand-xedimocchau-favicon.ico"><script type="application/ld+json">' + json + '</script><style>' + css +
+    '</style></head><body><header><div class="inner"><a href="/" aria-label="Trang chủ Xe Đi Mộc Châu"><img src="/brand-xedimocchau-header.png" width="520" height="114" alt="Xe Đi Mộc Châu – QT Limousine"></a><nav aria-label="Điều hướng chính">' + nav +
+    '</nav></div></header><main>' + body + '</main><footer>Xe Đi Mộc Châu – QT Limousine · Tư vấn chuyến xe Hà Nội – Mộc Châu · <a href="tel:0971050324">0971 050 324</a> · <a href="https://zalo.me/0971050324" rel="noopener">Zalo</a></footer></body></html>';
 }
-function cta(){
-  return '<div class="cta"><div><strong>Chuẩn bị đi Mộc Châu?</strong><p>Hỏi lịch xe, điểm đón trả và lựa chọn chuyến phù hợp. Xem thông tin trước khi xác nhận đặt vé.</p></div><a href="/?dat-xe=1">Xem chuyến &amp; đặt xe</a><a class="secondary" href="https://zalo.me/0971050324" rel="noopener">Nhắn Zalo QT Limousine</a></div>';
+function articleBody(content) {
+  return (content || []).filter(item => typeof item === "string").map(item => {
+    if (item.startsWith("### ")) return "<h3>" + escapeHtml(item.slice(4)) + "</h3>";
+    if (item.startsWith("## ")) return "<h2>" + escapeHtml(item.slice(3)) + "</h2>";
+    return "<p>" + escapeHtml(item) + "</p>";
+  }).join("");
 }
-for(const article of articles){
-  const slug=slugs[article.id];if(!slug)continue;
-  const pathname='/cam-nang/'+slug;
-  const title=article.title+' | Cẩm nang Xe Đi Mộc Châu';
-  const description=String(article.excerpt||'').slice(0,185);
-  const image=photos[article.id];
-  const paragraphs=(article.content||[]).map(p=>'<p>'+escapeHtml(p)+'</p>').join('');
-  const hydrate=`<script>
-  (function(){
-    var articleId=${JSON.stringify(article.id)};
-    function record(event){
-      try{
-        var payload=new Blob([JSON.stringify({articleId:articleId,event:event})],{type:'application/json'});
-        if(navigator.sendBeacon){navigator.sendBeacon('/api/content/engagement',payload);return;}
-        fetch('/api/content/engagement',{method:'POST',body:payload,keepalive:true}).catch(function(){});
-      }catch(e){}
-    }
-    setTimeout(function(){if(document.visibilityState==='visible')record('view')},2500);
-    Array.prototype.forEach.call(document.querySelectorAll('a[href*="dat-xe=1"]'),function(a){
-      a.addEventListener('click',function(){record('booking_click')});
-    });
-    var controller=new AbortController();
-    var timer=setTimeout(function(){controller.abort()},5000);
-    fetch('/api/content/article?id='+encodeURIComponent(articleId),{signal:controller.signal})
-      .then(function(r){if(!r.ok)throw Error('CMS unavailable');return r.json()})
-      .then(function(a){
-        if(!a||!a.title||!Array.isArray(a.content))return;
-        var title=document.getElementById('seo_article_title');
-        var intro=document.getElementById('seo_article_excerpt');
-        var container=document.getElementById('seo_article_body');
-        var cover=document.getElementById('seo_article_cover');
-        if(title)title.textContent=a.title;
-        if(intro)intro.textContent=a.excerpt||'';
-        if(container){
-          var fragment=document.createDocumentFragment();
-          a.content.forEach(function(line){if(typeof line!=='string')return;var p=document.createElement('p');p.textContent=line;fragment.appendChild(p)});
-          container.replaceChildren(fragment);
-        }
-        if(cover&&typeof a.imageUrl==='string'&&(a.imageUrl.startsWith('https://')||a.imageUrl.startsWith('/'))){
-          cover.src=a.imageUrl;cover.alt=a.title;
-        }
-        document.title=a.title+' | Cẩm nang Xe Đi Mộc Châu';
-        var meta=document.querySelector('meta[name="description"]');
-        if(meta)meta.setAttribute('content',a.excerpt||'');
-      }).catch(function(){/* Static readable content stays available. */})
-      .finally(function(){clearTimeout(timer)});
-  })();
-  </script>`;
-  const body=`<p class="eyebrow">Cẩm nang du lịch Mộc Châu · ${escapeHtml(article.categoryLabel)}</p><h1 id="seo_article_title">${escapeHtml(article.title)}</h1><p id="seo_article_excerpt" class="lead">${escapeHtml(article.excerpt)}</p><figure><img id="seo_article_cover" src="${image}" width="1000" height="540" alt="${escapeHtml(article.title)}" fetchpriority="high"/><figcaption>Hình minh họa chủ đề Mộc Châu</figcaption></figure><div class="note">Thông tin theo mùa, lịch trình, giá tham khảo và tình trạng các điểm đến có thể thay đổi. Vui lòng xác minh trước ngày đi.</div><div id="seo_article_body">${paragraphs}</div>${cta()}<p><a href="/?bai-viet=${encodeURIComponent(article.id)}">Đọc bài trong giao diện cẩm nang tương tác</a></p><h2>Khám phá thêm</h2><ul><li><a href="/cam-nang/kinh-nghiem-du-lich-moc-chau-tu-tuc">Cẩm nang du lịch Mộc Châu A–Z</a></li><li><a href="/cam-nang/mua-hoa-man-moc-chau">Kinh nghiệm đi Mộc Châu mùa hoa mận</a></li><li><a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xe Limousine Hà Nội – Mộc Châu</a></li></ul>${hydrate}`;
-  const file=path.join(root,'public','cam-nang',slug+'.html');
-  await mkdir(path.dirname(file),{recursive:true});
-  await writeFile(file,shell({title,description,pathname,image,body,type:'Article'}),'utf8');
-  pages.push(pathname);
+const coreServiceLinks = [
+  '<li><a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xe Limousine Hà Nội – Mộc Châu</a></li>',
+  '<li><a href="/dich-vu/xe-ghep-ha-noi-moc-chau">Xe ghép Hà Nội – Mộc Châu</a></li>',
+  '<li><a href="/dich-vu/bao-xe-rieng-ha-noi-moc-chau">Bao xe riêng Hà Nội – Mộc Châu</a></li>'
+].join("");
+const articlePaths = [];
+for (const article of articles) {
+  const slug = article.slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(article.slug) ? article.slug : slugs[article.id] || article.id;
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) continue;
+  const pathname = "/cam-nang/" + slug;
+  const url = base + pathname;
+  const title = article.seoTitle || article.title;
+  const description = article.metaDescription || article.excerpt || "";
+  const image = photos[article.id] || article.imageUrl || "/og-mocchau-1200x630.jpg";
+  const imageAlt = article.imageAlt || article.title;
+  const published = dateIso(article.date);
+  const modified = dateIso(article.updatedAt);
+  const graph = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Article",
+        "@id": url + "#article",
+        headline: article.title,
+        name: title,
+        description,
+        image: [image.startsWith("http") ? image : base + image],
+        mainEntityOfPage: url,
+        inLanguage: "vi-VN",
+        author: { "@type": "Organization", name: "Xe Đi Mộc Châu" },
+        publisher: { "@type": "Organization", name: "Xe Đi Mộc Châu – QT Limousine", url: base },
+        ...(published ? { datePublished: published } : {}),
+        ...(modified ? { dateModified: modified } : {})
+      },
+      breadcrumb([
+        { name: "Trang chủ", url: base + "/" },
+        { name: "Cẩm nang du lịch", url: base + "/cam-nang" },
+        { name: article.title, url }
+      ], url)
+    ]
+  };
+  const crumbs = breadcrumbHtml([
+    { name: "Trang chủ", url: base + "/" },
+    { name: "Cẩm nang du lịch", url: base + "/cam-nang" },
+    { name: article.title }
+  ]);
+  const body = '<article>' + crumbs + '<p class="eyebrow">Cẩm nang du lịch Mộc Châu · ' + escapeHtml(article.categoryLabel || "Kinh nghiệm") +
+    '</p><h1>' + escapeHtml(article.title) + '</h1><p class="lead">' + escapeHtml(article.excerpt) + '</p>' +
+    '<figure><img src="' + escapeHtml(image) + '" width="1200" height="630" alt="' + escapeHtml(imageAlt) + '" fetchpriority="high"><figcaption>' + escapeHtml(imageAlt) + '</figcaption></figure>' +
+    '<div class="note">Thông tin về mùa hoa, giờ mở cửa, giá vé, đường đi và tình trạng điểm tham quan có thể thay đổi. Hãy kiểm tra với đơn vị cung cấp hoặc người quản lý điểm đến trước khi khởi hành.</div>' +
+    '<div class="article-body">' + articleBody(article.content) + '</div>' +
+    '<div class="cta"><div><strong>Đang lên kế hoạch đi Mộc Châu?</strong><p>Tra cứu phương tiện, ngày đi và điểm đón trả trước khi chốt chuyến.</p></div><a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xem dịch vụ xe</a><a class="secondary" href="/dich-vu">Tất cả dịch vụ</a></div>' +
+    '<h2>Dịch vụ di chuyển liên quan</h2><ul>' + coreServiceLinks + '</ul>' +
+    '<p><a href="/cam-nang">Xem toàn bộ cẩm nang du lịch Mộc Châu</a></p></article>';
+  const html = shell({ title, description, pathname, image, body, graph, type: "article" });
+  const file = path.join(root, "public", "cam-nang", slug + ".html");
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, html, "utf8");
+  articlePaths.push({ path: pathname, lastmod: modified ? modified.slice(0, 10) : "" });
 }
-const servicePages=[
- {slug:'xe-limousine-ha-noi-moc-chau',name:'Xe Limousine Hà Nội – Mộc Châu',lead:'Tìm chuyến xe phù hợp, tham khảo lịch khởi hành và đặt vé QT Limousine trực tuyến.',details:[
- 'Tuyến Hà Nội – Mộc Châu phù hợp với khách muốn lên kế hoạch du lịch, thăm gia đình hoặc di chuyển công tác. Trên website, bạn có thể chọn chiều đi, ngày khởi hành, điểm đón trả và tìm chuyến đang nhận đặt.',
- 'Trước khi xác nhận, hãy kiểm tra thời gian xuất phát, số người, hành lý và tổng chi phí hiển thị trong quá trình đặt. Nếu có yêu cầu đưa đón đặc biệt, bạn có thể liên hệ QT Limousine để được kiểm tra khả năng phục vụ.',
- 'Nên đặt sớm nếu đi vào cuối tuần hoặc dịp hoa nở đông khách. Khi kế hoạch thay đổi, hãy trao đổi trực tiếp với nhà xe về điều kiện điều chỉnh hoặc hoàn hủy vé trước khi thực hiện.'
- ]},
- {slug:'xe-ghep-ha-noi-moc-chau',name:'Xe ghép Hà Nội – Mộc Châu',lead:'Tham khảo lựa chọn di chuyển bằng xe ghép và so sánh với Limousine theo nhu cầu.',details:[
- 'Xe ghép là lựa chọn để cân nhắc khi bạn muốn đi Mộc Châu với nhóm nhỏ, mang ít hành lý hoặc cần khung giờ thuận tiện. Lịch xe và chỗ trống thay đổi theo ngày.',
- 'Khi tìm xe ghép, cần xác nhận rõ tuyến đường, địa điểm đón trả, thời gian khởi hành và khoản phí được công bố. Không nên chỉ so sánh giá cơ bản mà bỏ qua chi phí di chuyển từ điểm trả về nơi lưu trú.',
- 'Bạn cũng có thể kiểm tra lịch xe Limousine trên cùng website để chọn phương tiện hợp lý với số người và ngân sách.'
- ]},
- {slug:'thue-xe-may-moc-chau',name:'Thuê xe máy Mộc Châu',lead:'Tìm hiểu cách nhận xe, kiểm tra giấy tờ và lên kế hoạch di chuyển tại Mộc Châu.',details:[
- 'Xe máy phù hợp khi bạn muốn chủ động khám phá các cung đường gần nơi ở và tự sắp xếp thời gian. Hãy cân nhắc tình trạng đường, thời tiết, kinh nghiệm lái xe đèo và quãng đường thực tế.',
- 'Trước khi thuê xe, hãy hỏi rõ loại xe, giá thuê theo thời gian, nơi nhận trả, giấy tờ cần thiết, chính sách nhiên liệu và cách xử lý khi xe gặp sự cố. Kiểm tra phanh, lốp, đèn và mũ bảo hiểm khi nhận xe.',
- 'Website Xe Đi Mộc Châu có mục gửi yêu cầu thuê xe máy. Sau khi gửi, cần chờ nhân viên xác nhận tình trạng xe và điều kiện thuê.'
- ]},
- {slug:'taxi-du-lich-moc-chau',name:'Taxi & Xe du lịch Mộc Châu',lead:'Tìm xe có lái tại Mộc Châu cho nhóm bạn, gia đình hoặc lịch trình tham quan.',details:[
- 'Khi đi theo nhóm có trẻ nhỏ, người lớn tuổi hoặc muốn tham quan nhiều địa điểm trong ngày, taxi và xe du lịch có lái là phương án đáng cân nhắc.',
- 'Bạn nên ghi rõ số khách, hành lý, điểm đón trả, các điểm muốn đến, thời gian sử dụng xe và yêu cầu đặc biệt. Giá thuê cần được xác nhận cho đúng lịch trình, tránh hiểu nhầm một chiều và khứ hồi.',
- 'Mục dịch vụ trên website cho phép gửi yêu cầu để QT Limousine liên hệ tư vấn. Việc gửi biểu mẫu không đồng nghĩa phương tiện đã được xác nhận sẵn sàng.'
- ]}
+const servicePaths = [];
+for (const service of services) {
+  const pathname = "/dich-vu/" + service.slug;
+  const url = base + pathname;
+  const image = "/og-mocchau-1200x630.jpg";
+  const graph = {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebPage",
+        "@id": url + "#webpage",
+        name: service.title,
+        description: service.description,
+        url,
+        inLanguage: "vi-VN",
+        mainEntity: { "@id": url + "#service" },
+        breadcrumb: { "@id": url + "#breadcrumb" }
+      },
+      {
+        "@type": "Service",
+        "@id": url + "#service",
+        name: service.name,
+        serviceType: service.serviceType,
+        description: service.description,
+        url,
+        provider: orgRef,
+        areaServed: service.areaServed.map(name => ({ "@type": "Place", name }))
+      },
+      breadcrumb([
+        { name: "Trang chủ", url: base + "/" },
+        { name: "Dịch vụ xe", url: base + "/dich-vu" },
+        { name: service.name, url }
+      ], url)
+    ]
+  };
+  const crumbs = breadcrumbHtml([
+    { name: "Trang chủ", url: base + "/" },
+    { name: "Dịch vụ xe", url: base + "/dich-vu" },
+    { name: service.name }
+  ]);
+  const sections = service.sections.map(section => "<section><h2>" + escapeHtml(section.heading) + "</h2>" +
+    section.paragraphs.map(text => "<p>" + escapeHtml(text) + "</p>").join("") + "</section>").join("");
+  const faqs = service.faqs.map(faq => '<details class="faq"><summary>' + escapeHtml(faq.question) + '</summary><p>' + escapeHtml(faq.answer) + "</p></details>").join("");
+  const bookingHref = service.slug.includes("bao-xe") || service.slug.includes("thue-xe-may") || service.slug.includes("taxi") ? "https://zalo.me/0971050324" : "/?dat-xe=1";
+  const bookingLabel = bookingHref.startsWith("https:") ? "Nhắn Zalo để được tư vấn" : "Tra cứu chuyến & đặt vé";
+  const body = '<article>' + crumbs + '<p class="eyebrow">Dịch vụ di chuyển · Hà Nội và Mộc Châu</p><h1>' + escapeHtml(service.name) +
+    '</h1><p class="lead">' + escapeHtml(service.intro) + '</p>' + sections +
+    '<div class="cta"><div><strong>Cần tư vấn cho chuyến đi?</strong><p>Liên hệ QT Limousine để kiểm tra lịch, điểm đón trả và phương án phù hợp.</p></div><a href="' + bookingHref + '" rel="noopener">' + bookingLabel + '</a><a class="secondary" href="tel:0971050324">Gọi 0971 050 324</a></div>' +
+    '<section><h2>Câu hỏi thường gặp</h2>' + faqs + '</section><h2>Khám phá thêm</h2><ul>' + coreServiceLinks +
+    '<li><a href="/cam-nang/kinh-nghiem-du-lich-moc-chau-tu-tuc">Kinh nghiệm du lịch Mộc Châu tự túc</a></li><li><a href="/cam-nang">Tất cả cẩm nang du lịch</a></li></ul></article>';
+  const html = shell({ title: service.title, description: service.description, pathname, image, body, graph });
+  const file = path.join(root, "public", "dich-vu", service.slug + ".html");
+  await mkdir(path.dirname(file), { recursive: true });
+  await writeFile(file, html, "utf8");
+  servicePaths.push({ path: pathname, lastmod: "" });
+}
+function hubGraph(pathname, title, description, items) {
+  const url = base + pathname;
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "CollectionPage", "@id": url + "#page", name: title, description, url, inLanguage: "vi-VN", mainEntity: { "@type": "ItemList", itemListElement: items.map((item, index) => ({ "@type": "ListItem", position: index + 1, name: item.name, url: base + item.path })) } },
+      breadcrumb([{ name: "Trang chủ", url: base + "/" }, { name: title, url }], url)
+    ]
+  };
+}
+const guideItems = articles.map(article => ({
+  name: article.title,
+  path: "/cam-nang/" + (article.slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(article.slug) ? article.slug : slugs[article.id] || article.id),
+  description: article.metaDescription || article.excerpt || "",
+  category: article.categoryLabel || "Cẩm nang"
+}));
+const guideDescription = "Cẩm nang du lịch Mộc Châu: kinh nghiệm tự túc, địa điểm check-in, mùa hoa, săn mây, ẩm thực, lưu trú và cách lên lịch trình.";
+const guideBody = '<section class="hub">' + breadcrumbHtml([{ name: "Trang chủ", url: base + "/" }, { name: "Cẩm nang du lịch" }]) +
+  '<p class="eyebrow">Kinh nghiệm và thông tin điểm đến</p><h1>Cẩm nang du lịch Mộc Châu</h1><p class="lead">' + escapeHtml(guideDescription) +
+  '</p><p>Chọn bài viết theo nhu cầu: chuẩn bị chuyến đi, tìm địa điểm tham quan, xem mùa hoa, chọn chỗ ở, ăn uống hoặc di chuyển an toàn. Thông tin có thể thay đổi theo mùa và thời tiết; hãy kiểm tra lại trước ngày đi.</p><div class="cards">' +
+  guideItems.map(item => '<a class="card" href="' + escapeHtml(item.path) + '"><p class="meta">' + escapeHtml(item.category) + '</p><h2>' + escapeHtml(item.name) + '</h2><p>' + escapeHtml(item.description) + '</p></a>').join("") +
+  '</div><div class="cta"><div><strong>Đã có ngày đi Mộc Châu?</strong><p>Kiểm tra phương tiện và điểm đón trả trước khi lên lịch trình.</p></div><a href="/dich-vu">Xem dịch vụ xe</a></div></section>';
+const guideHub = shell({
+  title: "Cẩm Nang Du Lịch Mộc Châu | Kinh Nghiệm, Địa Điểm & Mùa Hoa",
+  description: guideDescription,
+  pathname: "/cam-nang",
+  image: "/mocchau-hero-v5.jpg",
+  body: guideBody,
+  graph: hubGraph("/cam-nang", "Cẩm nang du lịch Mộc Châu", guideDescription, guideItems)
+});
+await mkdir(path.join(root, "public", "cam-nang"), { recursive: true });
+await writeFile(path.join(root, "public", "cam-nang", "index.html"), guideHub, "utf8");
+const serviceItems = services.map(service => ({
+  name: service.name,
+  path: "/dich-vu/" + service.slug,
+  description: service.description
+}));
+const serviceDescription = "Các lựa chọn di chuyển của Xe Đi Mộc Châu: Limousine, xe ghép, bao xe riêng, thuê xe máy và xe du lịch có lái.";
+const serviceBody = '<section class="hub">' + breadcrumbHtml([{ name: "Trang chủ", url: base + "/" }, { name: "Dịch vụ xe" }]) +
+  '<p class="eyebrow">Dịch vụ di chuyển</p><h1>Dịch vụ xe đi Mộc Châu</h1><p class="lead">' + escapeHtml(serviceDescription) +
+  '</p><p>Chọn loại phương tiện theo số người, hành lý, điểm đón trả và lịch trình. Với dịch vụ cần báo giá hoặc kiểm tra phương tiện, hãy chờ QT Limousine xác nhận trước khi chốt.</p><div class="cards">' +
+  serviceItems.map(item => '<a class="card" href="' + escapeHtml(item.path) + '"><h2>' + escapeHtml(item.name) + '</h2><p>' + escapeHtml(item.description) + '</p></a>').join("") +
+  '</div><div class="cta"><div><strong>Chưa biết chọn phương án nào?</strong><p>Gửi lịch trình, số người và điểm đón trả để được tư vấn.</p></div><a href="https://zalo.me/0971050324" rel="noopener">Nhắn Zalo</a><a class="secondary" href="tel:0971050324">Gọi nhà xe</a></div></section>';
+const serviceHub = shell({
+  title: "Dịch Vụ Xe Đi Mộc Châu | Limousine, Xe Ghép & Bao Xe Riêng",
+  description: serviceDescription,
+  pathname: "/dich-vu",
+  image: "/og-mocchau-1200x630.jpg",
+  body: serviceBody,
+  graph: hubGraph("/dich-vu", "Dịch vụ xe đi Mộc Châu", serviceDescription, serviceItems)
+});
+await mkdir(path.join(root, "public", "dich-vu"), { recursive: true });
+await writeFile(path.join(root, "public", "dich-vu", "index.html"), serviceHub, "utf8");
+const sitemapEntries = [
+  { path: "/", lastmod: "" },
+  { path: "/cam-nang", lastmod: "" },
+  { path: "/dich-vu", lastmod: "" },
+  ...servicePaths,
+  ...articlePaths
 ];
-for(const item of servicePages){
- const pathname='/dich-vu/'+item.slug;
- const title=item.name+' | QT Limousine – Xe Đi Mộc Châu';
- const description=item.lead;
- const body=`<p class="eyebrow">Dịch vụ di chuyển tại Mộc Châu</p><h1>${escapeHtml(item.name)}</h1><p class="lead">${escapeHtml(item.lead)}</p>${item.details.map(s=>'<p>'+escapeHtml(s)+'</p>').join('')}${cta()}<h2>Cẩm nang hữu ích trước chuyến đi</h2><p><a href="/cam-nang/kinh-nghiem-du-lich-moc-chau-tu-tuc">Xem kinh nghiệm du lịch Mộc Châu tự túc</a> và <a href="/cam-nang/dia-diem-check-in-moc-chau">gợi ý những điểm tham quan đáng cân nhắc</a>.</p>`;
- const file=path.join(root,'public','dich-vu',item.slug+'.html');
- await mkdir(path.dirname(file),{recursive:true});
- await writeFile(file,shell({title,description,pathname,image:'/og-mocchau-1200x630.jpg',body}),'utf8');
- pages.push(pathname);
-}
-const sitemap=`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`+
- ['',...pages].map(p=>`  <url><loc>${base+p||base+'/'}${p?'':'/'}</loc></url>`).join('\n')+
- '\n</urlset>\n';
-// Dynamic sitemap is served by the CMS API; do not generate a stale static sitemap.
-console.log(`Generated ${pages.length} static SEO pages and sitemap with verified public URLs.`);
+const xmlEscape = value => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+  sitemapEntries.map(item => "  <url><loc>" + xmlEscape(base + item.path) + "</loc>" + (item.lastmod ? "<lastmod>" + item.lastmod + "</lastmod>" : "") + "</url>").join("\n") +
+  "\n</urlset>\n";
+await writeFile(path.join(root, "public", "sitemap.xml"), sitemap, "utf8");
+console.log("Generated " + articlePaths.length + " editorial pages, " + servicePaths.length + " service pages, two content hubs and sitemap.");
