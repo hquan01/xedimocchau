@@ -267,6 +267,7 @@ const sitemapEntries = [
   { path: "/", lastmod: "" },
   { path: "/cam-nang", lastmod: "" },
   { path: "/dich-vu", lastmod: "" },
+  { path: "/ban-do-du-lich/", lastmod: "" },
   ...servicePaths,
   ...articlePaths
 ];

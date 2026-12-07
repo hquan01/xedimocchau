@@ -2492,7 +2492,7 @@ bookingRouter.get("/map/seo-sitemap",async(req,res)=>{
   const {articles,complete}=await seoArticles(req);
   if(!complete)return res.status(503).set("Cache-Control","no-store").send("Sitemap migration pending");
   const entries:Array<{path:string;lastmod?:string}>=[
-   {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},
+   {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},{path:"/ban-do-du-lich/"},
    ...SEO_SERVICE_PAGES.map(page=>({path:"/dich-vu/"+page.slug})),
    ...articles.map(a=>({path:"/cam-nang/"+seoSlug(a),lastmod:seoDate(a.updatedAt).slice(0,10)}))
   ];
