@@ -2045,6 +2045,8 @@ bookingRouter.post("/admin/bookings/charter-issue",async(req:Request,res:Respons
    if(b.charterQuoteStatus==="accepted"&&b.ticketCode)return b;
    if(b.charterQuoteStatus!=="customer_accepted"||b.charterArchivedAt||b.ticketCode||b.status==="cancelled"||!(Number(b.charterQuoteAmount)>0))throw Object.assign(Error("Khách chưa đồng ý báo giá hoặc yêu cầu đã hủy."),{statusCode:409});
    const now=Date.now(),iso=new Date(now).toISOString();
+   // Link issued charter tickets only to a unique member with a server-verified phone.
+   b.userId=b.userId||resolveVerifiedGuestOwner(store,b.passengerPhone)||undefined;
    b.ticketCode=generateNextTicketCode(store,now);b.totalPrice=Math.round(Number(b.charterQuoteAmount));b.baseFareAmount=b.totalPrice;
    b.requiredDepositAmount=Math.round(b.totalPrice*0.5);b.depositAmount=0;b.status="awaiting_payment";b.charterQuoteStatus="accepted";
    delete b.holdExpiresAt;b.lookupToken=b.lookupToken||randomBytes(16).toString("hex");
