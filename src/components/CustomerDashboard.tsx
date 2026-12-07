@@ -47,7 +47,7 @@ import {normalizeVietnamPhone,rememberPhoneEmail} from "../lib/simpleAuth";
 import { getBookingStatusMeta, isHoldExpired, normalizeBookingStatus } from "../lib/bookingStatus";
 import { evaluateCancelPolicy } from "../lib/cancelPolicy";
 import { getCustomerTripReminders } from "../lib/tripReminders";
-import { requestPassengerChangeApi, saveMemberProfileApi,lookupBookingsApi } from "../lib/bookingApi";
+import { requestPassengerChangeApi, saveMemberProfileApi,lookupBookingsApi,fetchMyBookingsApi } from "../lib/bookingApi";
 import { STATIC_BANK_INFO } from "../lib/vietqrStatic";
 import MemberPushPanel from "./MemberPushPanel";
 import CharterQuoteActions from "./CharterQuoteActions";
@@ -91,6 +91,28 @@ export default function CustomerDashboard({
   const [activeSubTab, setActiveSubTab] = useState<
     "profile" | "bookings" | "wallet" | "benefits"
   >("profile");
+
+  // The server endpoint returns only tickets owned by this authenticated member
+  // (UID or server-verified phone). This also recovers older Admin-created tickets
+  // that were saved before the member UID was attached.
+  const [serverMemberBookings, setServerMemberBookings] = useState<Booking[]>([]);
+  useEffect(() => {
+    let active = true;
+    const loadMemberBookings = async () => {
+      try {
+        const result = await fetchMyBookingsApi();
+        if (active) setServerMemberBookings(result.bookings || []);
+      } catch (error) {
+        console.warn("Could not refresh member tickets from the booking server.", error);
+      }
+    };
+    void loadMemberBookings();
+    const timer = window.setInterval(() => void loadMemberBookings(), 30000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [currentUser.id]);
 
   const [wallet,setWallet]=useState<MemberWalletView|null>(null);
   const [walletError,setWalletError]=useState("");
@@ -298,10 +320,17 @@ export default function CustomerDashboard({
     );
   }
 
-  // Filter local user bookings
-  const userBookings = bookings.filter(b =>
-    b.userId === currentUser.id
-  );
+  // Merge local account tickets with the authenticated server-side ticket list.
+  // Server results may include legacy tickets matched through a verified phone.
+  const userBookings = useMemo(() => {
+    const merged = new Map<string, Booking>();
+    bookings.filter((booking) => booking.userId === currentUser.id)
+      .forEach((booking) => merged.set(booking.id, booking));
+    serverMemberBookings.forEach((booking) => merged.set(booking.id, booking));
+    return [...merged.values()].sort((a, b) =>
+      (b.bookingDate || "").localeCompare(a.bookingDate || "")
+    );
+  }, [bookings, serverMemberBookings, currentUser.id]);
 
   const [hiddenHistory,setHiddenHistory]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem("member-hidden:"+currentUser.id)||"[]")}catch{return []}});
   const [showHidden,setShowHidden]=useState(false);

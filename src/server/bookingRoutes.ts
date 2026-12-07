@@ -2106,6 +2106,9 @@ bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Re
       const booking: Booking = {
         id, ticketCode, type, bookingDate: nowIso, travelDate, departureTime,
         routeSelection: type === "private_charter" ? "CUSTOM" : routeSelection || "Hà Nội ➔ Mộc Châu",
+        // Link an Admin-created ticket to exactly one existing member whose phone
+        // has already been verified. Ambiguous or unverified numbers stay unlinked.
+        userId: resolveVerifiedGuestOwner(store, passengerPhone) || undefined,
         passengerName, passengerPhone, passengerEmail: "",
         pickupPoint, dropoffPoint, totalPrice,
         requiredDepositAmount: Math.round(totalPrice * 0.5),
@@ -2138,8 +2141,16 @@ bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Re
       return booking;
     });
     void mirrorBookingToFirestore(created);
-    try { await sendMemberBookingPush([created],"Nhà xe đã tạo vé cho bạn","Mở trang chủ, chọn Tra cứu vé và nhập mã vé cùng số điện thoại để xem chi tiết."); } catch {}
-    return res.status(201).json({success:true,booking:created});
+    try {
+      await sendMemberBookingPush(
+        [created],
+        "Nhà xe đã tạo vé cho bạn",
+        created.userId
+          ? "Vé đã được liên kết với tài khoản hội viên. Mở mục Vé & Tài khoản để xem chi tiết."
+          : "Bạn có thể tra cứu vé bằng mã vé và số điện thoại. Nếu đã có tài khoản, hãy xác minh số điện thoại để tự động liên kết vé."
+      );
+    } catch {}
+    return res.status(201).json({success:true,booking:created,memberLinked:Boolean(created.userId)});
   } catch (err:any) {
     return res.status(Number(err?.statusCode)||500).json({error:err?.message||"Không tạo được vé."});
   }
