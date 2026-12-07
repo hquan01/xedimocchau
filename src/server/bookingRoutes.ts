@@ -1998,15 +1998,19 @@ bookingRouter.post("/admin/bookings/charter-manage",async(req:Request,res:Respon
    if(action==="archive"){b.charterArchivedAt=now;note+=(note?" ":"")+"Chuyển yêu cầu vào lưu trữ.";}
    if(!note)return b;
   }else{
-   if(issued||closed||b.charterArchivedAt)throw Object.assign(Error("Chỉ sửa lịch trình yêu cầu chưa phát hành và còn hiệu lực."),{statusCode:409});
+   if(closed||b.charterArchivedAt)throw Object.assign(Error("Chỉ sửa yêu cầu/vé còn hiệu lực."),{statusCode:409});
+   if(issued&&Object.keys(patch||{}).some(k=>["travelDate","departureTime","charterVehicle"].includes(k)))throw Object.assign(Error("Vé đã phát hành: chỉ được sửa tên khách, điểm đón/trả và ghi chú tại mục này. Muốn đổi ngày/giờ/loại xe, hãy xử lý đổi chuyến trong Quản lý vé."),{statusCode:409});
    if(Number(b.depositAmount)>0||b.paymentReported)throw Object.assign(Error("Cần đối soát thanh toán trước khi sửa."),{statusCode:409});
    const changed:string[]=[];
    for(const k of fields){if(!Object.hasOwn(patch,k))continue;if((b[k]||"")!==expected[k])throw Object.assign(Error("Dữ liệu đã thay đổi. Tải lại trước khi sửa."),{statusCode:409});const next=patch[k].trim();if((b[k]||"")!==next){b[k]=next;changed.push(k)}}
    if(!changed.length)return b;
-   if(changed.includes("charterVehicle"))b.seatCount=/limousine/i.test(b.charterVehicle||"")?11:Number(b.charterVehicle?.match(/(16|7|4)/)?.[1]||4);
-   // Any changed itinerary requires a new quote/consent. Never silently reuse the customer's acceptance.
-   b.charterQuoteStatus="pending_quote";b.charterQuoteAmount=0;b.charterQuoteMessage="";b.charterQuoteSentAt="";b.charterQuoteAcceptedAt="";
-   note="Nhà xe sửa yêu cầu ("+changed.join(", ")+"); báo giá cũ hết hiệu lực, cần gửi báo giá mới.";
+   if(!issued){
+    if(changed.includes("charterVehicle"))b.seatCount=/limousine/i.test(b.charterVehicle||"")?11:Number(b.charterVehicle?.match(/(16|7|4)/)?.[1]||4);
+    b.charterQuoteStatus="pending_quote";b.charterQuoteAmount=0;b.charterQuoteMessage="";b.charterQuoteSentAt="";b.charterQuoteAcceptedAt="";
+    note="Nhà xe sửa yêu cầu ("+changed.join(", ")+"); báo giá cũ hết hiệu lực, cần gửi báo giá mới.";
+   }else{
+    note="Admin chỉnh sửa thông tin vé đã phát hành ("+changed.join(", ")+"); giữ nguyên mã vé, giá, cọc, trạng thái và lịch sử thanh toán.";
+   }
   }
   b.statusHistory=appendStatusHistory(b.statusHistory,{status:b.status,at:now,by:admin.email||admin.uid,note});
   appendAuditLog(store,{actor:admin.email||admin.uid,action:"Quản lý yêu cầu bao xe",target:b.charterRequestCode||b.id,status:"success",detail:note});
