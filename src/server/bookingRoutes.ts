@@ -4326,20 +4326,17 @@ function siteAnalyticsDevice(userAgent: string): "mobile" | "tablet" | "desktop"
   return "desktop";
 }
 function siteAnalyticsSalt(): string {
-  return process.env.SITE_ANALYTICS_HASH_SALT?.trim() || process.env.CONTENT_METRICS_HASH_SALT?.trim() || "";
+  return process.env.SITE_ANALYTICS_HASH_SALT?.trim() || process.env.CONTENT_METRICS_HASH_SALT?.trim() || process.env.ADMIN_SESSION_SECRET?.trim() || process.env.GITHUB_SESSION_SECRET?.trim() || "";
 }
 async function cleanupExpiredSiteAnalytics(db: any): Promise<void> {
   if (Date.now() - siteAnalyticsCleanupAt < 6 * 60 * 60 * 1000) return;
   siteAnalyticsCleanupAt = Date.now();
   try {
     const now = new Date();
-    const [oldVisitors, oldLive] = await Promise.all([
-      db.collection("site_analytics_visitor_days").where("expiresAt", "<=", now).limit(100).get(),
-      db.collection("site_analytics_live").where("expiresAt", "<=", now).limit(100).get()
-    ]);
+    const oldVisitors = await db.collection("site_analytics_visitor_days").where("expiresAt", "<=", now).limit(100).get();
     const batch = db.batch();
     let count = 0;
-    for (const doc of [...oldVisitors.docs, ...oldLive.docs]) { batch.delete(doc.ref); count++; }
+    for (const doc of oldVisitors.docs) { batch.delete(doc.ref); count++; }
     if (count) await batch.commit();
   } catch (error) {
     console.warn("[SiteAnalytics] Cleanup deferred:", error instanceof Error ? error.message : "unknown");
@@ -4367,8 +4364,6 @@ bookingRouter.post("/site-analytics/track", async (req: Request, res: Response) 
   const device = siteAnalyticsDevice(userAgent);
   const dailyRef = services.db.collection("site_analytics_daily").doc(day);
   const visitorRef = services.db.collection("site_analytics_visitor_days").doc(day + "_" + visitorHash);
-  const liveRef = services.db.collection("site_analytics_live").doc(visitorHash);
-
   try {
     await services.db.runTransaction(async (tx: any) => {
       const [visitorSnapshot, dailySnapshot] = await Promise.all([tx.get(visitorRef), tx.get(dailyRef)]);
@@ -4380,6 +4375,16 @@ bookingRouter.post("/site-analytics/track", async (req: Request, res: Response) 
       else pages["__other__"] = Math.max(0, Number(pages["__other__"]) || 0) + 1;
       const sources: Record<string, number> = { ...(current.sources || {}) };
       const devices: Record<string, number> = { ...(current.devices || {}) };
+      const now = Date.now();
+      const activeVisitors: Record<string, number> = {};
+      for (const [key, value] of Object.entries(current.activeVisitors || {})) {
+        const lastSeen = Number(value) || 0;
+        if (lastSeen >= now - 5 * 60 * 1000) activeVisitors[key] = lastSeen;
+      }
+      activeVisitors[visitorHash] = now;
+      const cappedActiveVisitors = Object.fromEntries(
+        Object.entries(activeVisitors).sort((a, b) => b[1] - a[1]).slice(0, 1500)
+      );
       if (isNewVisitor) {
         sources[source] = Math.max(0, Number(sources[source]) || 0) + 1;
         devices[device] = Math.max(0, Number(devices[device]) || 0) + 1;
@@ -4389,12 +4394,9 @@ bookingRouter.post("/site-analytics/track", async (req: Request, res: Response) 
         day,
         pageViews: Math.max(0, Number(current.pageViews) || 0) + 1,
         uniqueVisitors: Math.max(0, Number(current.uniqueVisitors) || 0) + (isNewVisitor ? 1 : 0),
-        pages, sources, devices, updatedAt: new Date().toISOString()
+        pages, sources, devices, activeVisitors: cappedActiveVisitors, updatedAt: new Date().toISOString()
       }, { merge: true });
     });
-    try {
-      await liveRef.set({ lastSeenAt: new Date(), expiresAt: new Date(Date.now() + 10 * 60 * 1000) }, { merge: true });
-    } catch { /* Online count is optional; page-view totals have already been recorded. */ }
     void cleanupExpiredSiteAnalytics(services.db);
     return res.status(204).end();
   } catch (error) {
@@ -4415,10 +4417,7 @@ bookingRouter.get("/admin/site-analytics", async (req: Request, res: Response) =
   try {
     const today = siteAnalyticsDayKey();
     const start = shiftSiteAnalyticsDay(today, -(days - 1));
-    const [dailySnapshot, onlineSnapshot] = await Promise.all([
-      services.db.collection("site_analytics_daily").where("day", ">=", start).orderBy("day", "asc").limit(days).get(),
-      services.db.collection("site_analytics_live").where("lastSeenAt", ">=", new Date(Date.now() - 5 * 60 * 1000)).limit(500).get()
-    ]);
+    const dailySnapshot = await services.db.collection("site_analytics_daily").where("day", ">=", start).orderBy("day", "asc").limit(days).get();
     const stored = new Map<string, any>(dailySnapshot.docs.map((doc: any) => [doc.id, doc.data()]));
     const daily = Array.from({ length: days }, (_, index) => {
       const day = shiftSiteAnalyticsDay(start, index);
@@ -4438,13 +4437,15 @@ bookingRouter.get("/admin/site-analytics", async (req: Request, res: Response) =
       for (const [key, value] of Object.entries(row.pages || {})) pages[key] = (pages[key] || 0) + Math.max(0, Number(value) || 0);
     }
     const todayRow = daily.find(row => row.day === today) || { day: today, pageViews: 0, uniqueVisitors: 0 };
+    const todayStored = stored.get(today) || {};
+    const onlineNow = Object.values(todayStored.activeVisitors || {}).filter((lastSeen: any) => Number(lastSeen) >= Date.now() - 5 * 60 * 1000).length;
     const topPages = Object.entries(pages).filter(([path]) => path !== "__other__")
       .map(([path, views]) => ({ path, views })).sort((a, b) => b.views - a.views).slice(0, 10);
     void cleanupExpiredSiteAnalytics(services.db);
     return res.json({
       enabled: true, periodDays: days, timezone: "Asia/Ho_Chi_Minh", today,
       todayStats: { pageViews: todayRow.pageViews, uniqueVisitors: todayRow.uniqueVisitors },
-      totals, onlineNow: onlineSnapshot.size, daily, sources, devices, topPages,
+      totals, onlineNow, daily, sources, devices, topPages,
       generatedAt: new Date().toISOString()
     });
   } catch (error) {
