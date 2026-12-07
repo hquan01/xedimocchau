@@ -753,7 +753,7 @@ export default function OperatorPanel({
       const seatOrRooms = (b.type === "limousine" || b.type === "shared_car")
         ? (b.seatNumbers?.join("; ") || `${b.seatCount || 1} ghế`)
         : b.type === "private_charter"
-        ? `Nguyên xe (${b.seatCount || "7"} chỗ)`
+        ? "Bao nguyên xe · " + (b.charterVehicle || "Xe riêng")
         : `${b.roomTypeName} (${b.roomQuantity} phòng)`;
       const route = (b.type === "limousine" || b.type === "shared_car") ? b.routeSelection : b.type === "private_charter" ? `${b.pickupPoint} - ${b.dropoffPoint}` : `${b.accommodationName}`;
       const serviceType = b.type === "limousine" ? "Xe Limousine VIP" : b.type === "shared_car" ? "Xe Ghép 7 Chỗ" : b.type === "private_charter" ? "Thuê Xe Riêng" : "Combo Du Lịch";
@@ -1792,11 +1792,13 @@ export default function OperatorPanel({
                         <div className="flex justify-between text-stone-600 text-[11px]">
                           <span>Chỗ ngồi:</span>
                           <span className="font-bold text-emerald-800">
-                            {bk.type === "limousine"
-                              ? `Đặt ${bk.seatCount || bk.seatNumbers?.length || 1} ghế Limousine`
-                              : bk.seatNumbers && bk.seatNumbers.length > 0
-                                ? `Ghế: ${bk.seatNumbers.join(", ")}`
-                                : `${bk.seatCount || 1} chỗ`}
+                            {bk.type === "private_charter"
+                              ? "Bao nguyên xe · " + (bk.charterVehicle || "Xe riêng")
+                              : bk.type === "limousine"
+                                ? `Đặt ${bk.seatCount || bk.seatNumbers?.length || 1} ghế Limousine`
+                                : bk.seatNumbers && bk.seatNumbers.length > 0
+                                  ? `Ghế: ${bk.seatNumbers.join(", ")}`
+                                  : `${bk.seatCount || 1} chỗ`}
                           </span>
                         </div>
                         {bk.pickupPoint && (
@@ -2103,7 +2105,7 @@ export default function OperatorPanel({
                                           Ngày đi: <strong className="text-indigo-900 font-extrabold bg-indigo-50 px-1 py-0.5 rounded border border-indigo-200">{formatDisplayDate(bk.travelDate)}</strong> | Giờ: <strong className="text-stone-900 font-extrabold">{bk.departureTime || '-'}</strong>
                                         </p>
                                         <p className="text-[10px] text-indigo-700 font-bold">
-                                          Sức chứa: {bk.seatCount || "7"} chỗ
+                                          Loại xe / sức chứa: {bk.charterVehicle || "Xe riêng"}
                                         </p>
                                       </div>
                                     )}

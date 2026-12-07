@@ -2085,7 +2085,7 @@ bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Re
     if (!/^\d{4}-\d{2}-\d{2}$/.test(travelDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(departureTime)) return res.status(400).json({error:"Ngày đi hoặc giờ đi không hợp lệ."});
     if (!pickupPoint || !dropoffPoint || pickupPoint.length > 300 || dropoffPoint.length > 300) return res.status(400).json({error:"Vui lòng nhập điểm đón và điểm trả."});
     if (!Number.isSafeInteger(totalPrice) || totalPrice <= 0 || !Number.isSafeInteger(depositAmount) || depositAmount < 0 || depositAmount > totalPrice) return res.status(400).json({error:"Giá vé hoặc tiền cọc không hợp lệ."});
-    if (type !== "private_charter" && (!Number.isSafeInteger(seatCount) || seatCount < 1 || seatCount > 20)) return res.status(400).json({error:"Số lượng ghế không hợp lệ."});
+    if (!Number.isSafeInteger(seatCount) || seatCount < 1 || seatCount > 20) return res.status(400).json({error:"Số hành khách/ghế không hợp lệ."});
     if (type !== "private_charter" && seatNumbers.length && seatNumbers.length !== seatCount) return res.status(400).json({error:"Số ghế đã chọn phải khớp số lượng ghế."});
     if (paymentMethod === "bank_transfer" && depositAmount > 0 && !transactionCode) return res.status(400).json({error:"Vui lòng nhập mã giao dịch ngân hàng hoặc chọn tiền mặt."});
     const created = await withStoreLock((store) => {
@@ -2104,7 +2104,7 @@ bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Re
       const lookupToken = randomBytes(16).toString("hex");
       const isPaid = depositAmount > 0;
       const booking: Booking = {
-        id, ticketCode, type, bookingDate: nowIso, travelDate, departureTime,
+        id, ticketCode, userId: resolveVerifiedGuestOwner(store, passengerPhone), type, bookingDate: nowIso, travelDate, departureTime,
         routeSelection: type === "private_charter" ? "CUSTOM" : routeSelection || "Hà Nội ➔ Mộc Châu",
         passengerName, passengerPhone, passengerEmail: "",
         pickupPoint, dropoffPoint, totalPrice,

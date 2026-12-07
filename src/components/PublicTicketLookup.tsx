@@ -37,8 +37,11 @@ export default function PublicTicketLookup(){
      <p><b>Dịch vụ:</b> {b.type==="limousine"?"Xe Limousine":b.type==="shared_car"?"Xe ghép":b.type==="private_charter"?"Bao xe riêng":"Dịch vụ"}</p>
      <p><b>Ngày, giờ:</b> {b.travelDate} · {b.departureTime||"Theo hẹn"}</p>
      <p><b>Điểm đón:</b> {b.pickupPoint}</p><p><b>Điểm trả:</b> {b.dropoffPoint}</p>
-     <p><b>Số khách/ghế:</b> {b.seatCount||1}{b.seatNumbers?.length?" · "+b.seatNumbers.join(", "):""}</p>
-     {b.charterVehicle&&<p><b>Loại xe:</b> {b.charterVehicle}</p>}
+     {b.type==="private_charter" ? <>
+      <p><b>Hình thức:</b> Bao nguyên xe</p>
+      <p><b>Số hành khách dự kiến:</b> {b.seatCount||1} người</p>
+      {b.charterVehicle&&<p><b>Loại xe / sức chứa:</b> {b.charterVehicle}</p>}
+     </> : <p><b>Số lượng ghế:</b> {b.seatCount||1}{b.seatNumbers?.length?" · "+b.seatNumbers.join(", "):""}</p>}
     </div>
     <div className="grid grid-cols-3 gap-2 rounded-xl bg-stone-50 p-3 text-xs sm:text-sm"><div><span className="text-stone-500 block">Tổng tiền</span><b>{money(b.totalPrice)}</b></div><div><span className="text-stone-500 block">Đã cọc</span><b className="text-emerald-700">{money(b.depositAmount||b.actualAmountReceived||0)}</b></div><div><span className="text-stone-500 block">Còn lại</span><b className="text-red-700">{money(Math.max(0,b.totalPrice-(b.depositAmount||b.actualAmountReceived||0)))}</b></div></div>
     {b.notes&&<p className="text-xs text-stone-500"><b>Ghi chú:</b> {b.notes}</p>}

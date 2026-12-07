@@ -95,7 +95,7 @@ export default function CustomerDashboard({
   const [wallet,setWallet]=useState<MemberWalletView|null>(null);
   const [walletError,setWalletError]=useState("");
   const refreshWallet=async()=>{try{setWalletError("");setWallet(await fetchMemberWalletApi());}catch(e:any){setWalletError(e?.message||"Không tải được ví.");}};
-  useEffect(()=>{let live=true;setWallet(null);const load=async()=>{try{const w=await fetchMemberWalletApi();if(live){setWallet(w);setWalletError("");}}catch(e:any){if(live)setWalletError(e?.message||"Không tải được ví.");}};void load();const timer=window.setInterval(load,30000);return()=>{live=false;window.clearInterval(timer)}},[currentUser.id,activeSubTab]);
+  useEffect(()=>{if(activeSubTab!=="wallet")return;let live=true;setWallet(null);const load=async()=>{try{const w=await fetchMemberWalletApi();if(live){setWallet(w);setWalletError("");}}catch(e:any){if(live)setWalletError(e?.message||"Không tải được ví.");}};void load();return()=>{live=false}},[currentUser.id,activeSubTab]);
   // Profile form states
   const [profileName, setProfileName] = useState(currentUser.name);
   const [profileEmail, setProfileEmail] = useState(currentUser.email || "");
@@ -299,8 +299,10 @@ export default function CustomerDashboard({
   }
 
   // Filter local user bookings
+  const verifiedMemberPhone = currentUser.phoneVerifiedAt ? normalizeVietnamPhone(currentUser.phone || "") : null;
   const userBookings = bookings.filter(b =>
-    b.userId === currentUser.id
+    b.userId === currentUser.id ||
+    Boolean(verifiedMemberPhone && normalizeVietnamPhone(b.passengerPhone || "") === verifiedMemberPhone)
   );
 
   const [hiddenHistory,setHiddenHistory]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem("member-hidden:"+currentUser.id)||"[]")}catch{return []}});
@@ -911,14 +913,17 @@ export default function CustomerDashboard({
                                 <b>Điểm trả:</b> {bk.dropoffPoint}
                               </p>
                               <p>
-                                <b>Số lượng ghế:</b>{" "}
-                                <span className="font-extrabold text-emerald-700">{seatQty} ghế</span>
+                                <b>{bk.type === "private_charter" ? "Số hành khách dự kiến:" : "Số lượng ghế:"}</b>{" "}
+                                <span className="font-extrabold text-emerald-700">{bk.type === "private_charter" ? seatQty + " người" : seatQty + " ghế"}</span>
                                 {bk.seatNumbers && bk.seatNumbers.length > 0 && (
                                   <span className="ml-1 font-mono text-stone-500">
                                     ({bk.seatNumbers.join(", ")})
                                   </span>
                                 )}
                               </p>
+                              {bk.type === "private_charter" && bk.charterVehicle && (
+                                <p><b>Loại xe / sức chứa:</b> <span className="font-extrabold text-emerald-800">{bk.charterVehicle}</span> · Bao nguyên xe</p>
+                              )}
 
                               {((bk.pickupSurcharge || 0) > 0 || (bk.dropoffSurcharge || 0) > 0 || bk.needsManualSurchargeCheck) && (
                                 <p className="text-amber-800 font-semibold">
