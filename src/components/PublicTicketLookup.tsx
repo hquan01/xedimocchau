@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import type { Booking } from "../types";
 import { lookupBookingsApi } from "../lib/bookingApi";
+import { normalizeCharterVehicleLabel } from "../lib/bookingStatus";
 
 const money=(n:number)=>Math.max(0,Number(n)||0).toLocaleString("vi-VN")+"đ";
 const statusLabel=(s:string)=>({confirmed:"Đã xác nhận",completed:"Đã hoàn thành",awaiting_payment:"Chờ thanh toán",pending_admin_confirmation:"Chờ nhà xe đối chiếu",payment_invalid:"Cần kiểm tra thanh toán",cancelled:"Đã hủy",no_show:"Khách không đến"} as Record<string,string>)[s]||s;
@@ -40,7 +41,7 @@ export default function PublicTicketLookup(){
      {b.type==="private_charter" ? <>
       <p><b>Hình thức:</b> Bao nguyên xe</p>
       <p><b>Số hành khách dự kiến:</b> {b.seatCount||1} người</p>
-      {b.charterVehicle&&<p><b>Loại xe / sức chứa:</b> {b.charterVehicle}</p>}
+      {b.charterVehicle&&<p><b>Loại xe / sức chứa:</b> {normalizeCharterVehicleLabel(b.charterVehicle)}</p>}
      </> : <p><b>Số lượng ghế:</b> {b.seatCount||1}{b.seatNumbers?.length?" · "+b.seatNumbers.join(", "):""}</p>}
     </div>
     <div className="grid grid-cols-3 gap-2 rounded-xl bg-stone-50 p-3 text-xs sm:text-sm"><div><span className="text-stone-500 block">Tổng tiền</span><b>{money(b.totalPrice)}</b></div><div><span className="text-stone-500 block">Đã cọc</span><b className="text-emerald-700">{money(b.depositAmount||b.actualAmountReceived||0)}</b></div><div><span className="text-stone-500 block">Còn lại</span><b className="text-red-700">{money(Math.max(0,b.totalPrice-(b.depositAmount||b.actualAmountReceived||0)))}</b></div></div>

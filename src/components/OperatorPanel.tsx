@@ -7,7 +7,7 @@ import { getSharedCarSchedules } from "./SharedCarBooking";
 import { INITIAL_DRIVERS } from "../data/drivers";
 import { INITIAL_VEHICLES } from "../data/config";
 import { CustomerProfileNoteRecord, buildCustomerDossiers } from "../lib/customerProfiles";
-import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMeta, isConfirmedOrCompleted, isHoldingSeats, normalizeBookingStatus } from "../lib/bookingStatus";
+import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMeta, isConfirmedOrCompleted, isHoldingSeats, normalizeBookingStatus, normalizeCharterVehicleLabel } from "../lib/bookingStatus";
 import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi, adminArchiveBookingsApi, adminManageCharterApi, adminUpdateBookingOperationsApi, adminAdjustConfirmedDepositApi, bootstrapSyncAdminApi, fetchAdminStateApi } from "../lib/bookingApi";
 import AdminManualBookingForm from "./AdminManualBookingForm";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
@@ -753,7 +753,7 @@ export default function OperatorPanel({
       const seatOrRooms = (b.type === "limousine" || b.type === "shared_car")
         ? (b.seatNumbers?.join("; ") || `${b.seatCount || 1} ghế`)
         : b.type === "private_charter"
-        ? "Bao nguyên xe · " + (b.charterVehicle || "Xe riêng")
+        ? "Bao nguyên xe · " + (normalizeCharterVehicleLabel(b.charterVehicle) || "Xe riêng")
         : `${b.roomTypeName} (${b.roomQuantity} phòng)`;
       const route = (b.type === "limousine" || b.type === "shared_car") ? b.routeSelection : b.type === "private_charter" ? `${b.pickupPoint} - ${b.dropoffPoint}` : `${b.accommodationName}`;
       const serviceType = b.type === "limousine" ? "Xe Limousine VIP" : b.type === "shared_car" ? "Xe Ghép 7 Chỗ" : b.type === "private_charter" ? "Thuê Xe Riêng" : "Combo Du Lịch";
@@ -1793,7 +1793,7 @@ export default function OperatorPanel({
                           <span>Chỗ ngồi:</span>
                           <span className="font-bold text-emerald-800">
                             {bk.type === "private_charter"
-                              ? "Bao nguyên xe · " + (bk.charterVehicle || "Xe riêng")
+                              ? "Bao nguyên xe · " + (normalizeCharterVehicleLabel(bk.charterVehicle) || "Xe riêng")
                               : bk.type === "limousine"
                                 ? `Đặt ${bk.seatCount || bk.seatNumbers?.length || 1} ghế Limousine`
                                 : bk.seatNumbers && bk.seatNumbers.length > 0

@@ -44,7 +44,7 @@ import { INITIAL_COMBOS } from "../data/combos";
 import {POINT_VALUE_VND, creditedPointsForBooking, eligibleForNextBookingReward, previousConfirmedBookings} from "../lib/loyalty";
 import {couponDecision,couponAudienceLabel,memberAge} from "../lib/couponEligibility";
 import {normalizeVietnamPhone,rememberPhoneEmail} from "../lib/simpleAuth";
-import { getBookingStatusMeta, isHoldExpired, normalizeBookingStatus } from "../lib/bookingStatus";
+import { getBookingStatusMeta, isHoldExpired, normalizeBookingStatus, normalizeCharterVehicleLabel } from "../lib/bookingStatus";
 import { evaluateCancelPolicy } from "../lib/cancelPolicy";
 import { getCustomerTripReminders } from "../lib/tripReminders";
 import { requestPassengerChangeApi, saveMemberProfileApi,lookupBookingsApi } from "../lib/bookingApi";
@@ -922,7 +922,7 @@ export default function CustomerDashboard({
                                 )}
                               </p>
                               {bk.type === "private_charter" && bk.charterVehicle && (
-                                <p><b>Loại xe / sức chứa:</b> <span className="font-extrabold text-emerald-800">{bk.charterVehicle}</span> · Bao nguyên xe</p>
+                                <p><b>Loại xe / sức chứa:</b> <span className="font-extrabold text-emerald-800">{normalizeCharterVehicleLabel(bk.charterVehicle)}</span> · Bao nguyên xe</p>
                               )}
 
                               {((bk.pickupSurcharge || 0) > 0 || (bk.dropoffSurcharge || 0) > 0 || bk.needsManualSurchargeCheck) && (

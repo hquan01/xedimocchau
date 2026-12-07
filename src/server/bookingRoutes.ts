@@ -38,6 +38,7 @@ import {
   formatTicketCode,
   isHoldingSeats,
   normalizeBookingStatus,
+  normalizeCharterVehicleLabel,
 } from "../lib/bookingStatus";
 import {
   DEFAULT_MOC_CHAU_ZONES,
@@ -1872,7 +1873,7 @@ bookingRouter.get("/bookings/my", async (req: Request, res: Response) => {
   if (!authUser) {
     return res.status(401).json({ error: "Vui lòng đăng nhập để xem danh sách vé." });
   }
-  const store = loadStoreFromDisk();
+  const store = requestBookingSnapshots.get(req) || loadStoreFromDisk();
 
   // Strictly isolate customer records: match authenticated UID OR server-verified phone only.
   // Never trust an unverified ?phone= query parameter from the client.
@@ -1885,7 +1886,12 @@ bookingRouter.get("/bookings/my", async (req: Request, res: Response) => {
       }
       return false;
     })
-    .map(maskUnpublishedDriverInfo)
+    .map((booking) => maskUnpublishedDriverInfo({
+      ...booking,
+      ...(booking.type === "private_charter" && booking.charterVehicle
+        ? { charterVehicle: normalizeCharterVehicleLabel(booking.charterVehicle) }
+        : {}),
+    }))
     .sort((a, b) => (b.bookingDate || "").localeCompare(a.bookingDate || ""));
 
   const nowMs = Date.now();
@@ -2549,8 +2555,25 @@ bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
   const store = requestBookingSnapshots.get(req)||loadStoreFromDisk();
+  let adminBookings = Object.values(store.bookings);
+  if (adminBookings.some((b) => b.type === "private_charter" && b.charterVehicle && normalizeCharterVehicleLabel(b.charterVehicle) !== b.charterVehicle)) {
+    const migration = await withStoreLock((current) => {
+      const changed: Booking[] = [];
+      for (const booking of Object.values(current.bookings)) {
+        if (booking.type !== "private_charter" || !booking.charterVehicle) continue;
+        const canonical = normalizeCharterVehicleLabel(booking.charterVehicle);
+        if (canonical !== booking.charterVehicle) {
+          booking.charterVehicle = canonical;
+          changed.push({ ...booking });
+        }
+      }
+      return { bookings: Object.values(current.bookings).map((b) => ({ ...b })), changed };
+    });
+    adminBookings = migration.bookings;
+    for (const booking of migration.changed) void mirrorBookingToFirestore(booking).catch((error) => console.warn("[BookingEngine] Could not mirror charter vehicle label:", error?.message));
+  }
   return res.json({
-    bookings: Object.values(store.bookings).sort((a, b) =>
+    bookings: adminBookings.sort((a, b) =>
       (b.bookingDate || "").localeCompare(a.bookingDate || "")
     ),
     tripOps: store.tripOps,

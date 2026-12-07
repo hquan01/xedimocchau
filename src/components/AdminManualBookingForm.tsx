@@ -39,9 +39,7 @@ export default function AdminManualBookingForm({ onCreated }: { onCreated?: () =
     "Ngày đi: "+created.travelDate+" · Giờ đi: "+created.departureTime,
     "Điểm đón: "+created.pickupPoint,
     "Điểm trả: "+created.dropoffPoint,
-    ...(created.type==="private_charter"
-      ? ["Hình thức: Bao nguyên xe","Số hành khách dự kiến: "+(created.seatCount||1)+" người","Loại xe / sức chứa: "+(created.charterVehicle||"Xe riêng")]
-      : ["Số lượng ghế: "+(created.seatCount||1)+(created.seatNumbers?.length?" · Ghế: "+created.seatNumbers.join(", "):"")]),
+    "Số khách/ghế: "+(created.seatCount||1)+(created.seatNumbers?.length?" · Ghế: "+created.seatNumbers.join(", "):""),
     "Tổng tiền: "+money(created.totalPrice),
     "Đã cọc: "+money(created.depositAmount||0),
     "Còn lại: "+money(Math.max(0,created.totalPrice-(created.depositAmount||0))),
@@ -85,7 +83,7 @@ export default function AdminManualBookingForm({ onCreated }: { onCreated?: () =
       {type!=="private_charter" ? <>
         <label className="text-xs font-bold text-stone-700">Số ghế<input type="number" min={1} max={20} value={seatCount} onChange={e=>setSeatCount(Math.max(1,Number(e.target.value)||1))} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>
         <label className="text-xs font-bold text-stone-700">Mã ghế, cách nhau dấu phẩy<input value={seats} onChange={e=>setSeats(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="A1, A2"/></label>
-      </> : <label className="text-xs font-bold text-stone-700">Số hành khách dự kiến (không phải sức chứa xe)<input type="number" min={1} max={20} value={seatCount} onChange={e=>setSeatCount(Math.max(1,Number(e.target.value)||1))} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>}
+      </> : <label className="text-xs font-bold text-stone-700">Số hành khách<input type="number" min={1} max={20} value={seatCount} onChange={e=>setSeatCount(Math.max(1,Number(e.target.value)||1))} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>}
       <label className="text-xs font-bold text-stone-700">Tổng giá vé (VNĐ)<input required type="number" min={1} value={price} onChange={e=>setPrice(Math.max(0,Number(e.target.value)||0))} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>
       <label className="text-xs font-bold text-stone-700">Tiền cọc đã nhận (VNĐ)<input type="number" min={0} max={price} value={deposit} onChange={e=>setDeposit(Math.min(price,Math.max(0,Number(e.target.value)||0)))} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>
       {deposit>0 && <>
@@ -99,7 +97,7 @@ export default function AdminManualBookingForm({ onCreated }: { onCreated?: () =
     </form>
     {created && <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-4 space-y-3">
       <div className="text-center"><p className="text-xs font-bold text-emerald-800">ĐÃ TẠO VÉ THÀNH CÔNG</p><p className="text-2xl font-black tracking-wider text-emerald-950">{created.ticketCode}</p><p className="text-xs text-emerald-800">Khách tra cứu bằng mã vé và số điện thoại tại trang chủ.</p></div>
-      <div className="bg-white rounded-xl p-3 text-sm space-y-1"><p><b>Khách:</b> {created.passengerName} · {created.passengerPhone}</p><p><b>Chuyến:</b> {created.travelDate} · {created.departureTime}</p><p><b>Đón/trả:</b> {created.pickupPoint} → {created.dropoffPoint}</p>{created.type==="private_charter"&&<p><b>Hình thức:</b> Bao nguyên xe · <b>Loại xe:</b> {created.charterVehicle} · <b>Khách dự kiến:</b> {created.seatCount||1} người</p>}{created.type!=="private_charter"&&<p><b>Số ghế:</b> {created.seatCount||1}</p>}<p><b>Tổng:</b> {money(created.totalPrice)} · <b>Đã cọc:</b> {money(created.depositAmount||0)} · <b>Còn:</b> {money(remaining)}</p></div>
+      <div className="bg-white rounded-xl p-3 text-sm space-y-1"><p><b>Khách:</b> {created.passengerName} · {created.passengerPhone}</p><p><b>Chuyến:</b> {created.travelDate} · {created.departureTime}</p><p><b>Đón/trả:</b> {created.pickupPoint} → {created.dropoffPoint}</p><p><b>Tổng:</b> {money(created.totalPrice)} · <b>Đã cọc:</b> {money(created.depositAmount||0)} · <b>Còn:</b> {money(remaining)}</p></div>
       <button type="button" onClick={()=>void navigator.clipboard.writeText(shareText)} className="w-full rounded-xl bg-emerald-800 text-white py-3 font-bold">Sao chép phiếu vé để gửi Zalo / SMS</button>
       <a target="_blank" rel="noreferrer" href={"https://zalo.me/"+created.passengerPhone.replace(/\D/g,"")} className="block text-center rounded-xl border border-emerald-700 py-3 font-bold text-emerald-900">Mở Zalo khách</a>
     </div>}
