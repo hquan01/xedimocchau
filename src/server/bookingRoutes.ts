@@ -2693,7 +2693,7 @@ bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
 bookingRouter.post("/admin/schedule-change",async(req,res)=>{
  const admin=await requireAdmin(req,res);if(!admin)return;
  const {route,dates,time,action}=req.body||{};
- if(!["Hà Nội - Mộc Châu","Mộc Châu - Hà Nội","Hà Nội ➔ Mộc Châu","Mộc Châu ➔ Hà Nội"].includes(route)||typeof time!=="string"||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(time)||!Array.isArray(dates)||!dates.length||dates.length>366||dates.some(d=>typeof d!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(d)||!Number.isFinite(Date.parse(d)))||!["block","unblock","extra","remove_extra"].includes(action))return res.status(400).json({error:"Lịch xe không hợp lệ."});
+ if(!["Hà Nội - Mộc Châu","Mộc Châu - Hà Nội","Hà Nội ➔ Mộc Châu","Mộc Châu ➔ Hà Nội"].includes(route)||typeof time!=="string"||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!Array.isArray(dates)||!dates.length||dates.length>366||dates.some(d=>typeof d!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(Date.parse(d)))||!["block","unblock","extra","remove_extra"].includes(action))return res.status(400).json({error:"Lịch xe không hợp lệ."});
  try{const limousineConfig=await withStoreLock(store=>{
  const normalized=normalizeRouteLabel(route);
  let exceptions=[...(store.limousineConfig.scheduleExceptions||[])];

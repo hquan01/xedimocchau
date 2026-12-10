@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+const source=fs.readFileSync(new URL("../src/server/bookingRoutes.ts",import.meta.url),"utf8");
+const block=source.split('bookingRouter.post("/admin/schedule-change"')[1].split("try{const limousineConfig")[0];
+const expr=block.match(/if\((!\["Hà Nội[^\n]+)\)return res\.status\(400\)/)?.[1];
+assert.ok(expr,"schedule validation expression exists");
+const invalid=(payload)=>vm.runInNewContext(expr,payload);
+const valid={route:"Hà Nội - Mộc Châu",dates:["2027-01-01"],time:"07:30",action:"block"};
+test("schedule accepts reported date and time for lock and unlock",()=>{assert.equal(invalid(valid),false);assert.equal(invalid({...valid,action:"unblock"}),false);assert.equal(invalid({...valid,dates:["2027-01-01","2027-01-02"]}),false);});
+test("reject malformed date time and action",()=>{for(const changes of [{time:"25:30"},{dates:["bad"]},{dates:[]},{action:"delete"}])assert.equal(invalid({...valid,...changes}),true);});
