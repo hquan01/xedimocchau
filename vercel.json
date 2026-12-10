@@ -239,6 +239,26 @@
   ],
   "rewrites": [
     {
+      "source": "/sitemap-content.xml",
+      "destination": "/api/map/seo-sitemap"
+    },
+    {
+      "source": "/kham-pha/destinations/:slug",
+      "destination": "/api/map/seo-content/destinations/:slug"
+    },
+    {
+      "source": "/kham-pha/explore/:slug",
+      "destination": "/api/map/seo-content/explore/:slug"
+    },
+    {
+      "source": "/kham-pha/destinations",
+      "destination": "/api/map/seo-content/destinations"
+    },
+    {
+      "source": "/kham-pha/explore",
+      "destination": "/api/map/seo-content/explore"
+    },
+    {
       "source": "/lich-trinh-moc-chau-3-ngay-2-dem",
       "destination": "/seo-info/lich-trinh-moc-chau-3-ngay-2-dem.html"
     },
