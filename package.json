@@ -12,7 +12,7 @@
     "test:ticket": "node --experimental-strip-types --test tests/ticketPhoneHistory.test.mjs tests/bookingTime.test.mjs tests/loyaltySeatPoints.test.mjs",
     "test:weather": "node --test tests/weatherProvenance.test.mjs",
     "test:booking-time": "node --experimental-strip-types --test tests/bookingTime.test.mjs",
-    "test:booking-engine": "tsx --test tests/bookingEngine.test.mjs",
+    "test:booking-engine": "tsx --test tests/bookingEngine.test.mjs tests/scheduleValidation.test.mjs",
     "test:finance-security": "tsx --test tests/financeAndSecurity.test.mjs",
     "test:appearance": "tsx --test tests/appearanceTime.test.mjs",
     "test:all": "npm run test:weather && npm run test:ticket && npm run test:booking-engine && npm run test:finance-security && npm run test:appearance && npm run lint && npm run build",
