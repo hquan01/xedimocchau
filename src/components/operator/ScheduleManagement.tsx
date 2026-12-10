@@ -4,7 +4,7 @@ import { Calendar as CalendarIcon, Clock, Plus, Trash2, Shield, ShieldOff, Arrow
 import { motion } from "motion/react";
 import { DEFAULT_SCHEDULES_HN_MC, DEFAULT_SCHEDULES_MC_HN } from "../LimousineBooking";
 import { isHoldingSeats, isConfirmedOrCompleted } from "../../lib/bookingStatus";
-import { adminSaveTripConfigApi } from "../../lib/bookingApi";
+import { adminSaveTripConfigApi, adminChangeScheduleApi } from "../../lib/bookingApi";
 
 interface ScheduleManagementProps {
   limousineConfig: LimousineConfig;
@@ -16,7 +16,6 @@ interface ScheduleManagementProps {
 
 export default function ScheduleManagement({
   limousineConfig,
-  onUpdateLimousineConfig,
   bookings = [],
   tripOps = {},
   onRefreshServerState,
@@ -25,6 +24,10 @@ export default function ScheduleManagement({
   const [selectedRoute, setSelectedRoute] = useState<string>("Hà Nội - Mộc Châu");
   const [newExtraTime, setNewExtraTime] = useState("");
   const [scheduleError, setScheduleError] = useState("");
+  const [saving,setSaving]=useState(false);
+  const [notice,setNotice]=useState("");
+  const [savedConfig,setSavedConfig]=useState<LimousineConfig|null>(null);
+  React.useEffect(()=>{setSavedConfig(null)},[limousineConfig]);
   
   // Bulk states
   const [showBulk, setShowBulk] = useState(false);
@@ -34,7 +37,7 @@ export default function ScheduleManagement({
   const [bulkTime, setBulkTime] = useState("07:00");
   const [selectedWeekDays, setSelectedWeekDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 0]); // All days by default
 
-  const exceptions = limousineConfig.scheduleExceptions || [];
+  const exceptions = (savedConfig||limousineConfig).scheduleExceptions || [];
 
   const normRoute = (r?: string) => (r || "").replace(" ➔ ", " - ");
 
@@ -50,126 +53,25 @@ export default function ScheduleManagement({
       .reduce((sum, b) => sum + (b.seatCount || b.seatNumbers?.length || 1), 0);
   };
 
-  const handleToggleBlock = (time: string, date: string = selectedDate) => {
-    setScheduleError("");
-    const isBlocked = exceptions.some(e => e.date === date && e.route === selectedRoute && e.time === time && e.type === 'blocked');
-    
-    let nextExceptions: DailyScheduleException[];
-    if (isBlocked) {
-      nextExceptions = exceptions.filter(e => !(e.date === date && e.route === selectedRoute && e.time === time && e.type === 'blocked'));
-    } else {
-      const activeSeats = countActiveBookedSeats(date, selectedRoute, time);
-      if (activeSeats > 0) {
-        setScheduleError(`Không thể khóa/thay đổi giờ chuyến ${time} ngày ${date} vì đã có ${activeSeats} ghế khách đặt/giữ chỗ.`);
-        return;
-      }
-      const newException: DailyScheduleException = {
-        id: `exc_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-        date: date,
-        route: selectedRoute,
-        time: time,
-        type: 'blocked'
-      };
-      nextExceptions = [...exceptions, newException];
-    }
-    onUpdateLimousineConfig({ ...limousineConfig, scheduleExceptions: nextExceptions });
+  const changeSchedule=async(action:"block"|"unblock"|"extra"|"remove_extra",dates:string[],time:string,route=selectedRoute)=>{
+    if(saving)return false;
+    setSaving(true);setScheduleError("");setNotice("");
+    try{const result=await adminChangeScheduleApi({action,dates,time,route});setSavedConfig(result.limousineConfig);setNotice("Đã lưu lịch xe trên máy chủ.");await onRefreshServerState?.();return true;}
+    catch(err:any){setScheduleError(err?.message||"Không lưu được lịch xe. Vui lòng thử lại.");return false;}
+    finally{setSaving(false);}
   };
-
-  const handleApplyBulk = (type: 'block' | 'unblock') => {
-    const start = new Date(bulkStartDate);
-    const end = new Date(bulkEndDate);
-    
-    if (end < start) {
-      alert("Ngày kết thúc phải sau ngày bắt đầu!");
-      return;
-    }
-
-    let nextExceptions = [...exceptions];
-    const daysToProcess: string[] = [];
-    
-    let current = new Date(start);
-    while (current <= end) {
-      const dateStr = current.toISOString().split('T')[0];
-      const dayOfWeek = current.getDay();
-      
-      if (selectedWeekDays.includes(dayOfWeek)) {
-        daysToProcess.push(dateStr);
-      }
-      current.setDate(current.getDate() + 1);
-    }
-
-    if (daysToProcess.length === 0) {
-      alert("Không tìm thấy ngày nào phù hợp trong khoảng đã chọn!");
-      return;
-    }
-
-    if (type === 'block') {
-      const blockedConflicts = daysToProcess.filter((d) => countActiveBookedSeats(d, selectedRoute, bulkTime) > 0);
-      if (blockedConflicts.length > 0) {
-        setScheduleError(`Không thể khóa hàng loạt chuyến ${bulkTime} vì các ngày sau đã có khách đặt: ${blockedConflicts.join(", ")}.`);
-        return;
-      }
-      daysToProcess.forEach(d => {
-        const alreadyBlocked = nextExceptions.some(e => e.date === d && e.route === selectedRoute && e.time === bulkTime && e.type === 'blocked');
-        if (!alreadyBlocked) {
-          nextExceptions.push({
-            id: `exc_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-            date: d,
-            route: selectedRoute,
-            time: bulkTime,
-            type: 'blocked'
-          });
-        }
-      });
-    } else {
-      nextExceptions = nextExceptions.filter(e => 
-        !(daysToProcess.includes(e.date) && e.route === selectedRoute && e.time === bulkTime && e.type === 'blocked')
-      );
-    }
-
-    onUpdateLimousineConfig({ ...limousineConfig, scheduleExceptions: nextExceptions });
-    alert(`Đã ${type === 'block' ? 'khóa' : 'mở'} chuyến ${bulkTime} cho ${daysToProcess.length} ngày thành công!`);
+  const handleToggleBlock=(time:string,date=selectedDate)=>{
+    const blocked=exceptions.some(e=>e.date===date&&normRoute(e.route)===selectedRoute&&e.time===time&&e.type==="blocked");
+    void changeSchedule(blocked?"unblock":"block",[date],time);
   };
-
-  const handleAddExtra = () => {
-    if (!newExtraTime) return;
-    
-    // Check if duplicate
-    const isDuplicate = exceptions.some(e => e.date === selectedDate && e.route === selectedRoute && e.time === newExtraTime);
-    const isStandard = (selectedRoute === "Hà Nội - Mộc Châu" ? DEFAULT_SCHEDULES_HN_MC : DEFAULT_SCHEDULES_MC_HN).includes(newExtraTime);
-    
-    if (isDuplicate || isStandard) {
-      alert("Giờ chạy này đã tồn tại trong lịch trình chuẩn hoặc đã được thêm.");
-      return;
-    }
-
-    const newException: DailyScheduleException = {
-      id: `exc_${Date.now()}`,
-      date: selectedDate,
-      route: selectedRoute,
-      time: newExtraTime,
-      type: 'extra'
-    };
-
-    onUpdateLimousineConfig({ ...limousineConfig, scheduleExceptions: [...exceptions, newException] });
-    setNewExtraTime("");
-    alert("Đã thêm chuyến tăng cường thành công!");
+  const handleApplyBulk=(type:"block"|"unblock")=>{
+    const start=new Date(bulkStartDate+"T00:00:00Z"),end=new Date(bulkEndDate+"T00:00:00Z");
+    if(!Number.isFinite(+start)||!Number.isFinite(+end)||end<start||+end-+start>365*86400000){setScheduleError("Chọn khoảng ngày hợp lệ, tối đa 366 ngày.");return;}
+    const dates:string[]=[];for(let day=+start;day<=+end;day+=86400000){const d=new Date(day);if(selectedWeekDays.includes(d.getUTCDay()))dates.push(d.toISOString().slice(0,10));}
+    if(!dates.length){setScheduleError("Không có ngày phù hợp.");return;}void changeSchedule(type,dates,bulkTime);
   };
-
-  const handleRemoveExtra = (id: string) => {
-    const target = exceptions.find((e) => e.id === id);
-    if (target) {
-      const activeSeats = countActiveBookedSeats(target.date, target.route, target.time);
-      if (activeSeats > 0) {
-        setScheduleError(`Không thể xóa chuyến ${target.time} ngày ${target.date} vì đã có ${activeSeats} ghế khách đặt.`);
-        return;
-      }
-    }
-    onUpdateLimousineConfig({
-      ...limousineConfig, 
-      scheduleExceptions: exceptions.filter(e => e.id !== id)
-    });
-  };
+  const handleAddExtra=async()=>{if(newExtraTime&&await changeSchedule("extra",[selectedDate],newExtraTime))setNewExtraTime("");};
+  const handleRemoveExtra=(id:string)=>{const target=exceptions.find(e=>e.id===id);if(target)void changeSchedule("remove_extra",[target.date],target.time,target.route);};
 
   const handleCapacityChange = async (time: string, nextCapacity: number) => {
     const routeArrow = selectedRoute.replace(" - ", " ➔ ");
@@ -189,7 +91,7 @@ export default function ScheduleManagement({
   };
 
   const standardSchedules = selectedRoute === "Hà Nội - Mộc Châu" ? DEFAULT_SCHEDULES_HN_MC : DEFAULT_SCHEDULES_MC_HN;
-  const extraTrips = exceptions.filter(e => e.date === selectedDate && e.route === selectedRoute && e.type === 'extra');
+  const extraTrips = exceptions.filter(e => e.date === selectedDate && normRoute(e.route) === selectedRoute && e.type === 'extra');
 
   const weekDaysLabel = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
 
@@ -323,7 +225,7 @@ export default function ScheduleManagement({
 
             <div className="flex flex-col justify-end gap-3 pb-1">
               <button 
-                onClick={() => handleApplyBulk('block')}
+                disabled={saving} onClick={() => handleApplyBulk('block')}
                 className="w-full py-4 bg-red-600 hover:bg-red-700 text-white rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg shadow-red-900/20 transition-all cursor-pointer flex items-center justify-center gap-2"
               >
                 <Shield className="w-4 h-4" />
@@ -341,6 +243,7 @@ export default function ScheduleManagement({
         </motion.div>
       )}
 
+      {notice&&<p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
       {scheduleError && (
         <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800 flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -361,7 +264,7 @@ export default function ScheduleManagement({
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
             {standardSchedules.map(time => {
-              const isBlocked = exceptions.some(e => e.date === selectedDate && e.route === selectedRoute && e.time === time && e.type === 'blocked');
+              const isBlocked = exceptions.some(e => e.date === selectedDate && normRoute(e.route) === selectedRoute && e.time === time && e.type === 'blocked');
               const activeBooked = countActiveBookedSeats(selectedDate, selectedRoute, time);
               const routeArrow = selectedRoute.replace(" - ", " ➔ ");
               const cap = tripOps[`${selectedDate}__${routeArrow}__${time}`]?.capacity || 11;
@@ -378,7 +281,7 @@ export default function ScheduleManagement({
                     type="button"
                     onClick={() => handleToggleBlock(time)}
                     className="flex items-center justify-between text-sm font-black cursor-pointer"
-                    title={activeBooked > 0 ? `Đã có ${activeBooked} ghế đặt — không thể khóa giờ chạy` : "Khóa/Mở chuyến"}
+                    disabled={saving} title="Khóa/Mở nhận đặt vé mới; giữ nguyên vé đã đặt"
                   >
                     <span>{time}</span>
                     {isBlocked ? (
@@ -425,7 +328,7 @@ export default function ScheduleManagement({
                 onChange={e => setNewExtraTime(e.target.value)}
               />
               <button 
-                onClick={handleAddExtra}
+                disabled={saving} onClick={handleAddExtra}
                 className="bg-emerald-600 text-white px-6 rounded-xl font-black text-xs uppercase cursor-pointer hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-900/20"
               >
                 Tăng cường
@@ -452,7 +355,7 @@ export default function ScheduleManagement({
                         </div>
                       </div>
                       <button 
-                        onClick={() => handleRemoveExtra(extra.id)}
+                        disabled={saving} onClick={() => handleRemoveExtra(extra.id)}
                         className="p-2 text-stone-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />

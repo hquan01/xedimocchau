@@ -72,6 +72,7 @@ function createTicketPng(booking: Booking): string {
 
 
 export default function AdminManualBookingForm({ onCreated }: { onCreated?: () => void | Promise<void> }) {
+  const [expanded,setExpanded]=useState(false);
   const [type,setType]=useState<"limousine"|"shared_car"|"private_charter">("limousine");
   const [name,setName]=useState("");
   const [phone,setPhone]=useState("");
@@ -140,9 +141,9 @@ export default function AdminManualBookingForm({ onCreated }: { onCreated?: () =
   return <section className="rounded-2xl border border-emerald-200 bg-white p-4 sm:p-5 shadow-sm space-y-4">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div><h3 className="text-base font-black text-emerald-950">TẠO VÉ TRỰC TIẾP CHO KHÁCH</h3><p className="text-xs text-stone-500 mt-1">Admin nhập hộ thông tin, phát hành mã vé và gửi phiếu xác nhận cho khách.</p></div>
-      <span className="rounded-full bg-emerald-50 text-emerald-800 px-3 py-1 text-[11px] font-bold">Không cần khách đặt online</span>
+      <button type="button" aria-expanded={expanded} aria-controls="manual-booking-fields" onClick={()=>setExpanded(v=>!v)} className="rounded-xl bg-emerald-800 text-white px-4 py-2.5 text-sm font-bold">{expanded?"Thu gọn ↑":"+ Tạo vé cho khách"}</button>
     </div>
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+    {expanded&&<div id="manual-booking-fields" className="space-y-4"><div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
       {([["limousine","Xe Limousine"],["shared_car","Xe ghép"],["private_charter","Bao xe riêng"]] as const).map(([v,label])=><button key={v} type="button" onClick={()=>{setType(v);setCreated(null);}} className={"rounded-xl border px-3 py-3 text-sm font-bold "+(type===v?"bg-emerald-800 text-white border-emerald-800":"bg-white text-stone-700 border-stone-200")}>{label}</button>)}
     </div>
     <form onSubmit={submit} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -176,6 +177,7 @@ export default function AdminManualBookingForm({ onCreated }: { onCreated?: () =
       <button type="button" onClick={()=>void downloadTicketImage()} className="w-full rounded-xl bg-emerald-800 text-white py-3 font-black">Tải ảnh vé (PNG)</button>
       <button type="button" onClick={()=>void copyTicketText()} className="w-full rounded-xl border border-emerald-700 py-3 font-bold text-emerald-900">{copied?"Đã sao chép phiếu vé":"Sao chép phiếu vé để gửi Zalo / SMS"}</button>
       <a target="_blank" rel="noreferrer" href={"https://zalo.me/"+created.passengerPhone.replace(/\D/g,"")} className="block text-center rounded-xl border border-emerald-700 py-3 font-bold text-emerald-900">Mở Zalo khách</a>
+    </div>}
     </div>}
   </section>;
 }
