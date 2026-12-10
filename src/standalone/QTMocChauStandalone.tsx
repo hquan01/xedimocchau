@@ -679,9 +679,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [showGrid3x3, setShowGrid3x3] = useState(true);
 
   // Booking form state
-  const [serviceType, setServiceType] = useState('limousine');
+  const [serviceType, setServiceType] = useState<string>(() => { const s = new URLSearchParams(window.location.search).get('service'); return window.location.hash === '#booking' && (s === 'shared' || s === 'charter') ? s : 'limousine'; });
   const [isRoundTrip, setIsRoundTrip] = useState(false);
-  const [outDirection, setOutDirection] = useState('HN_MC');
+  const [outDirection, setOutDirection] = useState<string>(() => window.location.hash === '#booking' && new URLSearchParams(window.location.search).get('direction') === 'MC_HN' ? 'MC_HN' : 'HN_MC');
   const [outDate, setOutDate] = useState(TODAY);
   const [outTime, setOutTime] = useState('09:00');
   const [outTimeBand, setOutTimeBand] = useState('ALL');
@@ -1475,6 +1475,12 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {activeTab==="review"&&<CommunityReview onHome={()=>switchTab("home")} onMap={()=>switchTab("map")}/>}
       {activeTab === 'home' && (
         <main className="max-w-5xl mx-auto px-3 sm:px-5 pt-3 space-y-5">
+          <section className="rounded-2xl border border-emerald-100 bg-white p-4 sm:p-5 space-y-2">
+            <h1 className="text-xl sm:text-2xl font-black text-emerald-950">Xe Đi Mộc Châu – QT Limousine</h1>
+            <p className="text-sm leading-relaxed text-stone-600">QT Limousine phục vụ tuyến Hà Nội – Mộc Châu và chiều ngược lại. Chọn Limousine, xe ghép hoặc gửi yêu cầu bao xe riêng; kiểm tra giá, giờ chạy và điểm đón trả trước khi xác nhận.</p>
+            <a href="/#booking" className="inline-flex rounded-xl bg-[#064E3B] px-4 py-2.5 text-sm font-bold text-white">Tra cứu chuyến và đặt vé</a>
+            <nav aria-label="Tuyến xe phổ biến" className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-medium text-emerald-800"><a className="underline underline-offset-4" href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xe Limousine Hà Nội – Mộc Châu</a><a className="underline underline-offset-4" href="/dich-vu/xe-limousine-moc-chau-ha-noi">Xe Limousine Mộc Châu – Hà Nội</a><a className="underline underline-offset-4" href="/dich-vu/xe-ghep-ha-noi-moc-chau">Xe ghép Hà Nội – Mộc Châu</a><a className="underline underline-offset-4" href="/dich-vu/bao-xe-rieng-ha-noi-moc-chau">Bao xe riêng</a></nav>
+          </section>
           <HomeBanner onTarget={openBannerTarget}/>
           <section aria-label="Lối vào nhanh" className="grid grid-cols-3 sm:grid-cols-6 gap-2 rounded-2xl bg-white p-2.5 sm:p-4 border border-stone-200">
             {[{label:"Đặt vé xe",icon:Bus,color:"bg-[#064E3B] text-white",go:()=>{handleSelectService('limousine');switchTab('booking')}},{label:"Bản đồ",icon:MapPin,color:"bg-emerald-50 text-emerald-900",go:()=>switchTab('map')},{label:"Cẩm nang",icon:Compass,color:"bg-amber-50 text-amber-800",go:()=>switchTab('guide')},{label:"Review",icon:MessageCircle,color:"bg-sky-50 text-sky-800",go:()=>switchTab('review')},{label:"Travel Plan",icon:Calendar,color:"bg-violet-50 text-violet-800",go:()=>switchTab("travel_plan")},{label:"Check uy tín",icon:ShieldCheck,color:"bg-emerald-50 text-emerald-900",go:()=>switchTab("trust_check")}].map(item=><button key={item.label} type="button" onClick={item.go} className="flex min-w-0 flex-col items-center justify-center gap-1.5 min-h-[76px] text-center rounded-xl hover:bg-stone-50"><span className={"w-11 h-11 sm:w-13 sm:h-13 rounded-xl flex items-center justify-center "+item.color}><item.icon size={22}/></span><span className="text-[11px] sm:text-sm font-bold text-stone-800 leading-tight">{item.label}</span></button>)}

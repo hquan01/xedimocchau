@@ -29,13 +29,14 @@ const articles = [...new Map([...articleData.INITIAL_ARTICLES, ...guideData.NEW_
   .filter(item => !item.isDeleted && item.isPublished !== false && Array.isArray(item.content));
 const slugs = slugData.SEO_ARTICLE_SLUGS;
 const services = serviceData.SEO_SERVICE_PAGES;
+const extraPages = serviceData.SEO_EXTRA_PAGES;
 const photos = {
   "guide-1": "/mocchau-hero-v5.jpg",
   "guide-2": "/mocchau-tea-v5.jpg",
   "guide-3": "/mocchau-stay-v5.jpg",
   "guide-4": "/mocchau-flower-v5.jpg"
 };
-const nav = '<a href="/">Trang chủ</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang du lịch</a><a href="/ban-do-du-lich/">Bản đồ du lịch</a>';
+const nav = '<a href="/">Trang chủ</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/gioi-thieu">Giới thiệu</a>';
 const css = [
   ":root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f7faf7;color:#17382b;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.7}a{color:#146c49}a:hover{text-decoration:underline}",
   "header{background:#fff;border-bottom:1px solid #dfeee6}header .inner{max-width:1100px;margin:auto;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}header img{width:200px;max-width:44vw;height:auto}nav{display:flex;flex-wrap:wrap;gap:14px}nav a{font-weight:650;text-decoration:none;font-size:13px}",
@@ -62,7 +63,7 @@ const breadcrumb = (items, currentUrl) => ({
   }))
 });
 const breadcrumbHtml = items => '<nav class="breadcrumbs" aria-label="Đường dẫn">' +
-  items.map((item, index) => (index ? " › " : "") + (item.url ? '<a href="' + escapeHtml(item.url.replace(base, "")) + '">' + escapeHtml(item.name) + "</a>" : "<span>" + escapeHtml(item.name) + "</span>")).join("") +
+  items.map((item, index) => (index ? " › " : "") + (item.url ? '<a href="' + escapeHtml(item.url.replace(base, "") || "/") + '">' + escapeHtml(item.name) + "</a>" : "<span>" + escapeHtml(item.name) + "</span>")).join("") +
   "</nav>";
 function shell({ title, description, pathname, image, body, graph, type = "website" }) {
   const url = base + pathname;
@@ -96,6 +97,7 @@ function articleBody(content) {
 }
 const coreServiceLinks = [
   '<li><a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xe Limousine Hà Nội – Mộc Châu</a></li>',
+  '<li><a href="/dich-vu/xe-limousine-moc-chau-ha-noi">Xe Limousine Mộc Châu – Hà Nội</a></li>',
   '<li><a href="/dich-vu/xe-ghep-ha-noi-moc-chau">Xe ghép Hà Nội – Mộc Châu</a></li>',
   '<li><a href="/dich-vu/bao-xe-rieng-ha-noi-moc-chau">Bao xe riêng Hà Nội – Mộc Châu</a></li>'
 ].join("");
@@ -197,10 +199,14 @@ for (const service of services) {
   const sections = service.sections.map(section => "<section><h2>" + escapeHtml(section.heading) + "</h2>" +
     section.paragraphs.map(text => "<p>" + escapeHtml(text) + "</p>").join("") + "</section>").join("");
   const faqs = service.faqs.map(faq => '<details class="faq"><summary>' + escapeHtml(faq.question) + '</summary><p>' + escapeHtml(faq.answer) + "</p></details>").join("");
-  const bookingHref = service.slug.includes("bao-xe") || service.slug.includes("thue-xe-may") || service.slug.includes("taxi") ? "https://zalo.me/0971050324" : "/?dat-xe=1";
+  const isReverse = service.slug === "xe-limousine-moc-chau-ha-noi";
+  const isShared = service.slug === "xe-ghep-ha-noi-moc-chau";
+  const isRoute = service.slug === "xe-limousine-ha-noi-moc-chau" || isReverse || isShared;
+  const bookingHref = isRoute ? "/?service="+(isShared?"shared":"limousine")+"&direction="+(isReverse?"MC_HN":"HN_MC")+"#booking" : service.slug.includes("bao-xe") ? "/?service=charter#booking" : "https://zalo.me/0971050324";
+  const availability = isRoute ? '<section><h2>Giá vé và giờ chạy theo ngày</h2><p>Tra cứu giá vé cơ bản một chiều từ hệ thống đặt xe. Phụ thu, khuyến mại, ngày lễ và số chỗ được xác nhận ở bước đặt vé.</p><label for="seo-date">Ngày đi</label> <input id="seo-date" type="date"> <button id="seo-search" type="button">Tra cứu</button><p id="seo-result" aria-live="polite">Chọn ngày đi để kiểm tra lịch.</p><script>(function(){var d=document.getElementById("seo-date"),r=document.getElementById("seo-result"),b=document.getElementById("seo-search");d.value=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Ho_Chi_Minh",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());d.min=d.value;async function run(){if(!d.value)return;b.disabled=true;r.textContent="Đang tra cứu…";try{var q=new URLSearchParams({date:d.value,route:'+JSON.stringify(isReverse?"MC_HN":"HN_MC")+',service:'+JSON.stringify(isShared?"shared":"limousine")+'});var response=await fetch("/api/trips/availability?"+q);if(!response.ok)throw Error();var data=await response.json();var fare=Number(data.unitFare);var times=(Array.isArray(data.trips)?data.trips:[]).filter(function(t){return t.tripStatus==="open"&&t.remainingSeats>0&&/^\\d{2}:\\d{2}$/.test(t.departureTime)}).map(function(t){return t.departureTime});r.textContent=(Number.isFinite(fare)&&fare>0?"Giá cơ bản: "+fare.toLocaleString("vi-VN")+" đ/chỗ. ":"")+"Khung giờ còn chỗ theo hệ thống: "+(times.length?times.join(", "):"Chưa có khung giờ phù hợp. Hãy liên hệ nhà xe.");}catch(e){r.textContent="Chưa tải được lịch và giá. Vui lòng mở trang đặt vé hoặc liên hệ nhà xe.";}finally{b.disabled=false;}}b.addEventListener("click",run);run();})();</script></section>' : "";
   const bookingLabel = bookingHref.startsWith("https:") ? "Nhắn Zalo để được tư vấn" : "Tra cứu chuyến & đặt vé";
   const body = '<article>' + crumbs + '<p class="eyebrow">Dịch vụ di chuyển · Hà Nội và Mộc Châu</p><h1>' + escapeHtml(service.name) +
-    '</h1><p class="lead">' + escapeHtml(service.intro) + '</p>' + sections +
+    '</h1><p class="lead">' + escapeHtml(service.intro) + '</p>' + availability + sections +
     '<div class="cta"><div><strong>Cần tư vấn cho chuyến đi?</strong><p>Liên hệ QT Limousine để kiểm tra lịch, điểm đón trả và phương án phù hợp.</p></div><a href="' + bookingHref + '" rel="noopener">' + bookingLabel + '</a><a class="secondary" href="tel:0971050324">Gọi 0971 050 324</a></div>' +
     '<section><h2>Câu hỏi thường gặp</h2>' + faqs + '</section><h2>Khám phá thêm</h2><ul>' + coreServiceLinks +
     '<li><a href="/cam-nang/kinh-nghiem-du-lich-moc-chau-tu-tuc">Kinh nghiệm du lịch Mộc Châu tự túc</a></li><li><a href="/cam-nang">Tất cả cẩm nang du lịch</a></li></ul></article>';
@@ -263,14 +269,27 @@ const serviceHub = shell({
 });
 await mkdir(path.join(root, "public", "dich-vu"), { recursive: true });
 await writeFile(path.join(root, "public", "dich-vu", "index.html"), serviceHub, "utf8");
+const labelByPath = new Map([...extraPages.map(p=>[p.path,p.name]),...serviceItems.map(p=>[p.path,p.name]),...guideItems.map(p=>[p.path,p.name]),["/ban-do-du-lich/","Bản đồ du lịch Mộc Châu – Vân Hồ"],["/dich-vu","Dịch vụ xe"]]);
+for (const page of extraPages) {
+  const url=base+page.path;
+  const parent=page.path.startsWith("/dia-diem-du-lich/")?[{name:"Địa điểm du lịch",url:base+"/dia-diem-du-lich"}]:[];
+  const crumbItems=[{name:"Trang chủ",url:base+"/"},...parent,{name:page.name,url}];
+  const body='<article>'+breadcrumbHtml(crumbItems)+'<h1>'+escapeHtml(page.name)+'</h1><p class="lead">'+escapeHtml(page.description)+'</p>'+page.sections.map(s=>'<section><h2>'+escapeHtml(s.heading)+'</h2>'+s.paragraphs.map(p=>'<p>'+escapeHtml(p)+'</p>').join("")+'</section>').join("")+(page.source?'<p class="meta">Tham khảo: <a href="'+escapeHtml(page.source)+'" rel="noopener">Thông tin du lịch tỉnh Sơn La</a>. Kiểm tra trực tiếp trước chuyến đi.</p>':"")+'<h2>Thông tin liên quan</h2><ul>'+page.links.map(u=>'<li><a href="'+escapeHtml(u)+'">'+escapeHtml(labelByPath.get(u)||u)+'</a></li>').join("")+'</ul><div class="cta"><a href="/#booking">Tra cứu chuyến & đặt vé</a><a class="secondary" href="tel:0971050324">Liên hệ QT Limousine</a></div></article>';
+  const graph={"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":url+"#page",name:page.name,description:page.description,url,inLanguage:"vi-VN",publisher:orgRef},breadcrumb(crumbItems,url)]};
+  const target=path.join(root,"public","seo-info",page.path.slice(1).replaceAll("/","--")+".html");
+  await mkdir(path.dirname(target),{recursive:true});
+  await writeFile(target,shell({title:page.title,description:page.description,pathname:page.path,body,graph}),"utf8");
+}
 const sitemapEntries = [
   { path: "/", lastmod: "" },
   { path: "/cam-nang", lastmod: "" },
   { path: "/dich-vu", lastmod: "" },
   { path: "/ban-do-du-lich/", lastmod: "" },
   ...servicePaths,
+  ...extraPages.map(p=>({path:p.path,lastmod:""})),
   ...articlePaths
 ];
+if (new Set(sitemapEntries.map(p=>p.path)).size!==sitemapEntries.length) throw new Error("Duplicate canonical paths in sitemap");
 const xmlEscape = value => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
   sitemapEntries.map(item => "  <url><loc>" + xmlEscape(base + item.path) + "</loc>" + (item.lastmod ? "<lastmod>" + item.lastmod + "</lastmod>" : "") + "</url>").join("\n") +

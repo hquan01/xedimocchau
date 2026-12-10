@@ -1,6 +1,121 @@
 {
   "redirects": [
     {
+      "source": "/seo-info/gioi-thieu.html",
+      "destination": "/gioi-thieu",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/huong-dan-dat-ve.html",
+      "destination": "/huong-dan-dat-ve",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/dia-diem-du-lich.html",
+      "destination": "/dia-diem-du-lich",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/dia-diem-du-lich--doi-che-trai-tim.html",
+      "destination": "/dia-diem-du-lich/doi-che-trai-tim",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/dia-diem-du-lich--rung-thong-ban-ang.html",
+      "destination": "/dia-diem-du-lich/rung-thong-ban-ang",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/dia-diem-du-lich--thung-lung-man-na-ka.html",
+      "destination": "/dia-diem-du-lich/thung-lung-man-na-ka",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/dia-diem-du-lich--cau-kinh-bach-long.html",
+      "destination": "/dia-diem-du-lich/cau-kinh-bach-long",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/luu-tru.html",
+      "destination": "/luu-tru",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/an-uong.html",
+      "destination": "/an-uong",
+      "permanent": true
+    },
+    {
+      "source": "/index.php/cam-nang-du-lich-moc-chau",
+      "destination": "/cam-nang",
+      "permanent": true
+    },
+    {
+      "source": "/index.php/cam-nang-du-lich-moc-chau/",
+      "destination": "/cam-nang",
+      "permanent": true
+    },
+    {
+      "source": "/index.php",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/index.php/",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/index.html",
+      "destination": "/",
+      "permanent": true
+    },
+    {
+      "source": "/gioi-thieu/",
+      "destination": "/gioi-thieu",
+      "permanent": true
+    },
+    {
+      "source": "/huong-dan-dat-ve/",
+      "destination": "/huong-dan-dat-ve",
+      "permanent": true
+    },
+    {
+      "source": "/dia-diem-du-lich/",
+      "destination": "/dia-diem-du-lich",
+      "permanent": true
+    },
+    {
+      "source": "/dia-diem-du-lich/doi-che-trai-tim/",
+      "destination": "/dia-diem-du-lich/doi-che-trai-tim",
+      "permanent": true
+    },
+    {
+      "source": "/dia-diem-du-lich/rung-thong-ban-ang/",
+      "destination": "/dia-diem-du-lich/rung-thong-ban-ang",
+      "permanent": true
+    },
+    {
+      "source": "/dia-diem-du-lich/thung-lung-man-na-ka/",
+      "destination": "/dia-diem-du-lich/thung-lung-man-na-ka",
+      "permanent": true
+    },
+    {
+      "source": "/dia-diem-du-lich/cau-kinh-bach-long/",
+      "destination": "/dia-diem-du-lich/cau-kinh-bach-long",
+      "permanent": true
+    },
+    {
+      "source": "/luu-tru/",
+      "destination": "/luu-tru",
+      "permanent": true
+    },
+    {
+      "source": "/an-uong/",
+      "destination": "/an-uong",
+      "permanent": true
+    },
+    {
       "source": "/cam-nang/",
       "destination": "/cam-nang",
       "permanent": true
@@ -84,8 +199,76 @@
       "destination": "/api/map/seo-article/:slug"
     },
     {
+      "source": "/dich-vu/xe-limousine-ha-noi-moc-chau",
+      "destination": "/dich-vu/xe-limousine-ha-noi-moc-chau.html"
+    },
+    {
+      "source": "/dich-vu/xe-limousine-moc-chau-ha-noi",
+      "destination": "/dich-vu/xe-limousine-moc-chau-ha-noi.html"
+    },
+    {
+      "source": "/dich-vu/xe-ghep-ha-noi-moc-chau",
+      "destination": "/dich-vu/xe-ghep-ha-noi-moc-chau.html"
+    },
+    {
+      "source": "/dich-vu/bao-xe-rieng-ha-noi-moc-chau",
+      "destination": "/dich-vu/bao-xe-rieng-ha-noi-moc-chau.html"
+    },
+    {
+      "source": "/dich-vu/thue-xe-may-moc-chau",
+      "destination": "/dich-vu/thue-xe-may-moc-chau.html"
+    },
+    {
+      "source": "/dich-vu/taxi-du-lich-moc-chau",
+      "destination": "/dich-vu/taxi-du-lich-moc-chau.html"
+    },
+    {
       "source": "/dich-vu/:slug",
-      "destination": "/dich-vu/:slug.html"
+      "destination": "/api/map/seo-not-found"
+    },
+    {
+      "source": "/gioi-thieu",
+      "destination": "/seo-info/gioi-thieu.html"
+    },
+    {
+      "source": "/huong-dan-dat-ve",
+      "destination": "/seo-info/huong-dan-dat-ve.html"
+    },
+    {
+      "source": "/dia-diem-du-lich",
+      "destination": "/seo-info/dia-diem-du-lich.html"
+    },
+    {
+      "source": "/dia-diem-du-lich/doi-che-trai-tim",
+      "destination": "/seo-info/dia-diem-du-lich--doi-che-trai-tim.html"
+    },
+    {
+      "source": "/dia-diem-du-lich/rung-thong-ban-ang",
+      "destination": "/seo-info/dia-diem-du-lich--rung-thong-ban-ang.html"
+    },
+    {
+      "source": "/dia-diem-du-lich/thung-lung-man-na-ka",
+      "destination": "/seo-info/dia-diem-du-lich--thung-lung-man-na-ka.html"
+    },
+    {
+      "source": "/dia-diem-du-lich/cau-kinh-bach-long",
+      "destination": "/seo-info/dia-diem-du-lich--cau-kinh-bach-long.html"
+    },
+    {
+      "source": "/luu-tru",
+      "destination": "/seo-info/luu-tru.html"
+    },
+    {
+      "source": "/an-uong",
+      "destination": "/seo-info/an-uong.html"
+    },
+    {
+      "source": "/dia-diem-du-lich/:slug",
+      "destination": "/api/map/seo-not-found"
+    },
+    {
+      "source": "/index.php/:path*",
+      "destination": "/api/map/seo-not-found"
     },
     {
       "source": "/ban-do-du-lich/:path*",

@@ -2,8 +2,8 @@ import { useEffect } from 'react';
 
 export function useSEO(activeTab: string) {
   useEffect(() => {
-    let title = "Mộc Châu Travel | QT Limousine Hà Nội – Mộc Châu";
-    let description = "Đặt xe QT Limousine Hà Nội – Mộc Châu, xem giờ chạy, giá vé và chọn ghế. Khám phá điểm tham quan, thời tiết, ẩm thực và cẩm nang du lịch Mộc Châu.";
+    let title = "Xe Đi Mộc Châu | QT Limousine Hà Nội – Mộc Châu";
+    let description = "Đặt xe Limousine, xe ghép và bao xe riêng Hà Nội – Mộc Châu, Mộc Châu – Hà Nội. Tra cứu giá vé, giờ chạy và điểm đón trả theo ngày.";
     
     switch (activeTab) {
       case 'limousine':
@@ -27,8 +27,8 @@ export function useSEO(activeTab: string) {
         description = "Tổng hợp kinh nghiệm du lịch Mộc Châu từ A-Z: thời điểm đẹp nhất săn mây, mùa hoa mận trắng, các địa điểm check-in hot và đặc sản ẩm thực.";
         break;
       case 'explore':
-        title = "Mộc Châu Travel | QT Limousine Hà Nội – Mộc Châu";
-        description = "Đặt xe QT Limousine Hà Nội – Mộc Châu, xem giờ chạy, giá vé và chọn ghế. Khám phá điểm tham quan, thời tiết, ẩm thực và cẩm nang du lịch Mộc Châu.";
+        title = "Xe Đi Mộc Châu | QT Limousine Hà Nội – Mộc Châu";
+        description = "Đặt xe Limousine, xe ghép và bao xe riêng Hà Nội – Mộc Châu, Mộc Châu – Hà Nội. Tra cứu giá vé, giờ chạy và điểm đón trả theo ngày.";
         break;
       case 'dashboard':
         title = "Trang Cá Nhân & Quản Lý Đặt Vé Của Tôi | Xe Đi Mộc Châu";

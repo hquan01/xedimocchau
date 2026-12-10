@@ -24,9 +24,54 @@ export interface SeoServicePage {
  */
 export const SEO_SERVICE_PAGES: SeoServicePage[] = [
   {
+  "slug": "xe-limousine-moc-chau-ha-noi",
+  "name": "Xe Limousine Mộc Châu – Hà Nội",
+  "title": "Xe Limousine Mộc Châu đi Hà Nội | Lịch xe & giá vé QT Limousine",
+  "description": "Tra cứu xe Limousine từ Mộc Châu về Hà Nội theo ngày đi. Kiểm tra giá vé, giờ khởi hành, địa chỉ đón và điểm trả trước khi đặt chỗ.",
+  "serviceType": "Vận chuyển hành khách từ Mộc Châu đến Hà Nội",
+  "areaServed": [
+    "Mộc Châu, Sơn La",
+    "Hà Nội"
+  ],
+  "intro": "Kết thúc chuyến du lịch Mộc Châu, bạn có thể chọn chuyến Limousine về Hà Nội theo ngày và khung giờ phù hợp. Đặt chiều về riêng hoặc đặt khứ hồi cùng chiều đi.",
+  "sections": [
+    {
+      "heading": "Chọn giờ về sau khi trả phòng",
+      "paragraphs": [
+        "Hãy tính thời gian trả phòng, ăn trưa và di chuyển từ homestay đến điểm đón. Nếu còn tham quan buổi sáng, chừa thời gian dự phòng và không chọn chuyến quá sát giờ rời điểm cuối.",
+        "Bảng tra cứu bên dưới lấy giá cơ bản và khung giờ từ hệ thống đặt vé theo ngày bạn chọn. Giờ thực tế và phụ thu cần kiểm tra trong bước đặt vé."
+      ]
+    },
+    {
+      "heading": "Đón tại Mộc Châu, trả tại Hà Nội",
+      "paragraphs": [
+        "Cung cấp tên nơi lưu trú và địa chỉ hoặc ghim vị trí chính xác. Một số điểm ngoài tuyến có thể phải trung chuyển hoặc phát sinh phụ thu; nhà xe cần xác nhận trước chuyến.",
+        "Tại Hà Nội, chọn điểm trả phù hợp với nơi ở, ga tàu hoặc hành trình tiếp theo. Nếu nối chuyến, nên dành thêm thời gian cho giao thông trên đường."
+      ]
+    },
+    {
+      "heading": "Đặt chiều về và kiểm tra vé",
+      "paragraphs": [
+        "Chọn Mộc Châu → Hà Nội, ngày đi và số chỗ. Kiểm tra số điện thoại, tổng tiền, khoản cọc, giờ đón và mã vé trước khi khởi hành.",
+        "Nếu cần đổi giờ hoặc địa chỉ đón, liên hệ hotline 0971 050 324 kèm mã vé để nhà xe kiểm tra khả năng điều chỉnh."
+      ]
+    }
+  ],
+  "faqs": [
+    {
+      "question": "Có thể đặt riêng chiều Mộc Châu về Hà Nội không?",
+      "answer": "Có, chọn chiều Mộc Châu – Hà Nội trong trang đặt vé."
+    },
+    {
+      "question": "Giờ đón tại homestay có giống giờ khởi hành không?",
+      "answer": "Không nhất thiết. Hãy xác nhận giờ đón và vị trí cụ thể với nhà xe trước chuyến."
+    }
+  ]
+},
+  {
     slug: "xe-limousine-ha-noi-moc-chau",
     name: "Xe Limousine Hà Nội – Mộc Châu",
-    title: "Xe Limousine Hà Nội – Mộc Châu | QT Limousine",
+    title: "Xe Limousine Hà Nội đi Mộc Châu | Giá vé, giờ chạy QT Limousine",
     description: "Tra cứu chuyến Limousine Hà Nội – Mộc Châu, chọn ngày đi, giờ khởi hành và điểm đón trả. Đặt vé trực tuyến, kiểm tra thông tin trước khi xác nhận.",
     serviceType: "Vận chuyển hành khách bằng xe Limousine",
     areaServed: ["Hà Nội", "Mộc Châu, Sơn La"],
@@ -203,6 +248,247 @@ export const SEO_SERVICE_PAGES: SeoServicePage[] = [
     faqs: [
       { question: "Tôi có thể thuê xe đi nhiều điểm trong một ngày không?", answer: "Bạn có thể gửi danh sách điểm muốn đến và thời gian dự kiến; nhà xe sẽ kiểm tra lịch trình và báo giá phù hợp." },
       { question: "Giá xe du lịch được tính như thế nào?", answer: "Chi phí phụ thuộc vào loại xe, thời gian sử dụng, quãng đường và lịch trình cụ thể. Hãy yêu cầu báo giá trước khi xác nhận." }
+    ]
+  }
+];
+
+export const SEO_EXTRA_PAGES = [
+  {
+    "path": "/gioi-thieu",
+    "name": "Giới thiệu Xe Đi Mộc Châu – QT Limousine",
+    "title": "Giới thiệu nhà xe QT Limousine | Xe Đi Mộc Châu",
+    "description": "Thông tin về Xe Đi Mộc Châu, dịch vụ Hà Nội – Mộc Châu, hotline và cách liên hệ nhà xe.",
+    "sections": [
+      {
+        "heading": "Dịch vụ nhà xe",
+        "paragraphs": [
+          "Xe Đi Mộc Châu cung cấp công cụ tra cứu và đặt xe Limousine, xe ghép, tiếp nhận yêu cầu báo giá bao xe riêng tuyến Hà Nội – Mộc Châu. Website còn có bản đồ và cẩm nang hỗ trợ khách lên lịch trình."
+        ]
+      },
+      {
+        "heading": "Liên hệ và kiểm tra thông tin",
+        "paragraphs": [
+          "Hotline/Zalo: 0971 050 324. Website chính thức: xedimocchau.com. Khách nên sử dụng mã vé để đối chiếu chuyến, giá, số tiền đã cọc và khoản còn lại; xác nhận điều kiện dịch vụ trước khi chuyển tiền."
+        ]
+      }
+    ],
+    "links": [
+      "/dich-vu",
+      "/huong-dan-dat-ve",
+      "/ban-do-du-lich/"
+    ]
+  },
+  {
+    "path": "/huong-dan-dat-ve",
+    "name": "Hướng dẫn đặt vé, đổi vé và thanh toán",
+    "title": "Hướng dẫn đặt vé xe Mộc Châu | Đổi vé, tiền cọc & tra cứu",
+    "description": "Hướng dẫn đặt chỗ, đối chiếu tiền cọc, tra cứu vé và gửi yêu cầu đổi vé QT Limousine.",
+    "sections": [
+      {
+        "heading": "Đặt và kiểm tra vé",
+        "paragraphs": [
+          "Chọn dịch vụ, chiều tuyến, ngày đi, giờ khởi hành và số chỗ. Nhập điểm đón trả, số điện thoại và thông tin hành khách. Đọc lại tổng giá và phụ thu trước khi xác nhận."
+        ]
+      },
+      {
+        "heading": "Thanh toán và tiền cọc",
+        "paragraphs": [
+          "Chỉ chuyển tiền theo thông tin thanh toán được hệ thống hoặc nhà xe xác nhận. Giữ mã vé và chứng từ để đối chiếu; yêu cầu bao xe riêng cần được báo giá và xác nhận trước khi phát hành vé."
+        ]
+      },
+      {
+        "heading": "Đổi hoặc hủy vé",
+        "paragraphs": [
+          "Liên hệ hotline kèm mã vé, ngày giờ đã đặt và yêu cầu thay đổi. Điều kiện đổi, hủy, hoàn cọc và phí phát sinh tùy từng đơn và phải được nhà xe xác nhận. Trang này không tự đặt ra một mức hoàn cọc hoặc chính sách mới."
+        ]
+      }
+    ],
+    "links": [
+      "/gioi-thieu",
+      "/dich-vu/xe-limousine-ha-noi-moc-chau",
+      "/dich-vu/bao-xe-rieng-ha-noi-moc-chau"
+    ]
+  },
+  {
+    "path": "/dia-diem-du-lich",
+    "name": "Địa điểm du lịch Mộc Châu",
+    "title": "Địa điểm du lịch Mộc Châu | Đồi chè, Nà Ka, Bản Áng, Bạch Long",
+    "description": "Khám phá các điểm tham quan Mộc Châu, cách nhóm địa điểm và chuẩn bị lịch trình bằng bản đồ.",
+    "sections": [
+      {
+        "heading": "Chọn địa điểm theo trải nghiệm",
+        "paragraphs": [
+          "Đồi chè phù hợp chụp ảnh ngoài trời; Nà Ka gắn với trải nghiệm vườn mận theo mùa; Bản Áng có không gian rừng thông và hồ; Bạch Long là điểm trải nghiệm cầu kính. Hãy kiểm tra thời tiết, giờ mở cửa và đường vào trước khi đi."
+        ]
+      },
+      {
+        "heading": "Sắp xếp lịch trình",
+        "paragraphs": [
+          "Ghim nơi lưu trú và các điểm muốn đến trên bản đồ, nhóm các điểm cùng hướng, chừa thời gian ăn uống và di chuyển. Không nên cố ghé quá nhiều điểm nếu đi cùng trẻ nhỏ."
+        ]
+      }
+    ],
+    "links": [
+      "/dia-diem-du-lich/doi-che-trai-tim",
+      "/dia-diem-du-lich/rung-thong-ban-ang",
+      "/dia-diem-du-lich/thung-lung-man-na-ka",
+      "/dia-diem-du-lich/cau-kinh-bach-long",
+      "/ban-do-du-lich/"
+    ],
+    "source": "https://data.sonla.gov.vn/iframe/detail_data/du-lieu-khu-du-lich-diem-du-lich"
+  },
+  {
+    "path": "/dia-diem-du-lich/doi-che-trai-tim",
+    "name": "Đồi chè Trái Tim Mộc Châu",
+    "title": "Đồi chè Trái Tim Mộc Châu | Kinh nghiệm tham quan",
+    "description": "Gợi ý tham quan đồi chè Trái Tim, chuẩn bị chụp ảnh, kiểm tra đường vào và kết hợp lịch trình Mộc Châu.",
+    "sections": [
+      {
+        "heading": "Tham quan và chụp ảnh",
+        "paragraphs": [
+          "Đồi chè Trái Tim là điểm cảnh quan gắn với vùng trồng chè Mộc Châu. Nên chọn lúc ánh sáng dịu và kiểm tra thời tiết, tránh giẫm lên luống chè hoặc đi vào khu sản xuất không được phép."
+        ]
+      },
+      {
+        "heading": "Chuẩn bị chuyến đi",
+        "paragraphs": [
+          "Xem vị trí trên bản đồ, xác nhận đường vào và nơi đỗ xe. Nếu muốn thuê trang phục hoặc sử dụng dịch vụ tại điểm đến, hỏi giá trực tiếp trước khi sử dụng."
+        ]
+      }
+    ],
+    "links": [
+      "/dia-diem-du-lich",
+      "/cam-nang/dia-diem-check-in-moc-chau",
+      "/dich-vu/taxi-du-lich-moc-chau"
+    ],
+    "source": "https://thongtindoingoai.sonla.gov.vn/content-1057-sac-xanh-bat-tan-tren-cao-nguyen-moc-chau.html"
+  },
+  {
+    "path": "/dia-diem-du-lich/rung-thong-ban-ang",
+    "name": "Rừng thông Bản Áng Mộc Châu",
+    "title": "Rừng thông Bản Áng Mộc Châu | Tham quan và lưu ý",
+    "description": "Tìm hiểu rừng thông Bản Áng, cách lên kế hoạch tham quan hồ và rừng, lưu ý khi đi cùng gia đình.",
+    "sections": [
+      {
+        "heading": "Không gian rừng thông và hồ",
+        "paragraphs": [
+          "Bản Áng là điểm du lịch tại phường Mộc Sơn với rừng thông bao quanh hồ. Du khách có thể dành thời gian đi bộ, ngắm cảnh và tìm hiểu các hoạt động do khu du lịch cung cấp."
+        ]
+      },
+      {
+        "heading": "Đi cùng gia đình",
+        "paragraphs": [
+          "Mang giày dễ đi, trông trẻ khi gần mặt nước và kiểm tra dịch vụ đang hoạt động trước khi đến. Hỏi đơn vị quản lý về vé, giờ mở cửa và quy định dã ngoại; không mặc định các hoạt động đều có sẵn."
+        ]
+      }
+    ],
+    "links": [
+      "/dia-diem-du-lich",
+      "/luu-tru",
+      "/ban-do-du-lich/"
+    ],
+    "source": "https://data.sonla.gov.vn/iframe/detail_data/du-lieu-khu-du-lich-diem-du-lich"
+  },
+  {
+    "path": "/dia-diem-du-lich/thung-lung-man-na-ka",
+    "name": "Thung lũng mận Nà Ka Mộc Châu",
+    "title": "Thung lũng mận Nà Ka | Mùa hoa, hái mận và đường đi",
+    "description": "Kinh nghiệm đi Nà Ka Mộc Châu: kiểm tra mùa hoa, mùa quả, đường vào vườn và dịch vụ trước chuyến.",
+    "sections": [
+      {
+        "heading": "Trải nghiệm vườn mận theo mùa",
+        "paragraphs": [
+          "Nà Ka là điểm du lịch nông nghiệp và trải nghiệm hái quả. Thời điểm hoa nở, quả chín thay đổi theo thời tiết từng năm; cần hỏi chủ vườn về tình trạng thực tế, vé và quy định hái quả."
+        ]
+      },
+      {
+        "heading": "Kiểm tra đường vào vườn",
+        "paragraphs": [
+          "Đường vào các vườn có thể hẹp hoặc trơn sau mưa. Kiểm tra vị trí, khả năng tiếp cận của xe và nơi đỗ trước khi khởi hành. Chọn giày có độ bám và không tự ý vào vườn."
+        ]
+      }
+    ],
+    "links": [
+      "/dia-diem-du-lich",
+      "/cam-nang/mua-hoa-man-moc-chau",
+      "/dich-vu/taxi-du-lich-moc-chau"
+    ],
+    "source": "https://data.sonla.gov.vn/detail_data/du-lieu-khu-du-lich-diem-du-lich?page=4&page=5"
+  },
+  {
+    "path": "/dia-diem-du-lich/cau-kinh-bach-long",
+    "name": "Cầu kính Bạch Long Mộc Châu",
+    "title": "Cầu kính Bạch Long Mộc Châu Island | Lưu ý tham quan",
+    "description": "Thông tin tham quan cầu kính Bạch Long, chuẩn bị trước chuyến và kiểm tra giá vé, giờ mở cửa tại Mộc Châu Island.",
+    "sections": [
+      {
+        "heading": "Trải nghiệm cầu kính",
+        "paragraphs": [
+          "Cầu kính Bạch Long thuộc khu du lịch Mộc Châu Island. Cổng dữ liệu Sơn La ghi nhận tổng chiều dài 632 m. Người sợ độ cao nên cân nhắc trước khi chọn trải nghiệm."
+        ]
+      },
+      {
+        "heading": "Kiểm tra trước khi mua vé",
+        "paragraphs": [
+          "Hỏi đơn vị quản lý về giá vé, khung giờ, quy định an toàn và tình trạng hoạt động theo thời tiết. Tuân thủ hướng dẫn tại chỗ, không vượt khu vực hạn chế."
+        ]
+      }
+    ],
+    "links": [
+      "/dia-diem-du-lich",
+      "/ban-do-du-lich/",
+      "/dich-vu/bao-xe-rieng-ha-noi-moc-chau"
+    ],
+    "source": "https://data.sonla.gov.vn/detail_data/du-lieu-khu-du-lich-diem-du-lich?page=4&page=5"
+  },
+  {
+    "path": "/luu-tru",
+    "name": "Lưu trú tại Mộc Châu",
+    "title": "Homestay và khách sạn Mộc Châu | Cách chọn nơi lưu trú",
+    "description": "Cách chọn homestay, khách sạn Mộc Châu theo vị trí, lịch trình, ngân sách và điều kiện đặt phòng.",
+    "sections": [
+      {
+        "heading": "Chọn khu vực theo lịch trình",
+        "paragraphs": [
+          "Đánh dấu các điểm muốn tham quan trên bản đồ và chọn nơi nghỉ phù hợp với cung đường. Kiểm tra đường vào, chỗ đỗ xe, tiện nghi, số người và khoảng cách tới điểm đón trả."
+        ]
+      },
+      {
+        "heading": "Kiểm tra trước khi đặt cọc",
+        "paragraphs": [
+          "Liên hệ trực tiếp nơi lưu trú để xác nhận còn phòng, giá, hình ảnh phòng thực tế, điều kiện đổi hủy và thông tin thanh toán. Website không xác nhận tồn phòng hay giá thay cho cơ sở lưu trú."
+        ]
+      }
+    ],
+    "links": [
+      "/cam-nang/chon-homestay-moc-chau-theo-vi-tri",
+      "/dia-diem-du-lich",
+      "/ban-do-du-lich/"
+    ]
+  },
+  {
+    "path": "/an-uong",
+    "name": "Ăn uống tại Mộc Châu",
+    "title": "Ăn gì ở Mộc Châu? | Đặc sản và kinh nghiệm chọn quán",
+    "description": "Gợi ý chọn món đặc sản Mộc Châu, kiểm tra thực đơn, giá và vị trí quán ăn phù hợp với lịch trình.",
+    "sections": [
+      {
+        "heading": "Món ăn địa phương",
+        "paragraphs": [
+          "Có thể tìm hiểu bê chao, cá suối, các món từ rau địa phương và sản phẩm sữa. Chọn món phù hợp khẩu vị, dị ứng và nhu cầu của trẻ nhỏ hoặc người lớn tuổi."
+        ]
+      },
+      {
+        "heading": "Sắp xếp bữa ăn theo cung đường",
+        "paragraphs": [
+          "Xem vị trí quán trên bản đồ và gọi xác nhận giờ mở cửa, giá món, chỗ ngồi nếu đi đông người. Không mặc định giá, khuyến mại hay khả năng đặt bàn; hỏi trực tiếp cơ sở."
+        ]
+      }
+    ],
+    "links": [
+      "/cam-nang/an-gi-o-moc-chau-dac-san",
+      "/cam-nang/an-uong-o-moc-chau-cho-gia-dinh",
+      "/ban-do-du-lich/"
     ]
   }
 ];
