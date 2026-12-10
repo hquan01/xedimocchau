@@ -2500,7 +2500,8 @@ function seoContentPath(kind:SeoContentKind,row:any){
 }
 async function seoContentRows(req:Request,kind:SeoContentKind){
  const defaults=kind==="destinations"?INITIAL_DESTINATIONS:INITIAL_ECOSYSTEM;
- const rows=new Map<string,any>(defaults.map(a=>[a.id,a]));
+ const rows=new Map<string,any>();
+ for(const a of defaults)rows.set(a.id,a);
  let complete=true;
  if(kind==="destinations")try{const legacy=await loadCms(kind,false);for(const row of legacy.data.items||[])rows.set(row.id,{...rows.get(row.id),...row});}catch{complete=false;}
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
