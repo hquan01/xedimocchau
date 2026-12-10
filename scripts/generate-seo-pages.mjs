@@ -36,7 +36,7 @@ const photos = {
   "guide-3": "/mocchau-stay-v5.jpg",
   "guide-4": "/mocchau-flower-v5.jpg"
 };
-const nav = '<a href="/">Trang chủ</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/gioi-thieu">Giới thiệu</a>';
+const nav = '<a href="/">Trang chủ</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/gioi-thieu">Giới thiệu</a>';
 const css = [
   ":root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f7faf7;color:#17382b;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.7}a{color:#146c49}a:hover{text-decoration:underline}",
   "header{background:#fff;border-bottom:1px solid #dfeee6}header .inner{max-width:1100px;margin:auto;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}header img{width:200px;max-width:44vw;height:auto}nav{display:flex;flex-wrap:wrap;gap:14px}nav a{font-weight:650;text-decoration:none;font-size:13px}",
@@ -274,7 +274,8 @@ for (const page of extraPages) {
   const url=base+page.path;
   const parent=page.path.startsWith("/dia-diem-du-lich/")?[{name:"Địa điểm du lịch",url:base+"/dia-diem-du-lich"}]:[];
   const crumbItems=[{name:"Trang chủ",url:base+"/"},...parent,{name:page.name,url}];
-  const body='<article>'+breadcrumbHtml(crumbItems)+'<h1>'+escapeHtml(page.name)+'</h1><p class="lead">'+escapeHtml(page.description)+'</p>'+page.sections.map(s=>'<section><h2>'+escapeHtml(s.heading)+'</h2>'+s.paragraphs.map(p=>'<p>'+escapeHtml(p)+'</p>').join("")+'</section>').join("")+(page.source?'<p class="meta">Tham khảo: <a href="'+escapeHtml(page.source)+'" rel="noopener">Thông tin du lịch tỉnh Sơn La</a>. Kiểm tra trực tiếp trước chuyến đi.</p>':"")+'<h2>Thông tin liên quan</h2><ul>'+page.links.map(u=>'<li><a href="'+escapeHtml(u)+'">'+escapeHtml(labelByPath.get(u)||u)+'</a></li>').join("")+'</ul><div class="cta"><a href="/#booking">Tra cứu chuyến & đặt vé</a><a class="secondary" href="tel:0971050324">Liên hệ QT Limousine</a></div></article>';
+  const plannerCta = page.path === '/lap-lich-trinh-moc-chau' || page.path.startsWith('/lich-trinh-moc-chau-') ? '<div class="cta"><a href="/#travel_plan">Mở Travel Plan</a></div>' : '';
+  const body='<article>'+breadcrumbHtml(crumbItems)+'<h1>'+escapeHtml(page.name)+'</h1><p class="lead">'+escapeHtml(page.description)+'</p>'+page.sections.map(s=>'<section><h2>'+escapeHtml(s.heading)+'</h2>'+s.paragraphs.map(p=>'<p>'+escapeHtml(p)+'</p>').join("")+'</section>').join("")+(page.source?'<p class="meta">Tham khảo: <a href="'+escapeHtml(page.source)+'" rel="noopener">Thông tin du lịch tỉnh Sơn La</a>. Kiểm tra trực tiếp trước chuyến đi.</p>':"") +plannerCta+'<h2>Thông tin liên quan</h2><ul>'+page.links.map(u=>'<li><a href="'+escapeHtml(u)+'">'+escapeHtml(labelByPath.get(u)||u)+'</a></li>').join("")+'</ul><div class="cta"><a href="/#booking">Tra cứu chuyến & đặt vé</a><a class="secondary" href="tel:0971050324">Liên hệ QT Limousine</a></div></article>';
   const graph={"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":url+"#page",name:page.name,description:page.description,url,inLanguage:"vi-VN",publisher:orgRef},breadcrumb(crumbItems,url)]};
   const target=path.join(root,"public","seo-info",page.path.slice(1).replaceAll("/","--")+".html");
   await mkdir(path.dirname(target),{recursive:true});

@@ -490,5 +490,112 @@ export const SEO_EXTRA_PAGES = [
       "/cam-nang/an-uong-o-moc-chau-cho-gia-dinh",
       "/ban-do-du-lich/"
     ]
-  }
+  },
+{
+  "path": "/lap-lich-trinh-moc-chau",
+  "name": "Lập lịch trình du lịch Mộc Châu – Travel Plan",
+  "title": "Lập lịch trình du lịch Mộc Châu | Travel Plan QT Limousine",
+  "description": "Tự lập lịch trình Mộc Châu, chọn điểm tham quan, chuẩn bị hành lý và kết nối bản đồ, dịch vụ xe với Travel Plan.",
+  "sections": [
+    {
+      "heading": "Lên kế hoạch theo ngày",
+      "paragraphs": [
+        "Mở Travel Plan để sắp xếp các điểm muốn ghé theo từng ngày. Chọn thời gian đi và về, nơi lưu trú, điểm đón trả và thời gian dự phòng. Dùng bản đồ để kiểm tra vị trí trước khi chốt thứ tự."
+      ]
+    },
+    {
+      "heading": "Bốn khu vực hỗ trợ chuyến đi",
+      "paragraphs": [
+        "Hôm nay giúp theo dõi kế hoạch trong ngày; Lịch trình để sắp xếp chuyến đi; Nội dung để lưu thông tin cần thiết; Chuẩn bị để theo dõi các việc cần làm. Kế hoạch được lưu trên thiết bị; nên xuất bản sao nếu cần chuyển thiết bị."
+      ]
+    },
+    {
+      "heading": "Chọn phương tiện và lịch phù hợp",
+      "paragraphs": [
+        "Nếu đi từ Hà Nội, kiểm tra lịch xe theo ngày và điểm đón trả trước khi đặt. Gia đình hoặc nhóm đông có thể yêu cầu báo giá xe riêng. Các gợi ý lịch trình bên dưới không phải tour đã đặt hay lịch xe được xác nhận."
+      ]
+    }
+  ],
+  "links": [
+    "/lich-trinh-moc-chau-2-ngay-1-dem",
+    "/lich-trinh-moc-chau-3-ngay-2-dem",
+    "/ban-do-du-lich/",
+    "/dich-vu/xe-limousine-ha-noi-moc-chau",
+    "/dich-vu/bao-xe-rieng-ha-noi-moc-chau"
+  ]
+},
+{
+  "path": "/lich-trinh-moc-chau-2-ngay-1-dem",
+  "name": "Lịch trình Mộc Châu 2 ngày 1 đêm",
+  "title": "Lịch trình Mộc Châu 2 ngày 1 đêm tự túc | Gợi ý di chuyển",
+  "description": "Gợi ý lịch trình Mộc Châu 2 ngày 1 đêm từ Hà Nội, chọn điểm tham quan, lưu trú và kiểm tra chuyến xe.",
+  "sections": [
+    {
+      "heading": "Ngày 1: Di chuyển và khám phá nhẹ nhàng",
+      "paragraphs": [
+        "Chọn chuyến đi phù hợp và xác nhận điểm đón. Sau khi tới Mộc Châu, gửi hành lý hoặc nhận phòng theo quy định nơi lưu trú. Chọn một cụm điểm gần nhau, chẳng hạn khu vực đồi chè hoặc rừng thông Bản Áng, tùy thời gian đến và thời tiết. Buổi tối dành thời gian ăn uống và nghỉ ngơi."
+      ]
+    },
+    {
+      "heading": "Ngày 2: Tham quan và trở về",
+      "paragraphs": [
+        "Chọn một điểm chính phù hợp sở thích, chẳng hạn thung lũng mận Nà Ka nếu điều kiện mùa vụ phù hợp. Kiểm tra đường vào, giờ hoạt động và thời gian quay lại điểm đón. Chừa thời gian ăn trưa, trả phòng và di chuyển trước chuyến về."
+      ]
+    },
+    {
+      "heading": "Chuẩn bị chi phí và phương tiện",
+      "paragraphs": [
+        "Dự trù vé xe hai chiều, phương tiện tại điểm đến, phòng nghỉ, ăn uống, vé tham quan và khoản dự phòng. Kiểm tra giá thực tế theo ngày; không mặc định tất cả điểm đều mở hoặc có hoa trái."
+      ]
+    }
+  ],
+  "links": [
+    "/lap-lich-trinh-moc-chau",
+    "/lich-trinh-moc-chau-3-ngay-2-dem",
+    "/ban-do-du-lich/",
+    "/dich-vu/xe-limousine-ha-noi-moc-chau",
+    "/luu-tru",
+    "/dia-diem-du-lich"
+  ]
+},
+{
+  "path": "/lich-trinh-moc-chau-3-ngay-2-dem",
+  "name": "Lịch trình Mộc Châu 3 ngày 2 đêm",
+  "title": "Lịch trình Mộc Châu 3 ngày 2 đêm | Du lịch tự túc",
+  "description": "Gợi ý du lịch Mộc Châu 3 ngày 2 đêm với thời gian linh hoạt, bản đồ, điểm tham quan và lựa chọn xe.",
+  "sections": [
+    {
+      "heading": "Ngày 1: Đến Mộc Châu và nghỉ ngơi",
+      "paragraphs": [
+        "Tra cứu chuyến xe, xác nhận giờ và điểm đón. Sau khi tới nơi, sắp xếp hành lý và chọn một điểm tham quan gần chỗ nghỉ. Dành buổi tối để ăn uống và chuẩn bị cho ngày tiếp theo."
+      ]
+    },
+    {
+      "heading": "Ngày 2: Dành trọn ngày khám phá",
+      "paragraphs": [
+        "Chọn một hoặc hai cụm địa điểm theo bản đồ, ví dụ đồi chè, thung lũng mận hoặc khu vực Mộc Châu Island. Không cố ghé tất cả nếu đường xa hoặc trời mưa. Kiểm tra vé, giờ mở cửa và điều kiện tiếp cận từng điểm."
+      ]
+    },
+    {
+      "heading": "Ngày 3: Mua đặc sản và về Hà Nội",
+      "paragraphs": [
+        "Sắp xếp hoạt động nhẹ gần nơi nghỉ, trả phòng đúng giờ, kiểm tra hành lý và dành đủ thời gian đến điểm đón. Nếu đi cùng trẻ nhỏ hoặc người cao tuổi, ưu tiên thời gian nghỉ và giảm số điểm ghé."
+      ]
+    },
+    {
+      "heading": "Tùy chỉnh lịch theo nhu cầu",
+      "paragraphs": [
+        "Dùng Travel Plan để ghi chú các lựa chọn thay thế khi thời tiết thay đổi. Tách chi phí xe, lưu trú, ăn uống và vé tham quan; xác nhận giá và khả năng phục vụ trực tiếp trước khi thanh toán."
+      ]
+    }
+  ],
+  "links": [
+    "/lap-lich-trinh-moc-chau",
+    "/lich-trinh-moc-chau-2-ngay-1-dem",
+    "/ban-do-du-lich/",
+    "/dich-vu/xe-limousine-ha-noi-moc-chau",
+    "/dich-vu/bao-xe-rieng-ha-noi-moc-chau",
+    "/an-uong"
+  ]
+}
 ];

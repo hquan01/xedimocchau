@@ -1,6 +1,36 @@
 {
   "redirects": [
     {
+      "source": "/seo-info/lich-trinh-moc-chau-3-ngay-2-dem.html",
+      "destination": "/lich-trinh-moc-chau-3-ngay-2-dem",
+      "permanent": true
+    },
+    {
+      "source": "/lich-trinh-moc-chau-3-ngay-2-dem/",
+      "destination": "/lich-trinh-moc-chau-3-ngay-2-dem",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/lich-trinh-moc-chau-2-ngay-1-dem.html",
+      "destination": "/lich-trinh-moc-chau-2-ngay-1-dem",
+      "permanent": true
+    },
+    {
+      "source": "/lich-trinh-moc-chau-2-ngay-1-dem/",
+      "destination": "/lich-trinh-moc-chau-2-ngay-1-dem",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/lap-lich-trinh-moc-chau.html",
+      "destination": "/lap-lich-trinh-moc-chau",
+      "permanent": true
+    },
+    {
+      "source": "/lap-lich-trinh-moc-chau/",
+      "destination": "/lap-lich-trinh-moc-chau",
+      "permanent": true
+    },
+    {
       "source": "/seo-info/gioi-thieu.html",
       "destination": "/gioi-thieu",
       "permanent": true
@@ -208,6 +238,18 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/lich-trinh-moc-chau-3-ngay-2-dem",
+      "destination": "/seo-info/lich-trinh-moc-chau-3-ngay-2-dem.html"
+    },
+    {
+      "source": "/lich-trinh-moc-chau-2-ngay-1-dem",
+      "destination": "/seo-info/lich-trinh-moc-chau-2-ngay-1-dem.html"
+    },
+    {
+      "source": "/lap-lich-trinh-moc-chau",
+      "destination": "/seo-info/lap-lich-trinh-moc-chau.html"
+    },
     {
       "source": "/sitemap.xml",
       "destination": "/api/map/seo-sitemap"
