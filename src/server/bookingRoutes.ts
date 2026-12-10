@@ -1,3 +1,5 @@
+import {INITIAL_DESTINATIONS} from "../data/destinations";
+import {INITIAL_ECOSYSTEM} from "../data/ecosystem";
 import {INITIAL_ARTICLES} from "../data/articles";
 import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import {SEO_ARTICLE_SLUGS} from "../lib/articleSeo";
@@ -2475,27 +2477,75 @@ async function seoArticles(req:Request){
  return {complete,articles:[...rows.values()].filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content))};
 }
 function seoImage(a:any){const s=String(a.imageUrl||"");return /^https:\/\//i.test(s)?s:s.startsWith("/")&&!s.startsWith("//")&&!s.includes("\\")?seoBase+s:seoBase+"/og-mocchau-1200x630.jpg";}
-function seoCategoryShell(args:{title:string;description:string;canonical:string;body:string;graph:any}){
+function seoCategoryShell(args:{title:string;description:string;canonical:string;body:string;graph:any;image?:string}){
  const json=JSON.stringify(args.graph).replace(/</g,"\\u003c");
  return '<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
  '<title>'+seoEscape(args.title)+'</title><meta name="description" content="'+seoEscape(args.description)+'"><meta name="robots" content="index,follow,max-image-preview:large">'+
  '<link rel="canonical" href="'+seoEscape(args.canonical)+'"><meta property="og:type" content="website"><meta property="og:locale" content="vi_VN">'+
  '<meta property="og:site_name" content="Xe Đi Mộc Châu – QT Limousine"><meta property="og:url" content="'+seoEscape(args.canonical)+'">'+
  '<meta property="og:title" content="'+seoEscape(args.title)+'"><meta property="og:description" content="'+seoEscape(args.description)+'">'+
- '<meta property="og:image" content="'+seoBase+'/og-mocchau-1200x630.jpg"><meta name="twitter:card" content="summary_large_image">'+
+ '<meta property="og:image" content="'+seoEscape(args.image||seoBase+"/og-mocchau-1200x630.jpg")+'"><meta name="twitter:card" content="summary_large_image">'+
  '<script type="application/ld+json">'+json+'</script><style>body{font:16px/1.7 system-ui;color:#17382b;background:#f5f9f5;margin:0}header,footer{background:#fff;padding:16px max(18px,calc((100% - 1060px)/2));border-bottom:1px solid #e1eee5}header a{margin-right:16px;color:#176343;text-decoration:none;font-weight:700}main{max-width:1060px;margin:24px auto;padding:20px}h1{font-size:clamp(27px,5vw,40px);line-height:1.25}.lead{font-size:18px;color:#52675b}.crumb{font-size:13px;color:#66786e}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:24px 0}.card{display:block;padding:18px;border:1px solid #dcebe1;border-radius:16px;background:white;color:inherit;text-decoration:none}.card h2{font-size:19px;margin:0 0 8px}.card p{margin:0;color:#52675b;font-size:14px}.meta{font-size:12px;color:#54715f;margin-bottom:7px}.cta{padding:20px;background:#e7f5eb;border-radius:16px;margin-top:26px}.cta a{display:inline-block;margin:6px 10px 0 0;background:#145b40;color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700}@media(max-width:650px){main{padding:14px}.cards{grid-template-columns:1fr}}</style></head><body>'+
- '<header><a href="/">Xe Đi Mộc Châu</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/gioi-thieu">Giới thiệu</a></header><main>'+args.body+
+ '<header><a href="/">Xe Đi Mộc Châu</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/kham-pha/destinations">Điểm đến mới</a><a href="/kham-pha/explore">Dịch vụ &amp; đối tác</a><a href="/gioi-thieu">Giới thiệu</a></header><main>'+args.body+
  '</main><footer>Xe Đi Mộc Châu – QT Limousine · <a href="tel:0971050324">0971 050 324</a> · <a href="https://zalo.me/0971050324">Zalo</a></footer></body></html>';
 }
+
+// Public CMS SEO: only explicitly supported editorial collections, never private records.
+const seoContentKinds=["destinations","explore"] as const;
+type SeoContentKind=typeof seoContentKinds[number];
+const seoText=(value:unknown)=>typeof value==="string"?value.trim():"";
+const seoContentSlug=(name:string)=>name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/gi,"d").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,100).replace(/-$/,"")||"moc-chau";
+function seoContentPath(kind:SeoContentKind,row:any){
+ return "/kham-pha/"+kind+"/"+seoContentSlug(row.name)+"--"+encodeURIComponent(row.id);
+}
+async function seoContentRows(req:Request,kind:SeoContentKind){
+ const defaults=kind==="destinations"?INITIAL_DESTINATIONS:INITIAL_ECOSYSTEM;
+ const rows=new Map<string,any>(defaults.map(a=>[a.id,a]));
+ let complete=true;
+ if(kind==="destinations")try{const legacy=await loadCms(kind,false);for(const row of legacy.data.items||[])rows.set(row.id,{...rows.get(row.id),...row});}catch{complete=false;}
+ const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+ for(const [id,row] of Object.entries(store.managedTravel?.[kind]||{}))rows.set(id,{...rows.get(id),...row,id});
+ return {complete,rows:[...rows.values()].filter(row=>!row.isDeleted&&row.isPublished!==false&&typeof row.id==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(row.id)&&seoText(row.name)&&seoText(row.description))};
+}
+const seoContentLabel=(kind:SeoContentKind)=>kind==="destinations"?"Điểm đến Mộc Châu":"Dịch vụ và đối tác Mộc Châu";
+bookingRouter.get("/map/seo-content/:kind/:slug?",async(req,res)=>{
+ try{
+ const kind=req.params.kind as SeoContentKind;
+ if(!seoContentKinds.includes(kind))return res.status(404).set("X-Robots-Tag","noindex").send("Không tìm thấy danh mục");
+ const {rows,complete}=await seoContentRows(req,kind);
+ const hub="/kham-pha/"+kind, label=seoContentLabel(kind), slug=req.params.slug;
+ if(!slug){
+ const canonical=seoBase+hub,description="Khám phá "+label.toLowerCase()+". Xem thông tin đã xuất bản và xác nhận điều kiện thực tế trước chuyến đi.";
+ const cards=rows.map(row=>'<a class="card" href="'+seoEscape(seoContentPath(kind,row))+'"><h2>'+seoEscape(row.name)+'</h2><p>'+seoEscape(row.description)+'</p></a>').join("");
+ const body='<h1>'+seoEscape(label)+'</h1><p class="lead">'+seoEscape(description)+'</p><div class="cards">'+cards+'</div><p><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a> · <a href="/dich-vu">Dịch vụ xe</a></p>';
+ const graph={"@context":"https://schema.org","@type":"CollectionPage",name:label,url:canonical,description,mainEntity:{"@type":"ItemList",itemListElement:rows.map((row,i)=>({"@type":"ListItem",position:i+1,name:row.name,url:seoBase+seoContentPath(kind,row)}))}};
+ return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(seoCategoryShell({title:label,description,canonical,body,graph}));
+ }
+ const id=slug.includes("--")?slug.slice(slug.indexOf("--")+2):"";
+ const row=rows.find(x=>x.id===id);
+ if(!row)return res.status(complete?404:503).set("Cache-Control","no-store").set("X-Robots-Tag","noindex").send("Nội dung không khả dụng");
+ const pathname=seoContentPath(kind,row),canonical=seoBase+pathname;
+ if(hub+"/"+slug!==pathname)return res.redirect(301,canonical);
+ const name=seoText(row.name),description=seoText(row.description).slice(0,160),title=name+" | Xe Đi Mộc Châu";
+ const image=seoImage({imageUrl:row.imageUrl||row.image});
+ const details=(kind==="destinations"?[["Đặc điểm",row.tag],["Khoảng cách",row.distance],["Thời điểm",row.bestTime],["Lưu ý",row.tips]]:[["Danh mục",row.category],["Giá tham khảo / liên hệ",row.priceText]]).filter(([,value])=>seoText(value)).map(([heading,value])=>'<h2>'+seoEscape(heading)+'</h2><p>'+seoEscape(value)+'</p>').join("");
+ const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">'+seoEscape(label)+'</a></nav><article><h1>'+seoEscape(name)+'</h1><img style="max-width:100%;height:auto;border-radius:12px" src="'+seoEscape(image)+'" alt="'+seoEscape(name)+'"><p>'+seoEscape(row.description)+'</p>'+details+'<p>Giá, giờ hoạt động và khả năng phục vụ cần xác nhận trực tiếp trước chuyến đi.</p><div class="cta"><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/dich-vu">Xem dịch vụ xe</a></div></article>';
+ const graph={"@context":"https://schema.org","@graph":[{"@type":"WebPage",name,description,url:canonical,inLanguage:"vi-VN",primaryImageOfPage:image},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name,url:canonical}])]};
+ return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(seoCategoryShell({title,description,canonical,body,graph,image}));
+ }catch{return res.status(503).set("Cache-Control","no-store").send("Content temporarily unavailable");}
+});
+
 bookingRouter.get("/map/seo-not-found",(_req,res)=>res.status(404).set("Cache-Control","no-store").type("html").send('<!doctype html><html lang="vi"><meta charset="utf-8"><title>Không tìm thấy trang | Xe Đi Mộc Châu</title><meta name="robots" content="noindex"><h1>Không tìm thấy trang</h1><p><a href="/">Trang chủ</a> · <a href="/dich-vu">Dịch vụ xe</a> · <a href="/cam-nang">Cẩm nang</a></p></html>'));
 bookingRouter.get("/map/seo-sitemap",async(req,res)=>{
  try{
   // Keep built-in and managedTravel articles discoverable even while legacy CMS migration is pending.
   const {articles}=await seoArticles(req);
+  const cmsEntries=await Promise.all(seoContentKinds.map(async kind=>({kind,...await seoContentRows(req,kind)})));
   const entries:Array<{path:string;lastmod?:string}>=[
    {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},{path:"/ban-do-du-lich/"},
    ...SEO_SERVICE_PAGES.map(page=>({path:"/dich-vu/"+page.slug})),
    ...SEO_EXTRA_PAGES.map(page=>({path:page.path})),
+   ...cmsEntries.flatMap(({kind,rows})=>[{path:"/kham-pha/"+kind},...rows.map(row=>({path:seoContentPath(kind,row)}))]),
    ...articles.map(a=>({path:"/cam-nang/"+seoSlug(a),lastmod:seoDate(a.updatedAt).slice(0,10)}))
   ];
   const unique=new Map<string,{path:string;lastmod?:string}>();
