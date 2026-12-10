@@ -357,6 +357,14 @@
     {
       "source": "/legacy/",
       "destination": "/index.html"
+    },
+    {
+      "source": "/kham-pha/:kind(destinations|explore)",
+      "destination": "/api/map/seo-content/:kind"
+    },
+    {
+      "source": "/kham-pha/:kind(destinations|explore)/:slug",
+      "destination": "/api/map/seo-content/:kind/:slug"
     }
   ],
   "crons": [
