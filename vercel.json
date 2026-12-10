@@ -175,6 +175,36 @@
       "source": "/og-image.png",
       "destination": "/og-mocchau-1200x630.jpg",
       "permanent": true
+    },
+    {
+      "source": "/dat-ve",
+      "destination": "/#booking",
+      "permanent": true
+    },
+    {
+      "source": "/tai-khoan",
+      "destination": "/#account",
+      "permanent": true
+    },
+    {
+      "source": "/travel-plan",
+      "destination": "/#travel_plan",
+      "permanent": true
+    },
+    {
+      "source": "/check-uy-tin",
+      "destination": "/#trust_check",
+      "permanent": true
+    },
+    {
+      "source": "/kham-pha",
+      "destination": "/#explore",
+      "permanent": true
+    },
+    {
+      "source": "/review",
+      "destination": "/#review",
+      "permanent": true
     }
   ],
   "rewrites": [
@@ -223,10 +253,6 @@
       "destination": "/dich-vu/taxi-du-lich-moc-chau.html"
     },
     {
-      "source": "/dich-vu/:slug",
-      "destination": "/api/map/seo-not-found"
-    },
-    {
       "source": "/gioi-thieu",
       "destination": "/seo-info/gioi-thieu.html"
     },
@@ -263,19 +289,31 @@
       "destination": "/seo-info/an-uong.html"
     },
     {
-      "source": "/dia-diem-du-lich/:slug",
-      "destination": "/api/map/seo-not-found"
-    },
-    {
-      "source": "/index.php/:path*",
-      "destination": "/api/map/seo-not-found"
-    },
-    {
       "source": "/ban-do-du-lich/:path*",
       "destination": "/ban-do-du-lich/:path*"
     },
     {
-      "source": "/(.*)",
+      "source": "/admin",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/admin/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/member",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/member/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/legacy",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/legacy/",
       "destination": "/index.html"
     }
   ],
