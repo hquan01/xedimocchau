@@ -1119,7 +1119,7 @@ bookingRouter.get("/trips/availability", async (req: Request, res: Response) => 
     .filter((e) => e.date === date && normalizeRouteLabel(e.route) === route && e.type === "extra")
     .map((e) => e.time);
 
-  const times = Array.from(new Set([...baseTimes.filter((t) => !blocked.has(t)), ...extras])).sort();
+  const times = Array.from(new Set([...baseTimes, ...extras])).filter(t=>!blocked.has(t)).sort();
 
   const trips = times.map((time) => {
     const tripKey = buildTripKey(date, route, time);
@@ -1312,6 +1312,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
       // 1. STRICT CAPACITY LOCK CHECK FOR ALL REQUESTED LEGS BEFORE ANY WRITE
       for (const leg of evaluatedLegs) {
         const routeNorm = normalizeRouteLabel(leg.payload.routeSelection);
+        if((store.limousineConfig.scheduleExceptions||[]).some(e=>e.type==="blocked"&&e.date===leg.payload.travelDate&&normalizeRouteLabel(e.route)===routeNorm&&e.time===leg.payload.departureTime))throw Object.assign(Error("Chuyến đã khóa nhận đặt vé mới."),{statusCode:409});
         const tripKey = buildTripKey(leg.payload.travelDate, routeNorm, leg.payload.departureTime);
         const metrics = computeTripSeatMetrics(store, tripKey, nowMs);
         if (metrics.tripStatus === "cancelled" || metrics.tripStatus === "departed") {
@@ -2687,6 +2688,32 @@ bookingRouter.get("/admin/state", async (req: Request, res: Response) => {
     debts: store.debts,
     auditLogs: store.auditLogs,
   });
+});
+
+bookingRouter.post("/admin/schedule-change",async(req,res)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const {route,dates,time,action}=req.body||{};
+ if(!["Hà Nội - Mộc Châu","Mộc Châu - Hà Nội","Hà Nội ➔ Mộc Châu","Mộc Châu ➔ Hà Nội"].includes(route)||typeof time!=="string"||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(time)||!Array.isArray(dates)||!dates.length||dates.length>366||dates.some(d=>typeof d!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(d)||!Number.isFinite(Date.parse(d)))||!["block","unblock","extra","remove_extra"].includes(action))return res.status(400).json({error:"Lịch xe không hợp lệ."});
+ try{const limousineConfig=await withStoreLock(store=>{
+ const normalized=normalizeRouteLabel(route);
+ let exceptions=[...(store.limousineConfig.scheduleExceptions||[])];
+ const baseTimes=normalized==="Hà Nội ➔ Mộc Châu"?DEFAULT_SCHEDULES_HN_MC:DEFAULT_SCHEDULES_MC_HN;
+ for(const date of new Set<string>(dates)){
+ const matches=(e:any)=>e.date===date&&normalizeRouteLabel(e.route)===normalized&&e.time===time;
+ if(action==="remove_extra"){
+ const metrics=computeTripSeatMetrics(store,buildTripKey(date,normalized,time));
+ if(metrics.confirmedSeats+metrics.heldSeats>0)throw Object.assign(Error("Không thể xóa chuyến đã có khách."),{statusCode:409});
+ exceptions=exceptions.filter(e=>!(matches(e)&&e.type==="extra"));
+ }else if(action==="unblock"){exceptions=exceptions.filter(e=>!(matches(e)&&e.type==="blocked"));}
+ else{
+ const type=action==="extra"?"extra":"blocked";
+ if(action==="extra"&&baseTimes.includes(time))throw Object.assign(Error("Giờ này đã có trong lịch chuẩn."),{statusCode:400});
+ if(!exceptions.some(e=>matches(e)&&e.type===type))exceptions.push({id:"exc_"+randomBytes(8).toString("hex"),date,route:normalized.replace(" ➔ "," - "),time,type});
+ }
+ }
+ store.limousineConfig={...store.limousineConfig,scheduleExceptions:exceptions};
+ return store.limousineConfig;
+ });return res.json({limousineConfig});}catch(e:any){return res.status(Number(e.statusCode)||503).json({error:e.message||"Không lưu được lịch xe."});}
 });
 
 bookingRouter.post("/admin/bootstrap-sync", async (req: Request, res: Response) => {

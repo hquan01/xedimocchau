@@ -914,3 +914,5 @@ export interface SiteAnalyticsDashboard {
 export function fetchAdminSiteAnalyticsApi(days: 7 | 30 | 90) {
   return apiJson<SiteAnalyticsDashboard>("/api/admin/site-analytics?days=" + days, {}, true);
 }
+
+export function adminChangeScheduleApi(payload:{route:string;dates:string[];time:string;action:"block"|"unblock"|"extra"|"remove_extra"}):Promise<{limousineConfig:LimousineConfig}>{return apiJson("/api/admin/schedule-change",{method:"POST",body:JSON.stringify(payload)},true);}
