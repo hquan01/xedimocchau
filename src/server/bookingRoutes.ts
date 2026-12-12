@@ -519,10 +519,33 @@ async function writeCmsFile(name:string,data:any,sha?:string){
  const j=await r.json();if(!j.content?.sha)throw Error("CMS write not confirmed");return j.content.sha as string;
 }
 async function readLegacyCms(kind:string){
+ const svc=getFirebaseAdminServices();
+ if(svc){
+  if(kind==="site"){
+   const doc=await svc.db.collection("site_content").doc("public").get();
+   return {content:doc.exists?cmsPick(doc.data(),cmsSiteKeys):null};
+  }
+  const collectionName=kind==="articles"?"guide_articles":kind==="destinations"?"destinations":"zalo_groups";
+  const snapshot=await svc.db.collection(collectionName).limit(1001).get();
+  if(snapshot.size>1000)throw Error("CMS migration exceeds safe document limit");
+  const groups=snapshot.docs.map(doc=>cmsPick({...doc.data(),id:doc.id},cmsTravelKeys[kind]||cmsGroupKeys));
+  return cmsTravelKeys[kind]?{items:groups}:{groups};
+ }
+ async function readPublicLegacy(url:string){
+  const response=await fetch(url,{signal:AbortSignal.timeout(8000)});
+  if(response.status!==403)return response;
+  // An API key restriction can reject an otherwise public read. Firestore rules
+  // still apply to the keyless request; never grant or bypass access.
+  const retry=new URL(url);retry.searchParams.delete("key");
+  const fallback=await fetch(retry,{signal:AbortSignal.timeout(8000)});
+  if(fallback.status===403||fallback.status===401)throw Error("Firestore từ chối đọc dữ liệu gốc; cần xác thực Firebase Admin");
+  return fallback;
+ }
+
  const root="https://firestore.googleapis.com/v1/projects/"+encodeURIComponent(firebaseConfig.projectId)+"/databases/"+encodeURIComponent(firebaseConfig.firestoreDatabaseId||"(default)")+"/documents/";
  const key=encodeURIComponent(firebaseConfig.apiKey);
  if(kind==="site"){
-  const r=await fetch(root+"site_content/public?key="+key,{signal:AbortSignal.timeout(8000)});
+  const r=await readPublicLegacy(root+"site_content/public?key="+key);
   if(r.status===404)return {content:null};
   if(!r.ok)throw Error("Firestore HTTP "+r.status);
   return {content:cmsPick(decodeCmsFields((await r.json()).fields),cmsSiteKeys)};
@@ -531,7 +554,7 @@ async function readLegacyCms(kind:string){
  const collectionName=kind==="articles"?"guide_articles":kind==="destinations"?"destinations":"zalo_groups";
  do{
   if(++pages>10)throw Error("Community limit");
-  const r=await fetch(root+collectionName+"?pageSize=100&key="+key+(token?"&pageToken="+encodeURIComponent(token):""),{signal:AbortSignal.timeout(8000)});
+  const r=await readPublicLegacy(root+collectionName+"?pageSize=100&key="+key+(token?"&pageToken="+encodeURIComponent(token):""));
   if(!r.ok)throw Error("Firestore HTTP "+r.status);
   const j=await r.json();for(const d of j.documents||[]){const g={...decodeCmsFields(d.fields),id:d.name.split("/").pop()};groups.push(cmsPick(g,cmsTravelKeys[kind]||cmsGroupKeys));}token=j.nextPageToken||"";
  }while(token);
