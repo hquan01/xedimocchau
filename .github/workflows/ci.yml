@@ -52,6 +52,8 @@ jobs:
         run: node --experimental-strip-types --test tests/publicSeoRoutes.test.mjs
       - name: Daily dispatch grouping regression tests
         run: npx tsx --test tests/dayDispatch.test.mjs
+      - name: Seven day weather and cloud screening tests
+        run: npx tsx --test tests/travelWeather.test.mjs
       - name: TypeScript validation
         run: npm run lint
       - name: Production build
