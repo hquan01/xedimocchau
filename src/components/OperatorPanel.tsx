@@ -1125,7 +1125,7 @@ export default function OperatorPanel({
       />
 
       {/* 3. Main Workspace Canvas */}
-      <div ref={workspaceRef} className="flex-1 flex flex-col min-w-0 h-screen overflow-y-auto overscroll-contain">
+      <div ref={workspaceRef} className="flex-1 flex flex-col min-w-0 min-h-0 h-[100dvh] overflow-y-auto overscroll-contain">
         <AdminTopBar
           activeModuleId={activeModuleId}
           onOpenMobileDrawer={() => setIsMobileDrawerOpen(true)}
@@ -1136,7 +1136,7 @@ export default function OperatorPanel({
           onSignOut={onAdminSignOut}
         />
 
-        <main className="p-3 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+        <main className="p-3 sm:p-6 lg:p-8 pb-[calc(10rem+env(safe-area-inset-bottom,0px))] sm:pb-[calc(10rem+env(safe-area-inset-bottom,0px))] xl:pb-8 shrink-0 max-w-7xl w-full mx-auto space-y-6">
           {/* Sub Navigation banner on mobile for quick feedback */}
           <div className="md:hidden flex items-center justify-between bg-white px-4 py-2.5 rounded-2xl border border-stone-200 shadow-2xs">
             <span className="text-xs font-bold text-stone-600 truncate">
