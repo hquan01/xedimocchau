@@ -3,6 +3,7 @@ import {INITIAL_DESTINATIONS} from "../data/destinations";
 import {INITIAL_ECOSYSTEM} from "../data/ecosystem";
 import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import {SEO_ARTICLE_SLUGS} from "../lib/articleSeo";
+import {MAP_CATEGORIES, MAP_BUSINESS, isPublicMapPlace, isIndexableMapPlace, mapPlaceSeoPath} from "../lib/mapSeo";
 import {SEO_SERVICE_PAGES, SEO_EXTRA_PAGES} from "../data/seoPages";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import fs from "node:fs";
@@ -2436,8 +2437,8 @@ bookingRouter.post("/admin/services/status",async(req,res)=>{
 });
 
 
-const travelMapCategories = new Set(["sight","season","stay","hotel","farm","food","cafe","resort","camp","village","cloud","orchard","garden","nightmarket","walk","tourpark","cave","viewpoint","culture","forest","waterfall","tea","bridge"]);
-const travelMapBusiness = new Set(["stay","hotel","farm","food","cafe","resort","camp"]);
+const travelMapCategories = MAP_CATEGORIES;
+const travelMapBusiness = MAP_BUSINESS;
 interface TravelMapPlace {
   id:string; name:string; category:string; icon:string; iconMode:"auto"|"manual"; lat:number; lng:number;
   active:boolean; partner:boolean; start:string; end:string; description:string; highlights:string;
@@ -2460,10 +2461,9 @@ function validateTravelMap(input:unknown):TravelMapPlace[]{
     return {id,name:mapText(p.name,120),category:p.category,icon:mapText(p.icon,50),iconMode:p.iconMode==="manual"?"manual":"auto",lat:p.lat,lng:p.lng,active:p.active===true,partner:p.partner===true,start,end,description:mapText(p.description,4000),highlights:mapText(p.highlights,1200),price:mapText(p.price,200),hours:mapText(p.hours,200),condition:mapText(p.condition,500),photos,contact:mapText(p.contact,500),source:mapHttps(p.source)};
   });
 }
-bookingRouter.get("/map/places",(_req,res)=>{
+bookingRouter.get("/map/places",(req,res)=>{
   res.set("Cache-Control","public, max-age=0, s-maxage=60");
-  const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Ho_Chi_Minh",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-  return res.json((loadStoreFromDisk().mapPlaces||[]).filter(p=>p.active&&mapInRegion(p)&&travelMapCategories.has(p.category)&&(!travelMapBusiness.has(p.category)||p.partner)&&(!p.start||p.start<=today)&&(!p.end||p.end>=today)));
+  return res.json((requestBookingSnapshots.get(req)||loadStoreFromDisk()).mapPlaces?.filter(p=>isPublicMapPlace(p))||[]);
 });
 bookingRouter.get("/admin/map/places",async(req,res)=>{
   res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
@@ -2557,7 +2557,7 @@ function seoCategoryShell(args:{title:string;description:string;canonical:string
  '<meta property="og:title" content="'+seoEscape(args.title)+'"><meta property="og:description" content="'+seoEscape(args.description)+'">'+
  '<meta property="og:image" content="'+seoEscape(args.image||seoBase+"/og-mocchau-1200x630.jpg")+'"><meta name="twitter:card" content="summary_large_image">'+
  '<script type="application/ld+json">'+json+'</script><style>body{font:16px/1.7 system-ui;color:#17382b;background:#f5f9f5;margin:0}header,footer{background:#fff;padding:16px max(18px,calc((100% - 1060px)/2));border-bottom:1px solid #e1eee5}header a{margin-right:16px;color:#176343;text-decoration:none;font-weight:700}main{max-width:1060px;margin:24px auto;padding:20px}h1{font-size:clamp(27px,5vw,40px);line-height:1.25}.lead{font-size:18px;color:#52675b}.crumb{font-size:13px;color:#66786e}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:24px 0}.card{display:block;padding:18px;border:1px solid #dcebe1;border-radius:16px;background:white;color:inherit;text-decoration:none}.card h2{font-size:19px;margin:0 0 8px}.card p{margin:0;color:#52675b;font-size:14px}.meta{font-size:12px;color:#54715f;margin-bottom:7px}.cta{padding:20px;background:#e7f5eb;border-radius:16px;margin-top:26px}.cta a{display:inline-block;margin:6px 10px 0 0;background:#145b40;color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700}@media(max-width:650px){main{padding:14px}.cards{grid-template-columns:1fr}}</style></head><body>'+
- '<header><a href="/">Xe Đi Mộc Châu</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/kham-pha/destinations">Điểm đến mới</a><a href="/kham-pha/explore">Dịch vụ &amp; đối tác</a><a href="/gioi-thieu">Giới thiệu</a></header><main>'+args.body+
+ '<header><a href="/">Xe Đi Mộc Châu</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/dia-diem-ban-do">Điểm trên bản đồ</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/kham-pha/destinations">Điểm đến mới</a><a href="/kham-pha/explore">Dịch vụ &amp; đối tác</a><a href="/gioi-thieu">Giới thiệu</a></header><main>'+args.body+
  '</main><footer>Xe Đi Mộc Châu – QT Limousine · <a href="tel:0971050324">0971 050 324</a> · <a href="https://zalo.me/0971050324">Zalo</a></footer></body></html>';
 }
 
@@ -2609,13 +2609,46 @@ bookingRouter.get("/map/seo-content/:kind/:slug?",async(req,res)=>{
 });
 
 bookingRouter.get("/map/seo-not-found",(_req,res)=>res.status(404).set("Cache-Control","no-store").type("html").send('<!doctype html><html lang="vi"><meta charset="utf-8"><title>Không tìm thấy trang | Xe Đi Mộc Châu</title><meta name="robots" content="noindex"><h1>Không tìm thấy trang</h1><p><a href="/">Trang chủ</a> · <a href="/dich-vu">Dịch vụ xe</a> · <a href="/cam-nang">Cẩm nang</a></p></html>'));
+// Render map locations from live data, without generating static files or deploying on each edit.
+function seoMapPlaces(req:Request){return ((requestBookingSnapshots.get(req)||loadStoreFromDisk()).mapPlaces||[]).filter(p=>isIndexableMapPlace(p));}
+bookingRouter.get("/map/seo-places/:slug?",(req,res)=>{
+ try{
+ const rows=seoMapPlaces(req),hub="/dia-diem-ban-do",slug=req.params.slug;
+ const label="Địa điểm trên bản đồ du lịch Mộc Châu – Vân Hồ";
+ const cache="public, max-age=0, s-maxage=60";
+ if(!slug){
+  const canonical=seoBase+hub,description="Khám phá các địa điểm du lịch đã công bố trên bản đồ Mộc Châu – Vân Hồ, kèm thông tin tham quan và vị trí.";
+  const body='<h1>'+seoEscape(label)+'</h1><p class="lead">'+seoEscape(description)+'</p><p><a href="/ban-do-du-lich/">Mở bản đồ tương tác</a> · <a href="/cam-nang">Cẩm nang du lịch</a></p><div class="cards">'+rows.map(p=>'<a class="card" href="'+seoEscape(mapPlaceSeoPath(p))+'"><h2>'+seoEscape(p.name)+'</h2><p>'+seoEscape(p.description.slice(0,180))+'</p></a>').join("")+'</div>';
+  const graph={"@context":"https://schema.org","@type":"CollectionPage",name:label,url:canonical,description,mainEntity:{"@type":"ItemList",itemListElement:rows.map((p,i)=>({"@type":"ListItem",position:i+1,name:p.name,url:seoBase+mapPlaceSeoPath(p)}))}};
+  return res.set("Cache-Control",cache).type("html").send(seoCategoryShell({title:label,description,canonical,body,graph}));
+ }
+ // Resolve by stable ID, even when the display name has changed.
+ const id=slug.includes("--")?slug.slice(slug.indexOf("--")+2):"";
+ const p=rows.find(row=>row.id===id);
+ if(!p)return res.status(404).set("Cache-Control","no-store").set("X-Robots-Tag","noindex").send("Địa điểm không khả dụng hoặc chưa công bố.");
+ const pathname=mapPlaceSeoPath(p),canonical=seoBase+pathname;
+ if(hub+"/"+slug!==pathname)return res.redirect(301,canonical);
+ const title=p.name+" | Du lịch Mộc Châu – Vân Hồ",description=p.description.trim().slice(0,160);
+ const photo=p.photos?.find(ph=>!!mapHttps(ph.url));
+ const image=seoImage({imageUrl:photo?.url});
+ const details=[["Điểm nổi bật",p.highlights],["Giá tham khảo",p.price],["Giờ mở cửa",p.hours],["Lưu ý",p.condition]].filter(([,v])=>!!v?.trim()).map(([k,v])=>'<h2>'+seoEscape(k)+'</h2><p>'+seoEscape(v)+'</p>').join("");
+ const mapsUrl="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(p.lat+","+p.lng);
+ const gallery=photo?'<img style="max-width:100%;height:auto;border-radius:12px" src="'+seoEscape(image)+'" alt="'+seoEscape(photo.caption||p.name)+'">':"";
+ const related=rows.filter(row=>row.id!==p.id).sort((a,b)=>((a.lat-p.lat)**2+(a.lng-p.lng)**2)-((b.lat-p.lat)**2+(b.lng-p.lng)**2)).slice(0,4);
+ const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">Địa điểm trên bản đồ</a></nav><article><h1>'+seoEscape(p.name)+'</h1>'+gallery+'<p>'+seoEscape(p.description)+'</p>'+details+'<p><a href="'+seoEscape(mapsUrl)+'" rel="noopener noreferrer">Xem vị trí và chỉ đường</a> · <a href="/ban-do-du-lich/">Bản đồ Mộc Châu</a></p><p>Thông tin theo mùa và giá tham khảo có thể thay đổi; xác nhận trước khi đi.</p><div class="cta"><a href="/#booking">Đặt xe đi Mộc Châu</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a></div></article><h2>Điểm đến lân cận</h2><div class="cards">'+related.map(row=>'<a class="card" href="'+seoEscape(mapPlaceSeoPath(row))+'">'+seoEscape(row.name)+'</a>').join("")+'</div>';
+ const graph={"@context":"https://schema.org","@graph":[{"@type":"Place","@id":canonical+"#place",name:p.name,description,url:canonical,geo:{"@type":"GeoCoordinates",latitude:p.lat,longitude:p.lng},...(photo?{image}: {})},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name:p.name,url:canonical}])]};
+ return res.set("Cache-Control",cache).type("html").send(seoCategoryShell({title,description,canonical,body,graph,image}));
+ }catch{return res.status(503).set("Cache-Control","no-store").send("Không tải được địa điểm.");}
+});
+
 bookingRouter.get("/map/seo-sitemap",async(req,res)=>{
  try{
   // Keep built-in and managedTravel articles discoverable even while legacy CMS migration is pending.
   const {articles}=await seoArticles(req);
   const cmsEntries=await Promise.all(seoContentKinds.map(async kind=>({kind,...await seoContentRows(req,kind)})));
   const entries:Array<{path:string;lastmod?:string}>=[
-   {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},{path:"/ban-do-du-lich/"},
+   {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},{path:"/ban-do-du-lich/"},{path:"/dia-diem-ban-do"},
+   ...seoMapPlaces(req).map(p=>({path:mapPlaceSeoPath(p)})),
    ...SEO_SERVICE_PAGES.map(page=>({path:"/dich-vu/"+page.slug})),
    ...SEO_EXTRA_PAGES.map(page=>({path:page.path})),
    ...cmsEntries.flatMap(({kind,rows})=>[{path:"/kham-pha/"+kind},...rows.map(row=>({path:seoContentPath(kind,row)}))]),

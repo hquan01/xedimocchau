@@ -239,6 +239,14 @@
   ],
   "rewrites": [
     {
+      "source": "/dia-diem-ban-do",
+      "destination": "/api/map/seo-places"
+    },
+    {
+      "source": "/dia-diem-ban-do/:slug",
+      "destination": "/api/map/seo-places/:slug"
+    },
+    {
       "source": "/sitemap-content.xml",
       "destination": "/api/map/seo-sitemap"
     },
