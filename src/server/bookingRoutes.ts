@@ -123,6 +123,7 @@ function getStoreFile(): string {
 
 export interface DailyWorkItem {id:string; title:string; detail:string; time:string; done:boolean; hidden?:boolean; manual?:boolean; updatedAt?:string}
 interface BookingEngineStore {
+  bookingCreateReceipts?:Record<string,BookingCreateReceipt>;
   adminAuth?: AdminAuthRecord;
   durablePush: DurablePushState;
   dailyWork: Record<string,Record<string,DailyWorkItem>>;
@@ -295,6 +296,44 @@ export async function withStoreLock<T>(
   return run;
 }
 
+
+type BookingCreateReceipt={fingerprint:string;ids:string[];expiresAt:number};
+const BOOKING_CREATE_RETRY_MS=60*60*1000;
+// The unpredictable retry key is a bearer secret, never saved in plaintext.
+// Bind it to the exact request and authenticated identity. The receipt and tickets
+// are committed atomically by the existing optimistic GitHub store lock.
+function bookingCreateRetry(req:Request,user:VerifiedAuthUser|null){
+ const raw=req.header("Idempotency-Key");
+ if(!raw)return null; // Legacy clients remain compatible.
+ const m=/^(\d{13})\.([a-f0-9]{64})$/.exec(raw);
+ const now=Date.now();
+ if(!m||Number(m[1])>now+300000||Number(m[1])+BOOKING_CREATE_RETRY_MS<=now)throw Object.assign(Error("Mã gửi lại không hợp lệ hoặc hết hạn. Tra cứu vé trước khi tạo yêu cầu mới."),{statusCode:409});
+ return {key:createHash("sha256").update(raw).digest("hex"),fingerprint:createHash("sha256").update(JSON.stringify([req.path,user?.uid||"",req.body])).digest("hex"),expiresAt:Number(m[1])+BOOKING_CREATE_RETRY_MS};
+}
+type BookingCreateRetry=ReturnType<typeof bookingCreateRetry>;
+function readBookingCreateReceipt(store:BookingEngineStore,retry:BookingCreateRetry):Booking[]|null{
+ if(!retry)return null;
+ const row=store.bookingCreateReceipts?.[retry.key];
+ if(!row)return null;
+ if(row.fingerprint!==retry.fingerprint)throw Object.assign(Error("Yêu cầu gửi lại khác nội dung ban đầu. Kiểm tra vé trước khi đặt lại."),{statusCode:409});
+ const bookings=row.ids.map(id=>store.bookings[id]);
+ if(bookings.some(b=>!b))throw Object.assign(Error("Không tìm thấy đủ vé đã tạo. Vui lòng liên hệ nhà xe."),{statusCode:409});
+ return bookings;
+}
+async function withBookingCreateRetry(retry:BookingCreateRetry,create:(store:BookingEngineStore)=>Booking[]){
+ return withStoreLock(store=>{
+  const existing=readBookingCreateReceipt(store,retry);
+  if(existing)return {bookings:existing,replayed:true};
+  if(retry){
+   const rows=store.bookingCreateReceipts||={};
+   for(const [id,row] of Object.entries(rows))if(row.expiresAt<=Date.now())delete rows[id];
+   if(Object.keys(rows).length>=250)throw Object.assign(Error("Hệ thống đang xử lý nhiều yêu cầu. Tra cứu vé hoặc thử lại sau."),{statusCode:429});
+  }
+  const bookings=create(store);
+  if(retry)store.bookingCreateReceipts![retry.key]={fingerprint:retry.fingerprint,ids:bookings.map(b=>b.id),expiresAt:retry.expiresAt};
+  return {bookings,replayed:false};
+ });
+}
 
 const GITHUB_STORE_FILE = "github-data/bookings/booking-engine.enc.json";
 
@@ -1318,6 +1357,7 @@ interface CreateLegPayload {
 bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
   try {
     const authUser = await verifyBearerUser(req);
+    const retry=bookingCreateRetry(req,authUser);
     const {
       tripType = "one_way",
       passengerName,
@@ -1441,7 +1481,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
       })
     );
 
-    const createdBookings = await withStoreLock((store) => {
+    const {bookings:createdBookings,replayed} = await withBookingCreateRetry(retry,(store) => {
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
 
@@ -1637,6 +1677,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
       return results;
     });
 
+    if(!replayed){
     for (const bk of createdBookings) {
       void mirrorBookingToFirestore(bk);
     }
@@ -1653,7 +1694,8 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
     }
 
     await sendMemberBookingPush(createdBookings,"Đặt vé thành công","Vé mới đã được tạo. Mở tài khoản để xem chi tiết và thanh toán cọc.");
-    return res.status(201).json({
+    }
+    return res.status(replayed?200:201).json({
       success: true,
       bookings: createdBookings.map(maskUnpublishedDriverInfo),
       combinedDepositRequired: createdBookings.reduce(
@@ -1688,7 +1730,8 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
       return res.status(400).json({ error: "Vui lòng kiểm tra họ tên, số điện thoại, địa chỉ, số ghế (1–6) và thời gian khởi hành." });
     }
     const authUser = await verifyBearerUser(req);
-    const booking = await withStoreLock((store) => {
+    const retry=bookingCreateRetry(req,authUser);
+    const {bookings:[booking],replayed} = await withBookingCreateRetry(retry,(store) => {
       const now = Date.now();
       const occupied = Object.values(store.bookings).filter(b =>
         b.type === "shared_car" && b.travelDate === date && b.departureTime === time &&
@@ -1717,11 +1760,13 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
         lookupToken: randomBytes(16).toString("hex"), holdExpiresAt: new Date(now + HOLD_DURATION_MS).toISOString()
       };
       store.bookings[id] = booking;
-      return booking;
+      return [booking];
     });
+    if(!replayed){
     await sendAdminWebPush({ title: `Đơn xe ghép mới ${booking.ticketCode}`, message: `${booking.travelDate} ${booking.departureTime} · ${booking.seatCount} ghế`, tag: `booking-new-${booking.id}`, url: "/admin", metadata: { bookingId: booking.id, ticketCode: booking.ticketCode } });
     await sendMemberBookingPush([booking],"Đặt vé xe ghép thành công","Mở tài khoản để xem vé và thanh toán cọc.");
-    return res.status(201).json({ success: true, bookings: [maskUnpublishedDriverInfo(booking)], combinedDepositRequired: booking.requiredDepositAmount, holdExpiresAt: booking.holdExpiresAt });
+    }
+    return res.status(replayed?200:201).json({ success: true, bookings: [maskUnpublishedDriverInfo(booking)], combinedDepositRequired: booking.requiredDepositAmount, holdExpiresAt: booking.holdExpiresAt });
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không thể tạo vé xe ghép." });
   }
@@ -2062,8 +2107,9 @@ bookingRouter.post("/bookings/charter-request", async (req: Request, res: Respon
     if (!travelDate || !/^\d{4}-\d{2}-\d{2}$/.test(travelDate) || !departureTime || !/^([01]\d|2[0-3]):[0-5]\d$/.test(departureTime)) return res.status(400).json({ error: "Vui lòng chọn ngày và giờ khởi hành." });
     if (!charterVehicle?.trim() || !pickupPoint?.trim() || !dropoffPoint?.trim()) return res.status(400).json({ error: "Vui lòng chọn loại xe và nhập đầy đủ điểm đón, điểm trả." });
     const authUser = await verifyBearerUser(req);
+    const retry=bookingCreateRetry(req,authUser);
     const nowMs = Date.now(), nowIso = new Date(nowMs).toISOString();
-    const booking = await withStoreLock((store) => {
+    const {bookings:[booking],replayed} = await withBookingCreateRetry(retry,(store) => {
       const id = `charter_${nowMs}_${randomBytes(4).toString("hex")}`;
       const requestCode = `YC${toVietnamDateYYYYMMDD(nowMs).replace(/-/g, "")}${randomBytes(2).toString("hex").toUpperCase()}`;
       const seats = /limousine/i.test(charterVehicle)?11:Number((charterVehicle.match(/(16|11|9|7|4)/) || [])[1] || 4);
@@ -2079,11 +2125,13 @@ bookingRouter.post("/bookings/charter-request", async (req: Request, res: Respon
         statusHistory: [{ status: "pending", at: nowIso, by: authUser?.uid || normalizePhoneKey(passengerPhone), note: "Khách gửi yêu cầu báo giá bao xe riêng; chưa tạo vé và chưa giữ chỗ." }],
       };
       store.bookings[id] = bk;
-      return bk;
+      return [bk];
     });
+    if(!replayed){
     void mirrorBookingToFirestore(booking);
     await sendAdminWebPush({ title: "Yêu cầu báo giá bao xe riêng mới", message: `${booking.passengerName} · ${booking.charterVehicle} · ${booking.travelDate} ${booking.departureTime}`, url: "/admin" });
-    return res.status(201).json({ success: true, booking });
+    }
+    return res.status(replayed?200:201).json({ success: true, booking });
   } catch (err: any) {
     return res.status(Number(err?.statusCode) || 500).json({ error: err?.message || "Không gửi được yêu cầu báo giá." });
   }

@@ -47,3 +47,19 @@ test("admin lock/unlock actually updates availability and rejects a locked booki
  assert.equal((await post("/bookings/create",{...payload,tripType:"round_trip",returnLeg:{...outbound,departureTime:"06:00",routeSelection:"Mộc Châu ➔ Hà Nội",pickup:outbound.dropoff,dropoff:outbound.pickup}})).status,400);
  const response=await post("/bookings/create",payload);assert.equal(response.status,201);const created=(await response.json()).bookings[0];assert.equal(created.bookingChannel,"online");assert.ok(created.ticketCode);assert.equal(created.requiredDepositAmount,Math.round(created.totalPrice*0.5));const trip=(await available()).find(t=>t.departureTime==="07:00");assert.equal(trip.heldSeats,1);
 });
+
+// Lost-response retry: the same secret key and payload cannot allocate another ticket.
+test("identical concurrent booking retries produce one ticket and reject changed payload",async()=>{
+ resetStoreForTest();
+ const day=new Date(Date.now()+8*86400000).toISOString().slice(0,10);
+ const key=Date.now()+"."+"a".repeat(64);
+ const payload={tripType:"one_way",passengerName:"Kiểm thử gửi lại",passengerPhone:"0912345678",outbound:{travelDate:day,departureTime:"07:00",routeSelection:"Hà Nội ➔ Mộc Châu",seatCount:1,pickup:{city:"Hà Nội",mode:"hanoi_fixed",address:"Điểm đón kiểm thử"},dropoff:{city:"Mộc Châu",mode:"moc_chau_center",address:"Điểm trả kiểm thử"}}};
+ const send=(body,k=key)=>fetch(base+"/bookings/create",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":k},body:JSON.stringify(body)});
+ const replies=await Promise.all([send(payload),send(payload)]);
+ assert.deepEqual(replies.map(r=>r.status).sort(),[200,201]);
+ const [a,b]=await Promise.all(replies.map(r=>r.json()));
+ assert.equal(a.bookings[0].id,b.bookings[0].id);assert.equal(a.bookings[0].ticketCode,b.bookings[0].ticketCode);
+ assert.equal((await send({...payload,passengerName:"Khác"})).status,409);
+ assert.equal((await send(payload,(Date.now()-7200000)+"."+"b".repeat(64))).status,409);
+ const actual=await withStoreLock(s=>Object.keys(s.bookings).length);assert.equal(actual,1);
+});

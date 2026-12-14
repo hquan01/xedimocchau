@@ -180,7 +180,7 @@ export function createCharterQuoteRequest(payload: {
   passengerName: string; passengerPhone: string; travelDate: string; departureTime: string;
   routeSelection: string; charterVehicle: string; pickupPoint: string; dropoffPoint: string; notes?: string;
 }): Promise<{ success: boolean; booking: Booking }> {
-  return apiJson("/api/bookings/charter-request", { method: "POST", body: JSON.stringify(payload) });
+  return retryableBookingCreate<{success:boolean;booking:Booking}>("/api/bookings/charter-request",payload);
 }
 export function adminSetCharterQuoteApi(payload: { bookingId: string; quoteAmount: number; quoteMessage?: string }): Promise<{ success: boolean; booking: Booking }> {
   return apiJson("/api/admin/bookings/charter-quote", { method: "POST", body: JSON.stringify(payload) }, true);
@@ -198,11 +198,24 @@ export interface CreateBookingResponse {
   holdExpiresAt: string;
 }
 
+// Keep only the pending request in memory, never in localStorage. Retrying the
+// identical payload after an ambiguous network failure reuses the same key.
+const pendingBookingCreates=new Map<string,{body:string;key:string}>();
+async function retryableBookingCreate<T>(url:string,payload:unknown):Promise<T>{
+ const body=JSON.stringify(payload);
+ let pending=pendingBookingCreates.get(url);
+ if(!pending||pending.body!==body){
+  const bytes=new Uint8Array(32);globalThis.crypto.getRandomValues(bytes);
+  pending={body,key:Date.now()+"."+Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")};
+  pendingBookingCreates.set(url,pending);
+ }
+ const response=await apiJson<T>(url,{method:"POST",body,headers:{"Idempotency-Key":pending.key}});
+ if(pendingBookingCreates.get(url)===pending)pendingBookingCreates.delete(url);
+ return response;
+}
+
 export async function createServerBooking(payload: CreateBookingPayload): Promise<CreateBookingResponse> {
-  const res = await apiJson<CreateBookingResponse>("/api/bookings/create", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  const res = await retryableBookingCreate<CreateBookingResponse>("/api/bookings/create",payload);
   for (const bk of res.bookings || []) {
     if (bk.lookupToken) rememberGuestLookupToken(bk.id, bk.lookupToken);
   }
@@ -210,7 +223,7 @@ export async function createServerBooking(payload: CreateBookingPayload): Promis
 }
 
 export async function createSharedBookingApi(payload: { passengerName: string; passengerPhone: string; travelDate: string; departureTime: string; routeSelection: string; seatCount: number; pickupPoint: string; dropoffPoint: string; notes?: string; walletVoucherCode?:string; couponCode?:string }): Promise<CreateBookingResponse> {
-  const res = await apiJson<CreateBookingResponse>("/api/bookings/create-shared", { method: "POST", body: JSON.stringify(payload) });
+  const res = await retryableBookingCreate<CreateBookingResponse>("/api/bookings/create-shared",payload);
   for (const b of res.bookings || []) rememberGuestLookupToken(b.id, b.lookupToken);
   return res;
 }
