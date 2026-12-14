@@ -4,7 +4,8 @@ import {
   Compass, Star, DollarSign, CalendarDays, Newspaper, MessageSquare, 
   Award, Layers, TrendingUp, Shield, ChevronDown, ChevronRight, Search, ShieldCheck 
 } from "lucide-react";
-import { ADMIN_NAV_GROUPS, AdminModuleItem } from "./AdminNavStructure";
+import { ADMIN_NAV_GROUPS, ALL_ADMIN_MODULES, AdminModuleItem } from "./AdminNavStructure";
+import {matchesAdminModule} from "../../lib/adminWorkspace";
 
 interface AdminSidebarProps {
   activeModuleId: string;
@@ -22,10 +23,10 @@ export default function AdminSidebar({
   const [searchTerm, setSearchTerm] = useState("");
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({
     ops_transport: true,
-    travel_ecosystem: true,
-    content_community: true,
-    tech_live_data: true,
-    partners_finance: true
+    travel_ecosystem: false,
+    content_community: false,
+    tech_live_data: false,
+    partners_finance: false
   });
 
   const toggleGroup = (groupId: string) => {
@@ -61,14 +62,7 @@ export default function AdminSidebar({
   // Filter groups and modules based on search term
   const term = searchTerm.toLowerCase().trim();
   const filteredGroups = ADMIN_NAV_GROUPS.map(group => {
-    const matchedModules = group.modules.filter(m => {
-      if (!term) return true;
-      return (
-        m.name.toLowerCase().includes(term) ||
-        m.shortName.toLowerCase().includes(term) ||
-        m.keywords.some(k => k.includes(term))
-      );
-    });
+    const matchedModules = group.modules.filter(m => matchesAdminModule(m,term));
     return {
       ...group,
       modules: matchedModules
@@ -86,7 +80,7 @@ export default function AdminSidebar({
           <div className="min-w-0">
             <div className="flex items-center space-x-1.5">
               <span className="font-black text-sm text-white tracking-tight">Mộc Châu Travel</span>
-              <span className="text-[9px] bg-emerald-500/20 text-emerald-300 font-bold px-1.5 py-0.2 rounded border border-emerald-400/30">2.0</span>
+              <span className="text-[9px] bg-emerald-500/20 text-emerald-300 font-bold px-1.5 py-0.2 rounded border border-emerald-400/30">3.0</span>
             </div>
             <p className="text-[10px] text-stone-400 truncate">Trung Tâm Điều Hành & Vận Tải</p>
           </div>
@@ -107,8 +101,9 @@ export default function AdminSidebar({
 
       {/* Navigation List */}
       <div className="flex-1 overflow-y-auto p-2 space-y-4 custom-scrollbar">
+        {!filteredGroups.length&&<p role="status" className="p-3 text-xs text-stone-300">Không tìm thấy phân hệ. Hãy thử từ khóa khác.</p>}
         {filteredGroups.map(group => {
-          const isExpanded = term ? true : (expandedGroups[group.id] ?? true);
+          const isExpanded = term || group.modules.some(m=>m.id===activeModuleId) ? true : (expandedGroups[group.id] ?? true);
 
           return (
             <div key={group.id} className="space-y-1">
@@ -173,9 +168,9 @@ export default function AdminSidebar({
       <div className="p-3 border-t border-stone-800 bg-stone-950/60 text-[11px] text-stone-400 flex items-center justify-between font-sans">
         <div className="flex items-center space-x-1.5">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-          <span className="font-mono text-stone-300">Live Sync</span>
+          <span className="font-mono text-stone-300">Quản trị</span>
         </div>
-        <span className="text-[10px] text-stone-500">v2.0 • Admin</span>
+        <span className="text-[10px] text-stone-500">v3.0 • Admin</span>
       </div>
     </aside>
   );

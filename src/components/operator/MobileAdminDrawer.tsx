@@ -4,7 +4,8 @@ import {
   User, Tag, FileText, Compass, Star, DollarSign, CalendarDays, Newspaper, 
   MessageSquare, Award, Layers, TrendingUp, Shield, ChevronDown, ChevronRight 
 } from "lucide-react";
-import { ADMIN_NAV_GROUPS, AdminModuleItem } from "./AdminNavStructure";
+import { ADMIN_NAV_GROUPS, ALL_ADMIN_MODULES, AdminModuleItem } from "./AdminNavStructure";
+import {matchesAdminModule} from "../../lib/adminWorkspace";
 
 interface MobileAdminDrawerProps {
   isOpen: boolean;
@@ -65,14 +66,7 @@ export default function MobileAdminDrawer({
 
   const term = searchTerm.toLowerCase().trim();
   const filteredGroups = ADMIN_NAV_GROUPS.map(group => {
-    const matchedModules = group.modules.filter(m => {
-      if (!term) return true;
-      return (
-        m.name.toLowerCase().includes(term) ||
-        m.shortName.toLowerCase().includes(term) ||
-        m.keywords.some(k => k.includes(term))
-      );
-    });
+    const matchedModules = group.modules.filter(m => matchesAdminModule(m,term));
     return {
       ...group,
       modules: matchedModules
@@ -102,7 +96,7 @@ export default function MobileAdminDrawer({
             </div>
             <div>
               <span className="font-black text-sm text-white block">Quản Trị Mộc Châu</span>
-              <span className="text-[10px] text-stone-400 block font-mono">16 Phân hệ vận hành</span>
+              <span className="text-[10px] text-stone-400 block font-mono">{ALL_ADMIN_MODULES.length} phân hệ vận hành</span>
             </div>
           </div>
 
@@ -131,8 +125,9 @@ export default function MobileAdminDrawer({
 
         {/* Navigation list */}
         <div className="flex-1 overflow-y-auto p-3 space-y-4 custom-scrollbar">
-          {filteredGroups.map(group => {
-            const isExpanded = term ? true : (expandedGroups[group.id] ?? true);
+          {!filteredGroups.length&&<p role="status" className="p-3 text-xs text-stone-300">Không tìm thấy phân hệ. Hãy thử từ khóa khác.</p>}
+        {filteredGroups.map(group => {
+            const isExpanded = term || group.modules.some(m=>m.id===activeModuleId) ? true : (expandedGroups[group.id] ?? true);
 
             return (
               <div key={group.id} className="space-y-1">
@@ -191,7 +186,7 @@ export default function MobileAdminDrawer({
 
         {/* Mobile footer */}
         <div className="p-3 border-t border-stone-800 text-[11px] text-stone-400 flex justify-between items-center bg-stone-950/80">
-          <span>● Đang kết nối Firestore</span>
+          <span>Quản trị nội dung & vận tải</span>
           <span className="text-emerald-400 font-bold">Chọn từng phân hệ</span>
         </div>
       </div>

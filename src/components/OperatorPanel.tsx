@@ -31,6 +31,7 @@ import ZaloCommunityManagement from "./operator/ZaloCommunityManagement";
 import AdminSidebar from "./operator/AdminSidebar";
 import MobileAdminDrawer from "./operator/MobileAdminDrawer";
 import AdminTopBar from "./operator/AdminTopBar";
+import AdminQuickAccess from "./operator/AdminQuickAccess";
 import RestaurantManagement from "./operator/RestaurantManagement";
 import FlowerSeasonManagement from "./operator/FlowerSeasonManagement";
 import AIAssistantManagement from "./operator/AIAssistantManagement";
@@ -1137,6 +1138,7 @@ export default function OperatorPanel({
         />
 
         <main className="p-3 sm:p-6 lg:p-8 pb-[calc(10rem+env(safe-area-inset-bottom,0px))] sm:pb-[calc(10rem+env(safe-area-inset-bottom,0px))] xl:pb-8 shrink-0 max-w-7xl w-full mx-auto space-y-6">
+          <AdminQuickAccess active={activeModuleId} onSelect={handleSelectModule}/>
           {/* Sub Navigation banner on mobile for quick feedback */}
           <div className="md:hidden flex items-center justify-between bg-white px-4 py-2.5 rounded-2xl border border-stone-200 shadow-2xs">
             <span className="text-xs font-bold text-stone-600 truncate">

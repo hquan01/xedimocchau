@@ -32,14 +32,14 @@ export default function AdminTopBar({
           type="button"
           onClick={onOpenMobileDrawer}
           className="md:hidden p-2 text-stone-700 hover:text-emerald-800 hover:bg-stone-100 rounded-xl transition-colors cursor-pointer min-h-[44px] min-w-[44px] flex items-center justify-center shrink-0"
-          title="Mở menu quản trị"
+          title="Mở menu quản trị" aria-label="Mở menu quản trị"
         >
           <Menu className="w-5 h-5" />
         </button>
 
         <div className="min-w-0">
           <div className="hidden sm:flex items-center space-x-1.5 text-[11px] text-stone-400 font-sans truncate">
-            <span>Mộc Châu Travel 2.0</span>
+            <span>Mộc Châu Travel 3.0</span>
             <span>/</span>
             <span className="text-stone-600 font-semibold truncate">{currentGroup?.title.replace(/^\d+\.\s*/, "")}</span>
             <span>/</span>

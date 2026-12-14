@@ -1,4 +1,4 @@
-// Cấu trúc phân nhóm 16 phân hệ Trung tâm Quản trị Mộc Châu Travel 2.0
+// Cấu trúc phân nhóm Trung tâm Quản trị Mộc Châu Travel 3.0
 export interface AdminModuleItem {
   id: string;
   name: string;

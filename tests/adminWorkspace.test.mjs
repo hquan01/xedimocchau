@@ -1,0 +1,4 @@
+import test from "node:test";import assert from "node:assert/strict";import {matchesAdminModule,recentAdminModules} from "../src/lib/adminWorkspace.ts";
+const m={id:"limousine_seatlock",name:"Sơ đồ & Khóa ghế offline",shortName:"Khóa ghế",description:"Giữ chỗ chuyến xe",keywords:["khoa ghe","giu cho"]};
+test("admin search matches Vietnamese with and without accents",()=>{for(const q of ["khóa ghế","khoa ghe","GIU CHO","chuyến xe",""])assert.equal(matchesAdminModule(m,q),true);assert.equal(matchesAdminModule(m,"nhà hàng"),false);});
+test("recent modules remove unknown IDs, duplicates and cap history",()=>{assert.deepEqual(recentAdminModules(["b","a","b","bad"],["a","b","c"],"c"),["c","b","a"]);assert.deepEqual(recentAdminModules(null,["a"],"bad"),[]);assert.equal(recentAdminModules(["a","b","c","d","e","f","g"],["a","b","c","d","e","f","g"]).length,6);});
