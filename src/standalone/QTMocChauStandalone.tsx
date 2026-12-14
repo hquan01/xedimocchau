@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import GlobalTravelSearch from '../components/GlobalTravelSearch';
+import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+const GlobalTravelSearch = lazy(() => import('../components/GlobalTravelSearch'));
 import {useSiteContent} from '../lib/siteContent';
 import {publicImage} from '../lib/publicMedia';
 import {publicContact} from '../lib/siteAppearance';
@@ -9,14 +9,14 @@ import { auth } from '../firebase';
 import { trackSitePageView } from '../lib/siteAnalytics';
 import {ServiceTicket,ServiceRequestForm} from '../components/ServiceOrderPanel';
 import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
-import NotificationCenter from '../components/NotificationCenter';
-import CommunityReview from '../components/CommunityReview';
+const NotificationCenter = lazy(() => import('../components/NotificationCenter'));
+const CommunityReview = lazy(() => import('../components/CommunityReview'));
 import GuideLibrary from '../components/GuideLibrary';
 import HomeBanner from '../components/HomeBanner';
 import {INITIAL_ECOSYSTEM,type ExploreItem} from '../data/ecosystem';
 import {INITIAL_DESTINATIONS} from '../data/destinations';
 import {useManagedContent} from '../lib/managedContent';
-import CharterQuoteActions from '../components/CharterQuoteActions';
+const CharterQuoteActions = lazy(() => import('../components/CharterQuoteActions'));
 import {externalBannerUrl} from '../lib/publicMedia';
 import TravelWeatherCard from '../components/TravelWeatherCard';
 import {TravelFooter,QuickContact} from '../components/TravelContact';
@@ -932,17 +932,23 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const retTrips = useMemo(() => getTripsFor(retDate, serviceType === 'charter' ? 'limousine' : serviceType, retDirectionAuto), [retDate, serviceType, retDirectionAuto, liveTrips]);
   useEffect(() => {
     if (activeTab !== 'booking' || serviceType === 'charter') return;
-    let alive = true;
+    let alive = true, busy = false;
     const refresh = async () => {
+      if (!alive || busy || document.visibilityState === "hidden") return;
+      busy = true;
+      try {
       const legs = [[outDate, outDirection], ...(isRoundTrip ? [[retDate, retDirectionAuto]] : [])];
       const results = await Promise.allSettled(legs.map(async ([date, dir]) => [serviceType + ':' + date + ':' + dir, await fetchTripAvailability(date, dir, serviceType)] as const));
       if (!alive) return;
       const failed = results.find(item => item.status === 'rejected');
       setTripLoadError(failed ? String(failed.reason?.message || 'Không tải được lịch xe. Vui lòng thử lại.') : '');
       setLiveTrips(prev => { const next = {...prev}; for (const item of results) if (item.status === 'fulfilled') next[item.value[0]] = item.value[1]; return next; });
+      } finally {busy=false;}
     };
     void refresh(); const timer = window.setInterval(refresh, 20000);
-    return () => {alive = false; window.clearInterval(timer);};
+    document.addEventListener("visibilitychange",refresh);
+    window.addEventListener("focus",refresh);
+    return () => {alive = false; window.clearInterval(timer);document.removeEventListener("visibilitychange",refresh);window.removeEventListener("focus",refresh);};
   }, [activeTab, serviceType, outDate, outDirection, isRoundTrip, retDate, retDirectionAuto, tripRefresh]);
 
   const nowObj = new Date();
@@ -1350,7 +1356,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
         </div>}
 
         <div className="flex flex-wrap gap-2 pt-1">
-          {isCharterRequest&&<CharterQuoteActions key={t.id+":"+t.charterQuoteStatus+":"+t.charterQuoteSentAt} quote={{code:t.charterRequestCode||t.ticketCode,phone:t.passengerPhone,status:t.charterQuoteStatus,amount:t.charterQuoteAmount,sentAt:t.charterQuoteSentAt,message:t.charterQuoteMessage}} onHome={()=>switchTab("home")} onRefresh={async()=>{const result=await lookupBookingsApi({ticketCode:t.charterRequestCode||t.ticketCode,phone:t.passengerPhone});const b=result.bookings.find(b=>b.id===t.id);if(!b)throw Error('Không tìm thấy yêu cầu trên máy chủ.');ticketMutationEpoch.current++;const row=toServerTicket(b);setTickets(p=>p.map(x=>x.id===b.id?row:x));setGuestLookupTickets(p=>p.map(x=>x.id===b.id?row:x));return b;}} onChange={b=>{ticketMutationEpoch.current++;const row=toServerTicket(b);setTickets(p=>p.map(x=>x.id===b.id?row:x));setGuestLookupTickets(p=>p.map(x=>x.id===b.id?row:x));showToast("success",b.charterQuoteStatus==="declined"?"Đã từ chối báo giá.":"Đã gửi phản hồi cho nhà xe.")}}/>}
+          {isCharterRequest&&<Suspense fallback={<div role="status" className="p-3 text-xs text-stone-500">Đang tải…</div>}><CharterQuoteActions key={t.id+":"+t.charterQuoteStatus+":"+t.charterQuoteSentAt} quote={{code:t.charterRequestCode||t.ticketCode,phone:t.passengerPhone,status:t.charterQuoteStatus,amount:t.charterQuoteAmount,sentAt:t.charterQuoteSentAt,message:t.charterQuoteMessage}} onHome={()=>switchTab("home")} onRefresh={async()=>{const result=await lookupBookingsApi({ticketCode:t.charterRequestCode||t.ticketCode,phone:t.passengerPhone});const b=result.bookings.find(b=>b.id===t.id);if(!b)throw Error('Không tìm thấy yêu cầu trên máy chủ.');ticketMutationEpoch.current++;const row=toServerTicket(b);setTickets(p=>p.map(x=>x.id===b.id?row:x));setGuestLookupTickets(p=>p.map(x=>x.id===b.id?row:x));return b;}} onChange={b=>{ticketMutationEpoch.current++;const row=toServerTicket(b);setTickets(p=>p.map(x=>x.id===b.id?row:x));setGuestLookupTickets(p=>p.map(x=>x.id===b.id?row:x));showToast("success",b.charterQuoteStatus==="declined"?"Đã từ chối báo giá.":"Đã gửi phản hồi cho nhà xe.")}}/></Suspense>}
           {!isCharterRequest&&isUnpaid&&t.serviceType==="charter"&&<button type="button" onClick={()=>{setPaymentModalTickets([t]);setPaymentModalCodes([t.ticketCode])}} className="min-h-[44px] px-3 rounded-xl bg-emerald-900 text-white text-xs font-black">Thanh toán cọc 50%</button>}
           {showPostActions && isUnpaid && (
             <>
@@ -1431,7 +1437,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
         </div>
       )}
 
-      {globalSearchOpen&&<GlobalTravelSearch onClose={()=>setGlobalSearchOpen(false)}/>}
+      {globalSearchOpen&&<Suspense fallback={<div role="status" className="p-3 text-xs text-stone-500">Đang tải…</div>}><GlobalTravelSearch onClose={()=>setGlobalSearchOpen(false)}/></Suspense>}
       {/* HEADER */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
@@ -1485,10 +1491,10 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {/* =============================================================== */}
       {/* TAB 1: TRANG CHỦ (MOBILE-FIRST, GỌN THỜI TIẾT, ĐẶT VÉ NHANH)    */}
       {/* =============================================================== */}
-      {role==="admin"&&activeTab!=="admin"&&<NotificationCenter notifications={[]} onMarkAsRead={()=>{}} onMarkAllAsRead={()=>{}} onDeleteNotification={()=>{}} onDeleteAll={()=>{}} onOpenAdminModule={(moduleId,relatedId,kind)=>{switchTab("admin");const q=new URLSearchParams({module:moduleId,relatedId:relatedId||"",kind:kind||""});window.history.replaceState({},"","/admin?"+q.toString());}}/>}
+      {role==="admin"&&activeTab!=="admin"&&<Suspense fallback={<div role="status" className="p-3 text-xs text-stone-500">Đang tải…</div>}><NotificationCenter notifications={[]} onMarkAsRead={()=>{}} onMarkAllAsRead={()=>{}} onDeleteNotification={()=>{}} onDeleteAll={()=>{}} onOpenAdminModule={(moduleId,relatedId,kind)=>{switchTab("admin");const q=new URLSearchParams({module:moduleId,relatedId:relatedId||"",kind:kind||""});window.history.replaceState({},"","/admin?"+q.toString());}}/></Suspense>}
       {confirmationNotice&&role!=="admin"&&<div role="status" className="max-w-7xl mx-auto mt-2 px-3"><div className="rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-900 px-3 py-3 flex flex-wrap items-center gap-2 text-sm"><b className="flex-1">{confirmationNotice}</b><button type="button" onClick={()=>{setConfirmationNotice(null);switchTab(role==="member"?"member":"account");}} className="rounded-lg bg-emerald-900 text-white px-3 py-2 font-bold">Xem vé</button><button type="button" onClick={()=>setConfirmationNotice(null)} aria-label="Đóng thông báo">✕</button></div></div>}
       {activeTab==="map"&&<main className="max-w-[1600px] mx-auto px-2 sm:px-4 pt-2 space-y-2"><div className="sticky top-14 z-20 bg-[#FAFAF7] flex flex-wrap justify-between items-center gap-2 px-2 py-2 rounded-xl"><button type="button" onClick={()=>switchTab("home")} className="min-h-[44px] rounded-xl border border-emerald-200 bg-white px-3 text-sm font-black text-emerald-900">← Trang chủ</button><div className="flex-1 min-w-[125px]"><h1 className="text-sm sm:text-lg font-black text-[#064E3B]">Bản đồ du lịch Mộc Châu – Vân Hồ</h1><p className="hidden sm:block text-xs text-stone-600">Khám phá địa điểm · lập lịch trình · xem đường đi</p></div><a className="text-xs font-bold text-emerald-800 underline" href="/ban-do-du-lich/index.html" target="_blank" rel="noreferrer">Toàn màn hình</a></div><iframe title="Bản đồ du lịch Mộc Châu V19.3" src="/ban-do-du-lich/index.html?v=193" allow="geolocation; clipboard-read; clipboard-write" className="w-full rounded-2xl border border-emerald-200 bg-white" style={{height:"max(240px, calc(100dvh - 175px))"}}/></main>}
-      {activeTab==="review"&&<CommunityReview onHome={()=>switchTab("home")} onMap={()=>switchTab("map")}/>}
+      {activeTab==="review"&&<Suspense fallback={<div role="status" className="p-3 text-xs text-stone-500">Đang tải…</div>}><CommunityReview onHome={()=>switchTab("home")} onMap={()=>switchTab("map")}/></Suspense>}
       {activeTab === 'home' && (
         <main className="max-w-5xl mx-auto px-3 sm:px-5 pt-3 space-y-5">
           <button type="button" onClick={()=>setGlobalSearchOpen(true)} className="w-full flex items-center gap-3 min-h-[50px] rounded-2xl border border-emerald-200 bg-white px-4 text-left text-sm text-stone-600 shadow-sm"><Search size={20} className="text-emerald-800 shrink-0"/><span>Tìm xe, địa điểm, homestay, cẩm nang…</span></button>

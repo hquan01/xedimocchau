@@ -54,3 +54,10 @@ jobs:
         run: npm run lint
       - name: Production build
         run: npm run build
+      - name: Measure production JavaScript import graph
+        run: node scripts/report-bundle-size.mjs
+      - name: Upload bundle size report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundle-size-v31
+          path: dist/performance-report.json
