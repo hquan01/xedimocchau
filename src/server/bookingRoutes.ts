@@ -8,6 +8,8 @@ import {MAP_CATEGORIES, MAP_BUSINESS, isPublicMapPlace, isIndexableMapPlace, map
 import {SEO_SERVICE_PAGES, SEO_EXTRA_PAGES} from "../data/seoPages";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import fs from "node:fs";
+import {gzipSync,gunzipSync} from "node:zlib";
+import {ECOSYSTEM_KINDS,isEcosystemKind,validEcosystemRows} from "../lib/ecosystemArchive";
 import path from "node:path";
 import { randomBytes, createHmac, createCipheriv, createDecipheriv, createHash, timingSafeEqual } from "node:crypto";
 import { getApps, initializeApp, applicationDefault, cert, type App } from "firebase-admin/app";
@@ -489,22 +491,24 @@ function decodeCms(v:any):any{
 }
 function decodeCmsFields(fields:any):any{return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,decodeCms(v)]));}
 async function cmsFileRequest(name:string,method:"GET"|"PUT",body?:any){
- if(!/^(site|community|articles|destinations|cms_image_[a-f0-9]{64})$/.test(name))throw Error("Unknown CMS file");
+ if(!/^(site|community|articles|destinations|cms_image_[a-f0-9]{64})$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
  const cfg=getGitHubStoreConfig();
  const url="https://api.github.com/repos/"+cfg.repo+"/contents/github-data/cms-v2/"+name+".json"+(method==="GET"?"?ref="+encodeURIComponent(cfg.branch):"");
  return fetch(url,{method,headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"QT-CMS"},signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{})});
 }
-function cmsEncrypt(data:any){
+function cmsEncrypt(data:any,compressed=false){
  const iv=randomBytes(12),cipher=createCipheriv("aes-256-gcm",getGitHubStoreConfig().key,iv);
- const payload=Buffer.concat([cipher.update(JSON.stringify(data),"utf8"),cipher.final()]);
- return JSON.stringify({v:1,iv:iv.toString("base64"),tag:cipher.getAuthTag().toString("base64"),data:payload.toString("base64")});
+ const raw=Buffer.from(JSON.stringify(data),"utf8");
+ const payload=Buffer.concat([cipher.update(compressed?gzipSync(raw):raw),cipher.final()]);
+ return JSON.stringify({v:compressed?2:1,iv:iv.toString("base64"),tag:cipher.getAuthTag().toString("base64"),data:payload.toString("base64")});
 }
 function cmsDecrypt(raw:string){
  const v=JSON.parse(raw);
- if(v.v!==1)throw Error("Unknown CMS version");
+ if(v.v!==1&&v.v!==2)throw Error("Unknown CMS version");
  const decipher=createDecipheriv("aes-256-gcm",getGitHubStoreConfig().key,Buffer.from(v.iv,"base64"));
  decipher.setAuthTag(Buffer.from(v.tag,"base64"));
- return JSON.parse(Buffer.concat([decipher.update(Buffer.from(v.data,"base64")),decipher.final()]).toString("utf8"));
+ const plain=Buffer.concat([decipher.update(Buffer.from(v.data,"base64")),decipher.final()]);
+ return JSON.parse((v.v===2?gunzipSync(plain,{maxOutputLength:1400000}):plain).toString("utf8"));
 }
 async function readCmsFile(name:string):Promise<{data:any,sha:string}|null>{
  const r=await cmsFileRequest(name,"GET");if(r.status===404)return null;
@@ -513,7 +517,7 @@ async function readCmsFile(name:string):Promise<{data:any,sha:string}|null>{
  return {data:cmsDecrypt(Buffer.from(j.content,"base64").toString("utf8")),sha:j.sha};
 }
 async function writeCmsFile(name:string,data:any,sha?:string){
- const encrypted=cmsEncrypt(data);
+ const encrypted=cmsEncrypt(data,name.startsWith("private_ecosystem_"));
  if(Buffer.byteLength(encrypted)>950000)throw Object.assign(Error("Nội dung vượt giới hạn kho lưu trữ."),{statusCode:400});
  const cfg=getGitHubStoreConfig();
  const r=await cmsFileRequest(name,"PUT",{message:"chore(data): save CMS "+name,branch:cfg.branch,content:Buffer.from(encrypted).toString("base64"),...(sha?{sha}:{})});
@@ -716,6 +720,43 @@ bookingRouter.post("/admin/cms-restore",async(req,res)=>{
   cmsCache.delete(kind);cmsCooldown.delete(kind);
   return res.json({kind,status:"restored",count:rows.length});
  }catch{return res.status(503).json({error:"Không xác minh được khôi phục. Tải lại trạng thái trước khi thử lại; dữ liệu hiện có không bị ghi đè."});}
+});
+
+// Private restore: no public route, no booking mutation, no automatic publication.
+async function requireEcosystemOwner(req:Request,res:Response){
+ const admin=await requireAdmin(req,res);if(!admin)return false;
+ if(!OWNER_EMAILS.includes(String(admin.email||"").trim().toLowerCase())){res.status(403).json({error:"Chỉ chủ sở hữu được truy cập kho riêng."});return false;}
+ return true;
+}
+bookingRouter.get("/admin/ecosystem-archive",async(req,res)=>{
+ res.set("Cache-Control","no-store");if(!await requireEcosystemOwner(req,res))return;
+ try{const status=await Promise.all(ECOSYSTEM_KINDS.map(async kind=>{const file=await readCmsFile("private_ecosystem_"+kind);return {kind,exists:!!file,count:file?file.data.items.length:0};}));return res.json({status});}
+ catch{return res.status(503).json({error:"Không kiểm tra được kho riêng. Không thay đổi dữ liệu."});}
+});
+bookingRouter.get("/admin/ecosystem-archive/:kind",async(req,res)=>{
+ res.set("Cache-Control","no-store");if(!await requireEcosystemOwner(req,res))return;
+ const kind=req.params.kind;if(!isEcosystemKind(kind))return res.status(404).end();
+ try{const file=await readCmsFile("private_ecosystem_"+kind);if(!file)return res.status(404).json({error:"Kho này chưa được khôi phục. Mở Kho dữ liệu du lịch để nhập bản sao lưu."});return res.json({items:file.data.items,revision:file.sha,readOnly:process.env.VERCEL_ENV!=="production"});}
+ catch{return res.status(503).json({error:"Không đọc được kho riêng. Tạm khóa chỉnh sửa."});}
+});
+bookingRouter.post("/admin/ecosystem-archive/:kind",async(req,res)=>{
+ res.set("Cache-Control","no-store");if(!await requireEcosystemOwner(req,res))return;
+ if(process.env.VERCEL_ENV!=="production")return res.status(403).json({error:"Chỉ ghi trên Production."});
+ const kind=req.params.kind;if(!isEcosystemKind(kind))return res.status(404).end();
+ const {items,action,revision}=req.body||{};
+ if(!["restore","save"].includes(action)||!validEcosystemRows(kind,items)||action==="restore"&&!items.length)return res.status(400).json({error:"Dữ liệu không đúng định dạng hoặc vượt giới hạn."});
+ const name="private_ecosystem_"+kind;
+ try{
+  const current=await readCmsFile(name);
+  if(action==="restore"&&current)return res.json({status:"existing",count:current.data.items.length});
+  if(action==="save"&&(!current||current.sha!==revision))return res.status(409).json({error:"Dữ liệu đã thay đổi hoặc chưa khôi phục. Tải lại trước khi lưu."});
+  if(action==="save"&&(kind==="accommodations"||kind==="tour_combos"))return res.status(403).json({error:"Lưu trú và combo hiện chỉ được sao lưu, chưa đồng bộ trình quản lý."});
+  let saved:string;
+  try{saved=await writeCmsFile(name,{items},current?.sha);}
+  catch(e){if(action==="restore"){const winner=await readCmsFile(name);if(winner)return res.json({status:"existing",count:winner.data.items.length});}throw e;}
+  const confirmed=await readCmsFile(name);if(!confirmed||confirmed.sha!==saved||JSON.stringify(confirmed.data.items)!==JSON.stringify(items))throw Error("Archive write not verified");
+  return res.json({status:action==="restore"?"restored":"saved",count:items.length,revision:confirmed.sha,items:action==="save"?confirmed.data.items:undefined});
+ }catch(e:any){return res.status(e?.statusCode||503).json({error:e?.statusCode?e.message:"Không xác minh được dữ liệu đã lưu. Tải lại trước khi thử lại."});}
 });
 
 bookingRouter.get("/admin/cms/:kind",async(req,res)=>{

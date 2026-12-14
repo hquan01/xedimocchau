@@ -150,6 +150,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     description: "Địa điểm, lưu trú, nhà hàng, mùa hoa & combo",
     icon: "Compass",
     modules: [
+      {id:"ecosystem_data",name:"Kho dữ liệu du lịch 3.0",shortName:"Kho dữ liệu",group:"travel_ecosystem",description:"Khôi phục kho riêng, dữ liệu nhà hàng, đối tác, lưu trú, combo và FAQ",icon:"Layers",keywords:["kho du lieu","khoi phuc","sao luu","firebase"]},
       {
         id:"travel_map",
         name:"Bản đồ du lịch Mộc Châu",

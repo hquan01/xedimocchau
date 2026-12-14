@@ -919,3 +919,7 @@ export function adminChangeScheduleApi(payload:{route:string;dates:string[];time
 
 export function getCmsRestoreStatusApi(){return apiJson<{status:{kind:string;exists:boolean;count:number}[]}>('/api/admin/cms-restore');}
 export function restoreCmsBackupApi(kind:string,rows:unknown[]){return apiJson<{kind:string;status:'existing'|'restored';count:number}>('/api/admin/cms-restore',{method:'POST',body:JSON.stringify({kind,rows})});}
+
+export function getEcosystemArchiveStatusApi(){return apiJson<{status:{kind:string;exists:boolean;count:number}[]}>("/api/admin/ecosystem-archive");}
+export function getEcosystemArchiveApi<T>(kind:string){return apiJson<{items:T[];revision:string;readOnly:boolean}>("/api/admin/ecosystem-archive/"+kind);}
+export function writeEcosystemArchiveApi<T>(kind:string,items:T[],action:"restore"|"save",revision?:string){return apiJson<{status:string;count:number;revision?:string;items?:T[]}>("/api/admin/ecosystem-archive/"+kind,{method:"POST",body:JSON.stringify({items,action,revision})});}

@@ -1,0 +1,5 @@
+import test from "node:test";import assert from "node:assert/strict";import {ECOSYSTEM_KINDS,isEcosystemKind,validEcosystemRows} from "../src/lib/ecosystemArchive.ts";
+const faq={id:"faq_1",topic:"Xe",question:"Đi thế nào?",answer:"Tra cứu trên website",category:"TRANSPORT",priority:1};
+test("private archive only accepts explicitly scoped collections",()=>{assert.equal(ECOSYSTEM_KINDS.length,6);for(const k of ["bookings","customers","__proto__","constructor","site","articles"])assert.equal(isEcosystemKind(k),false);});
+test("restore rejects invalid fields, duplicate IDs and malformed records",()=>{assert.equal(validEcosystemRows("ai_faqs",[faq]),true);for(const rows of [[faq,faq],[{...faq,id:"../x"}],[{...faq,privateKey:"x"}],[{...faq,priority:"1"}]])assert.equal(validEcosystemRows("ai_faqs",rows),false);});
+test("nested archive rejects prototype injection",()=>{assert.equal(validEcosystemRows("accommodations",[JSON.parse('{"id":"a","name":"A","images":[],"roomTypes":[{"__proto__":{}}]}')]),false);});

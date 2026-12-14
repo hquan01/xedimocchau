@@ -32,6 +32,7 @@ import AdminSidebar from "./operator/AdminSidebar";
 import MobileAdminDrawer from "./operator/MobileAdminDrawer";
 import AdminTopBar from "./operator/AdminTopBar";
 import AdminQuickAccess from "./operator/AdminQuickAccess";
+import EcosystemDataStudio from "./operator/EcosystemDataStudio";
 import RestaurantManagement from "./operator/RestaurantManagement";
 import FlowerSeasonManagement from "./operator/FlowerSeasonManagement";
 import AIAssistantManagement from "./operator/AIAssistantManagement";
@@ -3780,6 +3781,7 @@ export default function OperatorPanel({
         </div>
       )}
 
+      {activeModuleId === "ecosystem_data" && <EcosystemDataStudio/>}
       {activeModuleId === "travel_map" && <TravelMapManagement/>}
       {activeModuleId === "trust_management" && <TrustManagement />}
       {activeModuleId === "site_appearance" && <SiteContentStudio articles={articles} />}
