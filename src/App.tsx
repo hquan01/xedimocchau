@@ -1,4 +1,5 @@
 import React,{lazy,Suspense} from "react";
+import JourneyLoading from "./components/JourneyLoading";
 import {auth} from "./firebase";
 import {onAuthStateChanged,signOut} from "firebase/auth";
 import {isOwnerEmail} from "./lib/simpleAuth";
@@ -27,7 +28,7 @@ export default function App() {
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
   if (path === "/legacy") return <Suspense fallback={<PortalLoading/>}><ExistingApp /></Suspense>;
   return (
-    <Suspense fallback={<div className="min-h-screen grid place-items-center">Đang tải QT Limousine…</div>}>
+    <Suspense fallback={<JourneyLoading/>}>
       <QTMocChauStandalone role={role} ownerLoginHint={isOwnerEmail(auth.currentUser?.email)} onLogout={async () => { try {await logoutAdminApi();} catch {} await signOut(auth); setRole("guest"); }} renderPortal={(tab: string, navigate: (tab: string) => void) => <Suspense fallback={<PortalLoading/>}><ExistingApp key={tab} embedded portalMode={tab} onNavigatePortal={navigate} onSessionChange={setRole}/></Suspense>} />
     </Suspense>
   );

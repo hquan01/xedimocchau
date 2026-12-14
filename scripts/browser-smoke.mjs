@@ -47,6 +47,19 @@ try{
     await page.goto(origin+"/",{waitUntil:"domcontentloaded"});
     await page.getByRole("heading",{name:"Đặt xe Hà Nội – Mộc Châu"}).waitFor({timeout:20000});
     assert.ok(!chunks.some(url=>/ExistingApp-|OperatorPanel-/.test(url)),"admin portal loaded on home");
+    const intro=page.getByRole("region",{name:"Chào mừng đến Mộc Châu"});
+    await intro.getByRole("heading",{name:"Mộc Châu, mình đi thôi!"}).waitFor();
+    assert.equal(await page.locator("[data-journey-loading]").count(),0,"loader must disappear when app is ready");
+    const quick=page.getByRole("region",{name:"Lối vào nhanh"});
+    assert.equal(await quick.getByRole("button").count(),8);
+    await page.getByRole("region",{name:"Tìm chuyến xe"}).getByRole("button",{name:"Xe ghép",exact:true}).click();
+    assert.equal(await page.getByRole("region",{name:"Tìm chuyến xe"}).getByRole("button",{name:"Xe ghép",exact:true}).getAttribute("aria-pressed"),"true");
+    await page.getByRole("region",{name:"Tìm chuyến xe"}).getByRole("button",{name:"Limousine",exact:true}).click();
+    await quick.getByRole("button",{name:"Tra cứu vé",exact:true}).click();
+    await page.getByRole("heading",{name:/Tra cứu vé điện tử/}).waitFor({timeout:10000});
+    await page.getByRole("button",{name:"Trang chủ",exact:true}).last().click();
+    await intro.waitFor();
+    assert.ok(await page.evaluate(()=>document.querySelector("#home-booking-card").getBoundingClientRect().right<=window.innerWidth+1),"booking card overflows viewport");
     const nav=viewport.width<768?page.getByRole("navigation",{name:"Điều hướng chính"}):page.locator("header nav");
     assert.equal(await nav.getByRole("button").count(),5);
     await page.getByRole("button",{name:"Tìm kiếm toàn website"}).click();
@@ -70,6 +83,12 @@ try{
    }finally{await ctx.close()}
   });
  }
+ await scenario("Static first paint has local journey icon and usable navigation without JavaScript",async()=>{
+  const ctx=await browser.newContext({javaScriptEnabled:false,reducedMotion:"reduce",viewport:{width:320,height:700}});
+  try{const page=await ctx.newPage();await page.goto(origin+"/",{waitUntil:"domcontentloaded"});const icon=page.locator(".qt-first-ride");
+  await icon.waitFor();assert.ok(await icon.evaluate(el=>el.complete&&el.naturalWidth>0));assert.equal(await icon.evaluate(el=>getComputedStyle(el).animationName),"none");assert.equal(await page.getByRole("link",{name:"Tra cứu chuyến và đặt vé"}).count(),1);
+  }finally{await ctx.close()}
+ });
  await scenario("Admin direct entry loads only on demand and shows authentication gate",async()=>{
   const {ctx,page,errors}=await newPage({width:1200,height:800});
   const chunks=[];page.on("request",r=>{if(r.url().includes("/assets/"))chunks.push(r.url())});
