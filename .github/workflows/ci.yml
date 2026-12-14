@@ -48,6 +48,8 @@ jobs:
         run: node --experimental-strip-types --test tests/bookingDraft.test.mjs
       - name: V3 API integration tests (isolated local store)
         run: npx tsx --test tests/v3Integration.test.mjs
+      - name: Public SEO URL regression tests
+        run: node --experimental-strip-types --test tests/publicSeoRoutes.test.mjs
       - name: TypeScript validation
         run: npm run lint
       - name: Production build

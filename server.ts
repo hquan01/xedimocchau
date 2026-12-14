@@ -1,4 +1,5 @@
 import express from "express";
+import {publicSeoApiPath} from "./src/lib/publicSeoRoutes";
 import { phoneAuthRouter } from "./src/server/phoneAuthRoutes";
 import { growthMetricsRouter } from "./src/server/growthMetricsRoutes";
 import { tiktokRecentRouter } from "./src/server/tiktokRecentRoutes";
@@ -228,6 +229,13 @@ app.use("/api/content", growthMetricsRouter);
 // TikTok Display API is only called when the owner grants a server-side token.
 app.use("/api/tiktok", tiktokRecentRouter);
 app.use("/api/travel-weather", travelWeatherRouter);
+app.use((req,res,next)=>{
+ if(req.method==="GET"||req.method==="HEAD"){
+  const target=publicSeoApiPath(req.path);
+  if(target){const q=req.url.indexOf("?");req.url=target+(q<0?"":req.url.slice(q));}
+ }
+ next();
+});
 app.use("/api", bookingRouter);
 
 // Initialize Google Gen AI
@@ -854,30 +862,8 @@ app.post("/api/ai/parse-prompt", async (req, res) => {
   }
 });
 
-// Curated SEO sitemap. Never advertise client tabs without real public URLs.
-// Vercel serves the generated static sitemap where available; this Express
-// fallback has the same finite set of crawlable pages.
-app.get("/sitemap.xml", (_req, res) => {
-  const origin="https://xedimocchau.com";
-  const paths=[
-    "/",
-    "/cam-nang/kinh-nghiem-du-lich-moc-chau-tu-tuc",
-    "/cam-nang/dia-diem-check-in-moc-chau",
-    "/cam-nang/an-gi-o-moc-chau-dac-san",
-    "/cam-nang/mua-hoa-man-moc-chau",
-    "/dich-vu/xe-limousine-ha-noi-moc-chau",
-    "/dich-vu/xe-ghep-ha-noi-moc-chau",
-    "/dich-vu/thue-xe-may-moc-chau",
-    "/dich-vu/taxi-du-lich-moc-chau"
-  ];
-  const xml='<?xml version="1.0" encoding="UTF-8"?>\n'+
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+
-    paths.map(p=>'<url><loc>'+origin+p+'</loc></url>').join('\n')+
-    '\n</urlset>';
-  res.type('application/xml').set('Cache-Control','public,max-age=3600').send(xml);
-});
 app.get("/robots.txt", (_req, res) => {
-  res.type('text/plain').send('User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://xedimocchau.com/sitemap.xml');
+  res.type('text/plain').send('User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://xedimocchau.com/sitemap.xml\nSitemap: https://xedimocchau.com/sitemap-content.xml');
 });
 
 // Serve frontend build static files and setup Vite configuration in development

@@ -1,0 +1,14 @@
+// Some Vercel rewrite paths arrive at Express with the ORIGINAL request URL.
+// Route both original public URLs and internal /api URLs to one renderer.
+export function publicSeoApiPath(path:string):string|null{
+ if(path==="/sitemap.xml"||path==="/sitemap-content.xml")return "/api/map/seo-sitemap";
+ if(path==="/cam-nang"||path==="/cam-nang/")return "/api/map/seo-category/guides";
+ if(path==="/dia-diem-ban-do"||path==="/dia-diem-ban-do/")return "/api/map/seo-places";
+ const guide=/^\/cam-nang\/([^/?#]+)\/?$/.exec(path);
+ if(guide)return "/api/map/seo-article/"+guide[1];
+ const place=/^\/dia-diem-ban-do\/([^/?#]+)\/?$/.exec(path);
+ if(place)return "/api/map/seo-places/"+place[1];
+ const content=/^\/kham-pha\/(destinations|explore)(?:\/([^/?#]+))?\/?$/.exec(path);
+ if(content)return "/api/map/seo-content/"+content[1]+(content[2]?"/"+content[2]:"");
+ return null;
+}

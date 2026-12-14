@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, readdir, unlink } from "node:fs/promises";
 import path from "node:path";
 
 const root = process.cwd();
@@ -101,6 +101,9 @@ const coreServiceLinks = [
   '<li><a href="/dich-vu/xe-ghep-ha-noi-moc-chau">Xe ghép Hà Nội – Mộc Châu</a></li>',
   '<li><a href="/dich-vu/bao-xe-rieng-ha-noi-moc-chau">Bao xe riêng Hà Nội – Mộc Châu</a></li>'
 ].join("");
+const guideDir=path.join(root,"public","cam-nang");
+await mkdir(guideDir,{recursive:true});
+for(const name of await readdir(guideDir))if(name.endsWith(".html"))await unlink(path.join(guideDir,name));
 const articlePaths = [];
 for (const article of articles) {
   const slug = article.slug && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(article.slug) ? article.slug : slugs[article.id] || article.id;
@@ -153,7 +156,7 @@ for (const article of articles) {
   const html = shell({ title, description, pathname, image, body, graph, type: "article" });
   const file = path.join(root, "public", "cam-nang", slug + ".html");
   await mkdir(path.dirname(file), { recursive: true });
-  await writeFile(file, html, "utf8");
+  // Public article HTML is served dynamically by the CMS renderer.
   articlePaths.push({ path: pathname, lastmod: modified ? modified.slice(0, 10) : "" });
 }
 const servicePaths = [];
@@ -247,7 +250,7 @@ const guideHub = shell({
   graph: hubGraph("/cam-nang", "Cẩm nang du lịch Mộc Châu", guideDescription, guideItems)
 });
 await mkdir(path.join(root, "public", "cam-nang"), { recursive: true });
-await writeFile(path.join(root, "public", "cam-nang", "index.html"), guideHub, "utf8");
+// Guide hub is also dynamic so published content is immediately discoverable.
 const serviceItems = services.map(service => ({
   name: service.name,
   path: "/dich-vu/" + service.slug,
@@ -292,8 +295,6 @@ const sitemapEntries = [
 ];
 if (new Set(sitemapEntries.map(p=>p.path)).size!==sitemapEntries.length) throw new Error("Duplicate canonical paths in sitemap");
 const xmlEscape = value => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-  sitemapEntries.map(item => "  <url><loc>" + xmlEscape(base + item.path) + "</loc>" + (item.lastmod ? "<lastmod>" + item.lastmod + "</lastmod>" : "") + "</url>").join("\n") +
-  "\n</urlset>\n";
+const sitemap = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><sitemap><loc>https://xedimocchau.com/sitemap-content.xml</loc></sitemap></sitemapindex>\n";
 await writeFile(path.join(root, "public", "sitemap.xml"), sitemap, "utf8");
-console.log("Generated " + articlePaths.length + " editorial pages, " + servicePaths.length + " service pages, two content hubs and sitemap.");
+console.log("Generated " + articlePaths.length + " editorial routes, " + servicePaths.length + " service pages, service hub and dynamic sitemap index.");
