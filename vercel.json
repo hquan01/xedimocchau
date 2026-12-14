@@ -293,20 +293,20 @@
       "destination": "/api/map/seo-sitemap"
     },
     {
-      "source": "/api/:path*",
-      "destination": "/api/index"
-    },
-    {
       "source": "/cam-nang",
       "destination": "/api/map/seo-category/guides"
     },
     {
-      "source": "/dich-vu",
-      "destination": "/api/map/seo-category/services"
-    },
-    {
       "source": "/cam-nang/:slug",
       "destination": "/api/map/seo-article/:slug"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/dich-vu",
+      "destination": "/api/map/seo-category/services"
     },
     {
       "source": "/dich-vu/xe-limousine-ha-noi-moc-chau",
