@@ -923,3 +923,5 @@ export function restoreCmsBackupApi(kind:string,rows:unknown[]){return apiJson<{
 export function getEcosystemArchiveStatusApi(){return apiJson<{status:{kind:string;exists:boolean;count:number}[]}>("/api/admin/ecosystem-archive");}
 export function getEcosystemArchiveApi<T>(kind:string){return apiJson<{items:T[];revision:string;readOnly:boolean}>("/api/admin/ecosystem-archive/"+kind);}
 export function writeEcosystemArchiveApi<T>(kind:string,items:T[],action:"restore"|"save",revision?:string){return apiJson<{status:string;count:number;revision?:string;items?:T[]}>("/api/admin/ecosystem-archive/"+kind,{method:"POST",body:JSON.stringify({items,action,revision})});}
+
+export function fetchAdminSeoAuditApi(){return apiJson<{complete:boolean;generatedAt:string;sitemapCount:number;reviewedCount:number;rows:import("./seoAudit").SeoAuditRow[];mapNeedsContent:{id:string;name:string}[]}>("/api/admin/seo-audit",{},true);}

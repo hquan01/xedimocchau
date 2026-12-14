@@ -4,6 +4,7 @@ import {INITIAL_ECOSYSTEM} from "../data/ecosystem";
 import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import {SEO_ARTICLE_SLUGS} from "../lib/articleSeo";
 import {safeSearchHref,type TravelSearchItem} from "../lib/travelSearch";
+import {auditSeoEntries,uniqueSitemapEntries,type SeoAuditEntry} from "../lib/seoAudit";
 import {FALLBACK_SOCIAL_IMAGE,isSocialImageRef,validSocialJpeg} from "../lib/siteAppearance";
 import {MAP_CATEGORIES, MAP_BUSINESS, isPublicMapPlace, isIndexableMapPlace, mapPlaceSeoPath} from "../lib/mapSeo";
 import {SEO_SERVICE_PAGES, SEO_EXTRA_PAGES} from "../data/seoPages";
@@ -2718,25 +2719,45 @@ bookingRouter.get("/map/search-catalog",async(req,res)=>{
  }catch{return res.status(503).set("Cache-Control","no-store").json({error:"Tìm kiếm tạm thời chưa sẵn sàng."});}
 });
 
-bookingRouter.get("/map/seo-sitemap",async(req,res)=>{
- try{
-  // Keep built-in and managedTravel articles discoverable even while legacy CMS migration is pending.
-  const {articles}=await seoArticles(req);
-  const cmsEntries=await Promise.all(seoContentKinds.map(async kind=>({kind,...await seoContentRows(req,kind)})));
-  const entries:Array<{path:string;lastmod?:string}>=[
+// The SEO report reads the same published sources and URL inventory as Sitemap.
+async function seoInventory(req:Request){
+ const [guideResult,cmsEntries]=await Promise.all([seoArticles(req),Promise.all(seoContentKinds.map(async kind=>({kind,...await seoContentRows(req,kind)})))]);
+ const {articles}=guideResult;
+ const maps=seoMapPlaces(req);
+ const entries:Array<{path:string;lastmod?:string}>=[
    {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},{path:"/ban-do-du-lich/"},{path:"/dia-diem-ban-do"},
-   ...seoMapPlaces(req).map(p=>({path:mapPlaceSeoPath(p)})),
+   ...maps.map(p=>({path:mapPlaceSeoPath(p)})),
    ...SEO_SERVICE_PAGES.map(page=>({path:"/dich-vu/"+page.slug})),
    ...SEO_EXTRA_PAGES.map(page=>({path:page.path})),
    ...cmsEntries.flatMap(({kind,rows})=>[{path:"/kham-pha/"+kind},...rows.map(row=>({path:seoContentPath(kind,row)}))]),
-   ...articles.map(a=>({path:"/cam-nang/"+seoSlug(a),lastmod:seoDate(a.updatedAt).slice(0,10)}))
-  ];
-  const unique=new Map<string,{path:string;lastmod?:string}>();
-  for(const item of entries)if(!unique.has(item.path))unique.set(item.path,item);
+   ...articles.map(a=>({path:"/cam-nang/"+encodeURIComponent(seoSlug(a)),lastmod:seoDate(a.updatedAt).slice(0,10)}))
+ ];
+ return {articles,maps,cmsEntries,entries:uniqueSitemapEntries(entries),complete:guideResult.complete&&cmsEntries.every(x=>x.complete)};
+}
+bookingRouter.get("/map/seo-sitemap",async(req,res)=>{
+ try{
+  const {entries}=await seoInventory(req);
   const xml='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+
-   [...unique.values()].map(item=>"<url><loc>"+seoEscape(seoBase+item.path)+"</loc>"+(item.lastmod?"<lastmod>"+item.lastmod+"</lastmod>":"")+"</url>").join("")+"</urlset>";
+   entries.map(item=>"<url><loc>"+seoEscape(seoBase+item.path)+"</loc>"+(item.lastmod?"<lastmod>"+item.lastmod+"</lastmod>":"")+"</url>").join("")+"</urlset>";
   return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("application/xml").send(xml);
  }catch{return res.status(503).set("Cache-Control","no-store").send("Sitemap temporarily unavailable");}
+});
+bookingRouter.get("/admin/seo-audit",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ if(!await requireAdmin(req,res))return;
+ try{
+ const {articles,maps,cmsEntries,entries,complete}=await seoInventory(req);
+ const source:SeoAuditEntry[]=[
+ ...articles.map(a=>({kind:"article" as const,id:String(a.id),path:"/cam-nang/"+encodeURIComponent(seoSlug(a)),title:seoText(a.seoTitle||a.title),description:seoText(a.metaDescription||a.excerpt),body:a.content.filter((p:any)=>typeof p==="string").join(" "),image:seoText(a.imageUrl),imageAlt:seoText(a.imageAlt),relatedCount:articles.filter(x=>x.id!==a.id&&x.category===a.category).length,editor:"articles_guide"})),
+ ...maps.map(p=>({kind:"map" as const,id:p.id,path:mapPlaceSeoPath(p),title:p.name+" | Du lịch Mộc Châu – Vân Hồ",description:p.description.trim().slice(0,160),image:p.photos?.find(ph=>!!mapHttps(ph.url))?.url,editor:"travel_map"})),
+ ...cmsEntries.flatMap(({kind,rows})=>rows.map(row=>({kind:kind==="destinations"?"destination" as const:"explore" as const,id:row.id,path:seoContentPath(kind,row),title:seoText(row.name)+" | Xe Đi Mộc Châu",description:seoText(row.description).slice(0,160),editor:kind==="destinations"?"destinations":"accommodations_combos"}))),
+ ...SEO_SERVICE_PAGES.map(p=>({kind:"service" as const,id:p.slug,path:"/dich-vu/"+p.slug,title:p.title,description:p.description,editor:""}))
+ ];
+ const rows=auditSeoEntries(source,entries.map(e=>e.path));
+ const mapRows=(requestBookingSnapshots.get(req)||loadStoreFromDisk()).mapPlaces||[];
+ const mapNeedsContent=mapRows.filter(p=>isPublicMapPlace(p)&&!isIndexableMapPlace(p)).map(p=>({id:p.id,name:p.name}));
+ return res.json({complete,generatedAt:new Date().toISOString(),sitemapCount:entries.length,reviewedCount:rows.length,rows,mapNeedsContent});
+ }catch{return res.status(503).json({error:"Không kiểm tra được dữ liệu SEO. Không thay đổi nội dung."});}
 });
 bookingRouter.get("/map/seo-category/:kind",async(req,res)=>{
  try{

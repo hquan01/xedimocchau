@@ -214,6 +214,7 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         icon: "Newspaper",
         keywords: ["giao dien", "logo", "banner", "bai hot", "anh", "noi dung", "quan ly"]
       },
+      {id:"seo_center",name:"Smart SEO Center",shortName:"Trung tâm SEO",group:"content_community",description:"Rà soát tiêu đề, mô tả, Sitemap, URL và chất lượng nội dung công khai",icon:"TrendingUp",keywords:["seo","google","sitemap","kiem tra","meta","tu khoa"]},
       {
         id: "articles_guide",
         name: "Danh mục & Cẩm nang du lịch",
