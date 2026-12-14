@@ -5,6 +5,7 @@ import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import {SEO_ARTICLE_SLUGS} from "../lib/articleSeo";
 import {safeSearchHref,type TravelSearchItem} from "../lib/travelSearch";
 import {auditSeoEntries,uniqueSitemapEntries,type SeoAuditEntry} from "../lib/seoAudit";
+import {isFutureTripTime,validTripDay} from "../lib/bookingDraft";
 import {FALLBACK_SOCIAL_IMAGE,isSocialImageRef,validSocialJpeg} from "../lib/siteAppearance";
 import {MAP_CATEGORIES, MAP_BUSINESS, isPublicMapPlace, isIndexableMapPlace, mapPlaceSeoPath} from "../lib/mapSeo";
 import {SEO_SERVICE_PAGES, SEO_EXTRA_PAGES} from "../data/seoPages";
@@ -1367,8 +1368,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
         : [{ legType: "single", payload: outbound }];
 
     for (const item of legsToCreate) {
-      const departure = Date.parse(item.payload.travelDate + "T" + item.payload.departureTime + ":00+07:00");
-      if (!Number.isFinite(departure) || departure <= Date.now()) return res.status(400).json({error:"Chuyến đã qua giờ khởi hành. Vui lòng chọn giờ khác."});
+      if (!isFutureTripTime(item.payload.travelDate,item.payload.departureTime)) return res.status(400).json({error:"Chuyến đã qua giờ khởi hành. Vui lòng chọn giờ khác."});
       const seatCount = Math.floor(Number(item.payload.seatCount || 0));
       if (!Number.isFinite(seatCount) || seatCount < 1) {
         return res.status(400).json({ error: "Số lượng ghế đặt phải tối thiểu 1 ghế." });
@@ -1377,6 +1377,8 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
         return res.status(400).json({ error: "Vui lòng chọn đầy đủ điểm đón và điểm trả." });
       }
     }
+
+    if(tripType==="round_trip"&&returnLeg&&returnLeg.travelDate+"T"+returnLeg.departureTime<=outbound.travelDate+"T"+outbound.departureTime)return res.status(400).json({error:"Chiều về phải sau chiều đi."});
 
     // Pre-compute any OSRM road distance outside the lock if needed
     const storeSnapshot = process.env.VERCEL ? await loadEncryptedGitHubStore() : loadStoreFromDisk();
@@ -2948,6 +2950,7 @@ bookingRouter.post("/admin/schedule-change",async(req,res)=>{
  const admin=await requireAdmin(req,res);if(!admin)return;
  const {route,dates,time,action}=req.body||{};
  if(!["Hà Nội - Mộc Châu","Mộc Châu - Hà Nội","Hà Nội ➔ Mộc Châu","Mộc Châu ➔ Hà Nội"].includes(route)||typeof time!=="string"||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)||!Array.isArray(dates)||!dates.length||dates.length>366||dates.some(d=>typeof d!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(Date.parse(d)))||!["block","unblock","extra","remove_extra"].includes(action))return res.status(400).json({error:"Lịch xe không hợp lệ."});
+ if(dates.some((d:unknown)=>!validTripDay(d)))return res.status(400).json({error:"Ngày lịch xe không tồn tại."});
  try{const limousineConfig=await withStoreLock(store=>{
  const normalized=normalizeRouteLabel(route);
  let exceptions=[...(store.limousineConfig.scheduleExceptions||[])];
