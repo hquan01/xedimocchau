@@ -30,10 +30,12 @@ export function parseForecast(raw:any,now:number){
 export function modelIsStale(updatedAt:string|undefined,now:number){
  const t=Date.parse(updatedAt||"");return !Number.isFinite(t)||t>now+10*60_000||now-t>12*3600000;
 }
-export type CloudAssessment="favorable"|"possible"|"poor"|"fog"|"rainWind"|"unknown";
+export type CloudAssessment="favorable"|"possible"|"poor"|"fog"|"rain"|"wind"|"mixed"|"unknown";
+export const CLOUD_LABELS:Record<CloudAssessment,string>={favorable:"Khả năng có biển mây cao",possible:"Có thể có biển mây",poor:"Khó có biển mây",fog:"Sương mù",rain:"Có mưa",wind:"Gió mạnh",mixed:"Thời tiết thay đổi",unknown:"Chưa rõ có biển mây"};
 export function assessCloud(s:WeatherSlot,stale=false):CloudAssessment{
  if(stale)return "unknown";
- if(/rain|thunder|sleet|snow/.test(s.symbol||"")||(s.rain!==null&&s.rain>0)||(s.wind!==null&&s.wind>8)||(s.gust!==null&&s.gust>12))return "rainWind";
+ if(/rain|thunder|sleet|snow/.test(s.symbol||"")||(s.rain!==null&&s.rain>0))return "rain";
+ if((s.wind!==null&&s.wind>8)||(s.gust!==null&&s.gust>12))return "wind";
  if((s.fog!==null&&s.fog>=50)||/fog/.test(s.symbol||""))return "fog";
  if(s.lowCloud===null||s.humidity===null||s.wind===null||s.rain===null||s.rainHours===null)return "unknown";
  if(s.lowCloud<50||s.humidity<80||s.wind>5)return "poor";
@@ -47,11 +49,11 @@ export function summarizeDay(slots:WeatherSlot[],day:string,now:number){
  const morning=rows.filter(s=>Number(s.local.slice(11,13))>=5&&Number(s.local.slice(11,13))<=9&&Date.parse(s.time)>=now);
  return {rows,morning,min:temps.length?Math.min(...temps):null,max:temps.length?Math.max(...temps):null,representative:rows.find(s=>s.local.slice(11,13)==="12")||rows[Math.floor(rows.length/2)],hourly:rows.length>0&&rows.every(s=>s.stepHours===1&&s.rainHours===1)};
 }
-export function morningAssessment(rows:WeatherSlot[],stale=false){
+export function morningAssessment(rows:WeatherSlot[],stale=false):CloudAssessment{
  const values=rows.map(s=>assessCloud(s,stale));
- if(values.includes("favorable"))return "favorable";
- if(values.includes("possible"))return "possible";
- if(!values.length||values.includes("unknown"))return "unknown";
- if(values.every(v=>v==="rainWind"||v==="fog"||v==="poor"))return values.every(v=>v==="rainWind")?"rainWind":values.every(v=>v==="fog")?"fog":"poor";
- return "unknown";
+ if(!values.length)return "unknown";
+ if(values.every(v=>v===values[0]))return values[0];
+ // A favorable hour is not a favorable whole morning. Mixed rain/fog/cloud conditions must be shown hour by hour.
+ if(values.every(v=>v==="favorable"||v==="possible"))return "possible";
+ return "mixed";
 }
