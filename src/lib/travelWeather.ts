@@ -57,3 +57,37 @@ export function morningAssessment(rows:WeatherSlot[],stale=false):CloudAssessmen
  if(values.every(v=>v==="favorable"||v==="possible"))return "possible";
  return "mixed";
 }
+
+/** Current period is never taken from a future hour or an expired model interval. */
+export function currentWeatherSlot(slots:WeatherSlot[],now:number):WeatherSlot|null{
+ return slots.filter(s=>{const t=Date.parse(s.time);return Number.isFinite(t)&&t<=now&&now<t+Math.min(s.stepHours||1,6)*3600000;}).sort((a,b)=>Date.parse(b.time)-Date.parse(a.time))[0]||null;
+}
+export function nextWeatherSlot(slots:WeatherSlot[],now:number):WeatherSlot|null{
+ return slots.filter(s=>Date.parse(s.time)>now).sort((a,b)=>Date.parse(a.time)-Date.parse(b.time))[0]||null;
+}
+export type SecondaryHour={time:string;temperature:number|null;rain:number|null;conditionCode:number|null;humidity:number|null;wind:number|null};
+export type SecondaryForecast={source:"WeatherAPI.com";retrievedAt:string;current:SecondaryHour|null;hourly:SecondaryHour[]};
+export function parseSecondary(raw:any,now:number):SecondaryForecast{
+ const convert=(h:any,epoch:unknown):SecondaryHour|null=>{
+  const t=val(epoch,1);if(t===null||!Number.isFinite(t*1000)||t*1000>8.64e15)return null;
+  const temp=val(h?.temp_c,-90,65);if(temp===null)return null;
+  const wind=val(h.wind_kph,0);
+  return {time:new Date(t*1000).toISOString(),temperature:temp,rain:val(h.precip_mm,0),conditionCode:val(h.condition?.code),humidity:val(h.humidity,0,100),wind:wind===null?null:wind/3.6};
+ };
+ const current=convert(raw?.current,raw?.current?.last_updated_epoch);
+ const hourly:SecondaryHour[]=Array.isArray(raw?.forecast?.forecastday)?raw.forecast.forecastday.flatMap((d:any)=>Array.isArray(d?.hour)?d.hour.flatMap((h:any)=>{const s=convert(h,h.time_epoch);return s&&Date.parse(s.time)>=now-3600000?[s]:[]}):[]):[];
+ if(!current&&!hourly.length)throw Error("Thiếu dữ liệu đối chiếu");
+ return {source:"WeatherAPI.com",retrievedAt:new Date(now).toISOString(),current,hourly};
+}
+export function compareForecast(s:WeatherSlot|undefined,secondary:SecondaryForecast|null|undefined,now:number){
+ if(!s||!secondary||!Number.isFinite(Date.parse(secondary.retrievedAt))||now-Date.parse(secondary.retrievedAt)>60*60000)return null;
+ const h=secondary.hourly.find(x=>Date.parse(x.time)===Date.parse(s.time));if(!h||h.temperature===null||s.temperature===null)return null;
+ const gap=Math.abs(h.temperature-s.temperature);
+ // Only compare temperatures at the same instant; precipitation accumulation conventions may differ.
+ const rainDifferent=s.rainHours===1&&s.rain!==null&&h.rain!==null&&(s.rain>=.1)!==(h.rain>=.1);
+ return {temperature:h.temperature,gap,rainDifferent,different:gap>=3||rainDifferent};
+}
+export function parseSunTimes(raw:any,day:string){
+ const parse=(v:unknown)=>typeof v==="string"&&Number.isFinite(Date.parse(v))&&vnLocal(v).slice(0,10)===day?vnLocal(v).slice(11,16):null;
+ return {date:day,sunrise:parse(raw?.properties?.sunrise?.time),sunset:parse(raw?.properties?.sunset?.time)};
+}
