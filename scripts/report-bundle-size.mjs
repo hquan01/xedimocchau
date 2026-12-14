@@ -2,10 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import {gzipSync} from "node:zlib";
 const manifest=JSON.parse(fs.readFileSync("dist/.vite/manifest.json","utf8"));
-const entries=Object.keys(manifest).filter(k=>manifest[k].isEntry);
-const standalone=Object.keys(manifest).find(k=>k.endsWith("QTMocChauStandalone.tsx"));
-const portal=Object.keys(manifest).find(k=>k.endsWith("/ExistingApp.tsx"));
-if(entries.length!==1||!standalone||!portal)throw Error("Expected public entry, standalone route and lazy portal.");
+const keys=Object.keys(manifest);
+const findSource=(source,chunkName)=>keys.find(k=>k===source||manifest[k].src===source)||keys.find(k=>manifest[k].file?.startsWith("assets/"+chunkName+"-"));
+const main=findSource("index.html","index");
+const entries=main?[main]:keys.filter(k=>manifest[k].isEntry&&manifest[k].file?.endsWith(".js"));
+const standalone=findSource("src/standalone/QTMocChauStandalone.tsx","QTMocChauStandalone");
+const portal=findSource("src/ExistingApp.tsx","ExistingApp");
+if(entries.length!==1||!standalone||!portal)throw Error("Missing expected chunks: "+JSON.stringify({entries,standalone,portal,available:keys.slice(0,30)}));
 function graph(roots){
  const visited=new Set(),files=new Set();
  function visit(k){if(visited.has(k))return;visited.add(k);const m=manifest[k];if(!m)throw Error("Missing chunk "+k);if(m.file.endsWith(".js"))files.add(m.file);for(const i of m.imports||[])visit(i);}

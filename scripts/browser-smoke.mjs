@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import express from "express";
+import path from "node:path";
+import {chromium} from "playwright";
+const app=express(),dist=path.resolve("dist");
+// UI smoke tests serve the built app locally. All API calls are intercepted
+// and all external traffic blocked, so no live bookings or user records are touched.
+app.use(express.static(dist));
+app.get("*",(_req,res)=>res.sendFile(path.join(dist,"index.html")));
+const server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s))});
+const origin="http://127.0.0.1:"+server.address().port;
+let browser;const results=[];
+async function scenario(name,fn){
+ try{await fn();results.push({name,ok:true});console.log("PASS "+name)}
+ catch(error){results.push({name,ok:false});console.error("FAIL "+name+": "+error.message)}
+}
+async function newPage(viewport){
+ const ctx=await browser.newContext({viewport,serviceWorkers:"block"});
+ const errors=[],requests=[];
+ await ctx.route("**/*",async route=>{
+  const u=new URL(route.request().url());
+  if(u.origin!==origin){await route.abort();return}
+  if(!u.pathname.startsWith("/api/")){await route.continue();return}
+  const method=route.request().method();
+  requests.push({path:u.pathname,method});
+  if(method!=="GET"&&method!=="HEAD"){await route.fulfill({status:403,json:{error:"UI smoke test blocks writes"}});return}
+  let json={items:[],groups:[],enabled:false};
+  if(u.pathname==="/api/admin/auth/status")json={authenticated:false,passwordConfigured:true};
+  else if(u.pathname==="/api/map/search-catalog")json={complete:true,items:[{kind:"map",title:"Đồi chè kiểm thử",description:"Dữ liệu giả lập chỉ dùng kiểm thử.",href:"/dia-diem-ban-do/doi-che--test1"}]};
+  else if(u.pathname==="/api/trips/availability")json={date:u.searchParams.get("date"),route:u.searchParams.get("route"),trips:[],unitFare:300000,mocChauZones:{}};
+  await route.fulfill({status:200,json});
+ });
+ const page=await ctx.newPage();page.on("pageerror",e=>errors.push(e.message));
+ return {ctx,page,errors,requests};
+}
+try{
+ browser=await chromium.launch({headless:true});
+ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+  await scenario("Public home and on-demand search "+viewport.width,async()=>{
+   const {ctx,page,errors,requests}=await newPage(viewport);
+   const chunks=[];page.on("request",r=>{if(r.url().includes("/assets/"))chunks.push(r.url())});
+   try{
+    await page.goto(origin+"/",{waitUntil:"domcontentloaded"});
+    await page.getByRole("heading",{name:"Đặt xe Hà Nội – Mộc Châu"}).waitFor({timeout:20000});
+    assert.ok(!chunks.some(url=>/ExistingApp-|OperatorPanel-/.test(url)),"admin portal loaded on home");
+    const nav=viewport.width<768?page.getByRole("navigation",{name:"Điều hướng chính"}):page.locator("header nav");
+    assert.equal(await nav.getByRole("button").count(),5);
+    await page.getByRole("button",{name:"Tìm kiếm toàn website"}).click();
+    const dialog=page.getByRole("dialog",{name:"Tìm kiếm Mộc Châu"});
+    await dialog.waitFor({timeout:10000});
+    await dialog.getByRole("searchbox").fill("doi che");
+    await dialog.getByRole("link",{name:/Đồi chè kiểm thử/}).waitFor({timeout:10000});
+    await dialog.getByRole("button",{name:"Đóng tìm kiếm"}).click();
+    await dialog.waitFor({state:"detached"});
+    assert.ok(chunks.some(url=>/GlobalTravelSearch-/.test(url)),"search chunk was not loaded on demand");
+    await nav.getByRole("button",{name:"Đặt xe",exact:true}).click();
+    await page.locator("#booking-form").waitFor({timeout:10000});
+    await page.getByRole("button",{name:"Lưu để đặt tiếp"}).click();
+    await page.getByRole("button",{name:"Dùng hành trình đã lưu"}).waitFor({timeout:10000});
+    const draft=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("qt-booking-itinerary-v3")));
+    assert.ok(draft&&draft.outDate&&!Object.hasOwn(draft,"passengerPhone"),"invalid draft");
+    await nav.getByRole("button",{name:"Tài khoản",exact:true}).click();
+    await page.getByRole("heading",{name:/Tra cứu vé điện tử/}).waitFor({timeout:10000});
+    assert.ok(!requests.some(r=>r.method==="POST"&&r.path.startsWith("/api/bookings/")),"unexpected booking mutation");
+    assert.deepEqual(errors,[]);
+   }finally{await ctx.close()}
+  });
+ }
+ await scenario("Admin direct entry loads only on demand and shows authentication gate",async()=>{
+  const {ctx,page,errors}=await newPage({width:1200,height:800});
+  const chunks=[];page.on("request",r=>{if(r.url().includes("/assets/"))chunks.push(r.url())});
+  try{await page.goto(origin+"/admin",{waitUntil:"domcontentloaded"});await page.getByRole("heading",{name:/Đăng Nhập Điều Hành QT Limousine/}).waitFor({timeout:20000});
+   assert.ok(chunks.some(url=>/ExistingApp-/.test(url)));assert.ok(!chunks.some(url=>/OperatorPanel-/.test(url)));assert.deepEqual(errors,[]);
+  }finally{await ctx.close()}
+ });
+}finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
+console.log(JSON.stringify(results));
+if(results.some(r=>!r.ok))process.exitCode=1;

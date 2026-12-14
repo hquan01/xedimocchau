@@ -61,3 +61,9 @@ jobs:
         with:
           name: bundle-size-v31
           path: dist/performance-report.json
+      - name: Install isolated browser test runner
+        run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.57.0
+      - name: Install Chromium for UI tests
+        run: npx playwright install --with-deps chromium
+      - name: Desktop and mobile smoke tests (no production writes)
+        run: node scripts/browser-smoke.mjs
