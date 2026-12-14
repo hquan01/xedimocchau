@@ -938,3 +938,7 @@ export function getEcosystemArchiveApi<T>(kind:string){return apiJson<{items:T[]
 export function writeEcosystemArchiveApi<T>(kind:string,items:T[],action:"restore"|"save",revision?:string){return apiJson<{status:string;count:number;revision?:string;items?:T[]}>("/api/admin/ecosystem-archive/"+kind,{method:"POST",body:JSON.stringify({items,action,revision})});}
 
 export function fetchAdminSeoAuditApi(){return apiJson<{complete:boolean;generatedAt:string;sitemapCount:number;reviewedCount:number;rows:import("./seoAudit").SeoAuditRow[];mapNeedsContent:{id:string;name:string}[]}>("/api/admin/seo-audit",{},true);}
+
+export type VerifiedBackupInfo={id:string;verified:boolean;bytes:number;sha256:string;createdDay:string};
+export function fetchVerifiedBackupsApi(){return apiJson<{snapshots:VerifiedBackupInfo[];checkedDays:string[];readOnly:boolean}>("/api/admin/verified-backups",{},true);}
+export function createVerifiedBackupApi(){return apiJson<{snapshot:VerifiedBackupInfo}>("/api/admin/verified-backups",{method:"POST",body:JSON.stringify({confirm:true})},true);}

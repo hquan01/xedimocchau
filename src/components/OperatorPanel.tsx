@@ -13,6 +13,9 @@ import AdminManualBookingForm from "./AdminManualBookingForm";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
 import DailyWorkPanel from "./operator/DailyWorkPanel";
 import DailyDispatchBoard from "./operator/DailyDispatchBoard";
+import SmartDispatchSummary from "./operator/SmartDispatchSummary";
+import VerifiedBackupPanel from "./operator/VerifiedBackupPanel";
+import PrivateAccommodationStudio from "./operator/PrivateAccommodationStudio";
 import TravelMapManagement from "./operator/TravelMapManagement";
 import HistoryBookingEditor from "./operator/HistoryBookingEditor";
 import MemberAccountActions from "./operator/MemberAccountActions";
@@ -1165,6 +1168,7 @@ export default function OperatorPanel({
           {/* Module 1: Tổng quan điều hành (Overview KPI & Route filling) */}
           {(activeModuleId === "overview" || panelTab === "overview") && (
             <div className="space-y-6">
+              <SmartDispatchSummary bookings={bookings.filter(b=>!archivedTicket(b))} today={today} now={clockNow} onOpen={openBooking} onPending={()=>openPending("pending_admin_confirmation")}/>
               {/* Executive Stat Banner */}
               <div className="bg-gradient-to-r from-stone-900 via-emerald-950 to-[#1b4332] rounded-3xl p-5 sm:p-8 text-white shadow-xl border border-emerald-900 overflow-hidden">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -1419,7 +1423,7 @@ export default function OperatorPanel({
             </span>
           </div>
 
-          {bookingsSubView==="daily"?<><DailyDispatchBoard bookings={bookings.filter(b=>!archivedTicket(b))} today={today} now={clockNow} onOpen={openBooking} onRefresh={onRefreshServerState}/><AdminManualBookingForm onCreated={onRefreshServerState}/><DailyWorkPanel onOpenWork={openWork}/><button type="button" onClick={()=>handleSelectModule("charter_quotes")} className="min-h-[44px] px-4 rounded-xl border text-sm font-bold text-emerald-900">Yêu cầu báo giá bao xe chưa phát hành vé →</button></>:<>
+          {bookingsSubView==="daily"?<><SmartDispatchSummary bookings={bookings.filter(b=>!archivedTicket(b))} today={today} now={clockNow} onOpen={openBooking} onPending={()=>openPending("pending_admin_confirmation")}/><DailyDispatchBoard bookings={bookings.filter(b=>!archivedTicket(b))} today={today} now={clockNow} onOpen={openBooking} onRefresh={onRefreshServerState}/><AdminManualBookingForm onCreated={onRefreshServerState}/><DailyWorkPanel onOpenWork={openWork}/><button type="button" onClick={()=>handleSelectModule("charter_quotes")} className="min-h-[44px] px-4 rounded-xl border text-sm font-bold text-emerald-900">Yêu cầu báo giá bao xe chưa phát hành vé →</button></>:<>
           <AdminManualBookingForm onCreated={onRefreshServerState} />
           <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3">
             {([{id:"upcoming",label:"Đơn mới & chưa đi",count:bookings.filter(b=>isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"all",label:"Tất cả vé",count:bookings.filter(b=>!isQuoteRequest(b)&&!archivedTicket(b)).length},{id:"history",label:"Lịch sử",count:bookings.filter(b=>!isQuoteRequest(b)&&!isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"trash",label:"Thùng rác",count:bookings.filter(b=>!isQuoteRequest(b)&&archivedTicket(b)).length}] as const).map(t=><button key={t.id} type="button" onClick={()=>{resetFocus();setTicketScope(t.id);setBookingsSubView("legacy_list");}} className={`min-h-[42px] px-3 rounded-xl font-bold text-xs ${ticketScope===t.id?"bg-emerald-800 text-white":"bg-stone-100"}`}>{t.label} ({t.count})</button>)}
@@ -3535,12 +3539,7 @@ export default function OperatorPanel({
         </div>
       )}
       {panelTab === "travelServices" && (
-        <AccommodationComboManagement 
-          accommodations={accommodations} 
-          onUpdateAccommodations={onUpdateAccommodations}
-          combos={combos}
-          onUpdateCombos={onUpdateCombos}
-        />
+        <><PrivateAccommodationStudio/><details className="rounded-2xl border p-3"><summary className="font-bold text-sm">Trình quản lý dịch vụ cũ (dữ liệu riêng biệt)</summary><p className="text-xs text-stone-600 py-2">Không tự đồng bộ với kho đã khôi phục. Thay đổi tại đây giữ nguyên quy trình cũ.</p><AccommodationComboManagement accommodations={accommodations} onUpdateAccommodations={onUpdateAccommodations} combos={combos} onUpdateCombos={onUpdateCombos}/></details></>
       )}
       {panelTab === "schedules" && (
         <div className="bg-white rounded-2xl shadow-sm border border-stone-100 p-6 sm:p-8" id="schedule_manager_section">
@@ -3754,11 +3753,11 @@ export default function OperatorPanel({
 
       {/* Module: Cấu hình & Bảo mật */}
       {activeModuleId === "security_config" && (
-        <SecurityConfigManagement
+        <><VerifiedBackupPanel/><SecurityConfigManagement
           initialAuditLogs={auditLogs}
           onRefreshAll={onRefreshServerState}
           onAdminSignOut={onAdminSignOut}
-        />
+        /></>
       )}
 
         </main>

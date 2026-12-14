@@ -7,6 +7,7 @@ import {BOOKING_DRAFT_KEY,sanitizeBookingDraft,isFutureTripTime,type BookingDraf
 import {PUBLIC_NAV,publicNavGroup,standaloneTabFromLocation,standaloneTabUrl} from '../lib/standaloneNavigation';
 import { auth } from '../firebase';
 import { trackSitePageView } from '../lib/siteAnalytics';
+import {tripChoice,suggestTrips} from '../lib/smartBusiness';
 import {ServiceTicket,ServiceRequestForm} from '../components/ServiceOrderPanel';
 import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
 const NotificationCenter = lazy(() => import('../components/NotificationCenter'));
@@ -882,7 +883,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     return (snapshot?.trips || []).map(t => ({
       id: `${svc}-${dir}-${dateStr}-${t.departureTime}`, time: t.departureTime,
       capacity: t.capacity, remaining: t.remainingSeats,
-      locked: ['cancelled','departed','full'].includes(t.tripStatus),
+      locked: ['cancelled','departed','completed','full'].includes(t.tripStatus),
     }));
   };
 
@@ -894,14 +895,14 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     return { peak: false, label: 'Ngày thường' };
   };
 
-  const calcLegPrice = (svc, dateStr, seats, hnMode, kmStr, unknownKm) => {
+  const calcLegPrice = (svc, dateStr, seats, hnMode, kmStr, unknownKm, direction) => {
     if (svc === 'charter') return { base: 0, surcharge: 0, peakLabel: 'Báo giá riêng' };
     const p = pricing[svc] || DEFAULT_PRICING.limousine;
     const peakInfo = checkPeakDate(dateStr);
     if (hnMode === 'AIRPORT') {
       return { base: (p.airport || 450000) * seats, surcharge: 0, peakLabel: 'Trọn gói Nội Bài' };
     }
-    const snapshot = Object.entries(liveTrips).find(([key]) => key.startsWith(svc + ':' + dateStr + ':'))?.[1];
+    const snapshot = liveTrips[svc + ':' + dateStr + ':' + direction];
     const unit = snapshot?.unitFare ?? (peakInfo.peak ? p.weekend : p.weekday);
     const base = unit * seats;
     let surcharge = 0;
@@ -912,10 +913,10 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     return { base, surcharge, peakLabel: peakInfo.label };
   };
 
-  const outCalc = calcLegPrice(serviceType, outDate, outSeats, outHnMode, outHnKm, outHnUnknownKm);
+  const outCalc = calcLegPrice(serviceType, outDate, outSeats, outHnMode, outHnKm, outHnUnknownKm, outDirection);
   const retDirectionAuto = outDirection === 'HN_MC' ? 'MC_HN' : 'HN_MC';
   const retCalc = isRoundTrip
-    ? calcLegPrice(serviceType, retDate, retSeats, retHnMode, '4', true)
+    ? calcLegPrice(serviceType, retDate, retSeats, retHnMode, '4', true, retDirectionAuto)
     : { base: 0, surcharge: 0, peakLabel: '' };
 
   const grossTotal = outCalc.base + outCalc.surcharge + retCalc.base + retCalc.surcharge;
@@ -952,6 +953,11 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   }, [activeTab, serviceType, outDate, outDirection, isRoundTrip, retDate, retDirectionAuto, tripRefresh]);
 
   const nowObj = new Date();
+  const tripNow=Date.now(),afterOutbound=Date.parse(outDate+'T'+outTime+':00+07:00');
+  const outChoice=outTrips.find(t=>t.time===outTime),retChoice=retTrips.find(t=>t.time===retTime);
+  const canOut=!!outChoice&&tripChoice(outChoice,outDate,outSeats,tripNow).available;
+  const canRet=!isRoundTrip||!!retChoice&&Number.isFinite(afterOutbound)&&tripChoice(retChoice,retDate,retSeats,tripNow,afterOutbound).available;
+  const altOut=suggestTrips(outTrips,outDate,outSeats,outTime,tripNow),altRet=suggestTrips(retTrips,retDate,retSeats,retTime,tripNow,Number.isFinite(afterOutbound)?afterOutbound:undefined);
   const isPastSlot = (d, t) => Date.parse(d + 'T' + t + ':00+07:00') <= Date.now();
 
   const filterBand = (t, band) => {
@@ -1723,7 +1729,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                             .filter((t) => (serviceType === 'shared' ? filterBand(t.time, outTimeBand) : true))
                             .map((trip) => {
                               const past = isPastSlot(outDate, trip.time);
-                              const off = trip.locked || trip.remaining <= 0 || past;
+                              const choice=tripChoice(trip,outDate,outSeats,tripNow);const off=!choice.available||!!tripLoadError;
                               return (
                                 <button
                                   key={trip.id}
@@ -1739,7 +1745,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                                   }`}
                                 >
                                   {trip.time}
-                                  {off && <span className="block text-[9px] font-normal">{past ? 'Qua giờ' : trip.locked ? 'Khóa' : 'Hết'}</span>}
+                                  <span className="block text-[9px] font-normal">{choice.label}</span>
                                 </button>
                               );
                             })}
@@ -1747,6 +1753,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                       </div>
                     )}
 
+                    {serviceType!=="charter"&&!tripLoadError&&!canOut&&outTrips.length>0&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs space-y-1"><p className="font-bold">Chọn chuyến chiều đi đủ {outSeats} chỗ</p>{altOut.length?<div className="flex flex-wrap gap-2">{altOut.map(t=><button type="button" key={t.id} onClick={()=>{setOutTime(t.time);setOutTimeBand("ALL")}} className="min-h-[44px] rounded-lg bg-white border border-emerald-200 px-2 font-bold text-emerald-900">{t.time} · còn {t.remaining}</button>)}</div>:<p>Chưa có chuyến phù hợp trong ngày. Hãy thử đổi ngày hoặc số ghế.</p>}</div>}
+                    {serviceType!=="charter"&&isRoundTrip&&!tripLoadError&&!canRet&&retTrips.length>0&&<div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs space-y-1"><p className="font-bold">Chọn chuyến về sau giờ đi, đủ {retSeats} chỗ</p>{altRet.length?<div className="flex flex-wrap gap-2">{altRet.map(t=><button type="button" key={t.id} onClick={()=>{setRetTime(t.time);setRetTimeBand("ALL")}} className="min-h-[44px] rounded-lg border bg-white px-2 font-bold text-emerald-900">{t.time} · còn {t.remaining}</button>)}</div>:<p>Hãy đổi ngày hoặc giờ chiều về.</p>}</div>}
                     {isRoundTrip && serviceType !== 'charter' && (
                       <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
                         <p className="font-black text-amber-950">Chiều về ({retDirectionAuto === 'HN_MC' ? 'Hà Nội → Mộc Châu' : 'Mộc Châu → Hà Nội'})</p>
@@ -1760,7 +1768,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                           {retTrips
                             .filter((t) => (serviceType === 'shared' ? filterBand(t.time, retTimeBand) : true))
                             .map((trip) => {
-                              const off = trip.locked || trip.remaining <= 0 || isPastSlot(retDate, trip.time);
+                              const choice=tripChoice(trip,retDate,retSeats,tripNow,Number.isFinite(afterOutbound)?afterOutbound:undefined);const off=!choice.available||!!tripLoadError;
                               return (
                                 <button
                                   key={trip.id}
@@ -1771,7 +1779,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                                     off ? 'bg-stone-100 text-stone-400' : retTime === trip.time ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-white border-stone-300'
                                   }`}
                                 >
-                                  {trip.time}
+                                  {trip.time}<span className="block text-[9px] font-normal">{choice.label}</span>
                                 </button>
                               );
                             })}
@@ -1929,7 +1937,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                         <div className="flex justify-between text-[#064E3B] font-extrabold"><span>Tiền cọc (50%):</span><strong className="text-sm">{formatVND(deposit50)}</strong></div>
                         <div className="flex justify-between text-amber-900 font-bold pt-1 border-t border-stone-200"><span>Còn lại thanh toán:</span><strong>{formatVND(remaining50)}</strong></div>
                       </div>
-                      <button type="submit" disabled={bookingBusy || (serviceType !== "charter" && (!outTrips.length || !!tripLoadError))} className="w-full min-h-[46px] rounded-2xl bg-[#064E3B] hover:bg-emerald-900 text-white font-black text-sm disabled:opacity-50">
+                      <button type="submit" disabled={bookingBusy || (serviceType !== "charter" && (!canOut||!canRet||!!tripLoadError))} className="w-full min-h-[46px] rounded-2xl bg-[#064E3B] hover:bg-emerald-900 text-white font-black text-sm disabled:opacity-50">
                         {bookingBusy ? 'Đang lưu vé trên máy chủ…' : 'Đặt vé & Thanh toán cọc 50%'}
                       </button>
                     </>
@@ -1947,7 +1955,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                   <button
                     type="submit"
                     form="booking-form"
-                    disabled={bookingBusy||!outTrips.length||!!tripLoadError}
+                    disabled={bookingBusy||!canOut||!canRet||!!tripLoadError}
                     className="min-h-[44px] px-5 rounded-xl bg-[#064E3B] text-white font-black text-xs disabled:opacity-50"
                   >
                     {bookingBusy?"Đang tạo vé…":"Đặt vé ngay"}

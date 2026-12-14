@@ -792,7 +792,10 @@ bookingRouter.post("/admin/ecosystem-archive/:kind",async(req,res)=>{
   const current=await readCmsFile(name);
   if(action==="restore"&&current)return res.json({status:"existing",count:current.data.items.length});
   if(action==="save"&&(!current||current.sha!==revision))return res.status(409).json({error:"Dữ liệu đã thay đổi hoặc chưa khôi phục. Tải lại trước khi lưu."});
-  if(action==="save"&&(kind==="accommodations"||kind==="tour_combos"))return res.status(403).json({error:"Lưu trú và combo hiện chỉ được sao lưu, chưa đồng bộ trình quản lý."});
+  if(action==="save"&&(kind==="accommodations"||kind==="tour_combos")){
+   const oldRows=current?.data.items||[],allowed=kind==="accommodations"?["name","description","location"]:["name","description","pricePerPerson","priceWeekday","priceWeekend"];
+   if(items.length!==oldRows.length||items.some((row:any)=>{const previous=oldRows.find((x:any)=>x.id===row.id);if(!previous)return true;const keys=new Set([...Object.keys(previous),...Object.keys(row)]);return [...keys].some(k=>!allowed.includes(k)&&JSON.stringify(row[k])!==JSON.stringify(previous[k]))||allowed.some(k=>Object.hasOwn(row,k)&&(k.startsWith("price")?(typeof row[k]!=="number"||!Number.isInteger(row[k])||row[k]<0||row[k]>1000000000):typeof row[k]!=="string");}))return res.status(400).json({error:"Chỉ cho phép sửa thông tin cơ bản; giữ nguyên bản ghi, ảnh, phòng và liên kết."});
+  }
   let saved:string;
   try{saved=await writeCmsFile(name,{items},current?.sha);}
   catch(e){if(action==="restore"){const winner=await readCmsFile(name);if(winner)return res.json({status:"existing",count:winner.data.items.length});}throw e;}
@@ -2888,14 +2891,16 @@ bookingRouter.post("/map/article-metrics",async(req,res)=>{
  if(/bot|crawler|spider|facebookexternalhit/i.test(ua))return res.status(204).end();
  const secret=process.env.GITHUB_SESSION_SECRET;
  if(!secret)return res.status(503).json({error:"Metrics unavailable"});
+ const published=await seoArticles(req);
+ if(!published.complete&&!published.articles.some(a=>a.id===articleId))return res.status(503).json({error:"Article catalog temporarily unavailable"});
+ if(!published.articles.some(a=>a.id===articleId))return res.status(404).json({error:"Article not found"});
  const day=contentDay(),key=day+"_"+articleId;
  const visitor=createHmac("sha256",secret).update([day,articleId,event,req.ip||"",ua.slice(0,150)].join("|")).digest("hex").slice(0,20);
  try{
  const recorded=await withStoreLock(store=>{
  store.managedTravel||={};
- const known=[...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES].some(a=>a.id===articleId);
  const custom=store.managedTravel.articles?.[articleId];
- if((!known&&!custom)||custom?.isDeleted||custom?.isPublished===false)throw Object.assign(Error("Article not found"),{statusCode:404});
+ if(custom?.isDeleted||custom?.isPublished===false)throw Object.assign(Error("Article not found"),{statusCode:404});
  const rows=store.managedTravel.articleMetrics||={};
  const cutoff=new Date(Date.now()-29*86400000).toISOString().slice(0,10);
  for(const [k,r] of Object.entries(rows)){if(r.day<cutoff)delete rows[k];else if(r.day!==day)delete r.seen;}
@@ -5271,6 +5276,51 @@ bookingRouter.get("/admin/audit-logs", async (req: Request, res: Response) => {
   return res.json({ auditLogs: store.auditLogs });
 });
 
+
+type DurableBackupInfo={id:string;verified:boolean;bytes:number;sha256:string;createdDay:string};
+async function durableBackupRequest(method:"GET"|"PUT",file:string,body?:unknown){
+ const cfg=getGitHubStoreConfig();
+ const headers={Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"QT-Limousine-Verified-Backup","X-GitHub-Api-Version":"2022-11-28"};
+ const check=await fetch("https://api.github.com/repos/"+cfg.repo,{headers,signal:AbortSignal.timeout(8000)});
+ if(!check.ok||!(await check.json()).private)throw Error("Kho sao lưu chưa được xác minh là riêng tư.");
+ const response=await fetch("https://api.github.com/repos/"+cfg.repo+"/contents/"+file+(method==="GET"?"?ref="+encodeURIComponent(cfg.branch):""),{method,headers,signal:AbortSignal.timeout(12000),...(body?{body:JSON.stringify(body)}:{})});
+ return {response,cfg};
+}
+const durableBackupFile=(id:string)=>"github-data/verified-backups/"+id+".enc.json";
+async function verifyDurableBackup(id:string):Promise<DurableBackupInfo|null>{
+ if(!/^(daily-\d{4}-\d{2}-\d{2}|manual-\d{4}-\d{2}-\d{2}-[a-f0-9]{12})$/.test(id))throw Error("Mã sao lưu không hợp lệ.");
+ const {response,cfg}=await durableBackupRequest("GET",durableBackupFile(id));
+ if(response.status===404)return null;if(!response.ok)throw Error("Không đọc được kho sao lưu.");
+ const file=await response.json();if(typeof file.content!=="string"||!file.sha)throw Error("Bản sao lưu rỗng.");
+ const bytes=Buffer.from(file.content,"base64");const decoded=decryptBookingStore(bytes.toString("utf8"),cfg.key);
+ if(!decoded||typeof decoded.bookings!=="object"||!decoded.limousineConfig)throw Error("Bản sao lưu không hợp lệ.");
+ return {id,verified:true,bytes:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex"),createdDay:id.slice(id.startsWith("daily-")?6:7,id.startsWith("daily-")?16:17)};
+}
+async function createDurableBackup(id:string):Promise<DurableBackupInfo>{
+ if(process.env.VERCEL_ENV!=="production")throw Error("Chỉ tạo bản sao lưu trên Production.");
+ const existing=await verifyDurableBackup(id);if(existing)return existing;
+ const source=await readEncryptedGitHubStore();if(!source.sha)throw Error("Không có kho dữ liệu gốc đã xác minh.");
+ const cfg=getGitHubStoreConfig();
+ const ciphertext=encryptBookingStore(backupWithoutCredentials(source.store) as BookingEngineStore,cfg.key);
+ const bytes=Buffer.from(ciphertext,"utf8");if(bytes.length>950000)throw Error("Bản sao lưu vượt giới hạn kho; chưa ghi dữ liệu.");
+ const digest=createHash("sha256").update(bytes).digest("hex");
+ const {response}=await durableBackupRequest("PUT",durableBackupFile(id),{branch:cfg.branch,message:"chore(backup): encrypted snapshot "+id,content:bytes.toString("base64")});
+ if(!response.ok){if(response.status===409||response.status===422){const winner=await verifyDurableBackup(id);if(winner)return winner;}throw Error("Chưa tạo được bản sao lưu mã hóa.");}
+ const verified=await verifyDurableBackup(id);if(!verified||verified.sha256!==digest)throw Error("Chưa xác minh được bản sao lưu sau ghi.");
+ return verified;
+}
+bookingRouter.get("/admin/verified-backups",async(req,res)=>{
+ res.set("Cache-Control","no-store");if(!await requireEcosystemOwner(req,res))return;
+ try{const days=Array.from({length:3},(_,i)=>toVietnamDateYYYYMMDD(Date.now()-i*86400000));const snapshots=await Promise.all(days.map(d=>verifyDurableBackup("daily-"+d)));return res.json({snapshots:snapshots.filter(Boolean),checkedDays:days,readOnly:process.env.VERCEL_ENV!=="production"});}
+ catch{return res.status(503).json({error:"Không xác minh được kho sao lưu. Chưa kết luận có bản sao lưu."});}
+});
+bookingRouter.post("/admin/verified-backups",async(req,res)=>{
+ res.set("Cache-Control","no-store");if(!await requireEcosystemOwner(req,res))return;
+ if(process.env.VERCEL_ENV!=="production")return res.status(403).json({error:"Chỉ tạo bản sao lưu trên Production."});
+ if(req.body?.confirm!==true)return res.status(400).json({error:"Cần xác nhận tạo bản sao lưu."});
+ try{const day=toVietnamDateYYYYMMDD(Date.now());const snapshot=await createDurableBackup("daily-"+day);return res.json({snapshot});}catch{return res.status(503).json({error:"Chưa xác minh được bản sao lưu mã hóa; không thay đổi vé."});}
+});
+
 bookingRouter.get("/admin/backups", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
@@ -5283,6 +5333,7 @@ bookingRouter.get("/admin/backups", async (req: Request, res: Response) => {
 bookingRouter.post("/admin/backups/create", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
+  if(process.env.VERCEL)return res.status(409).json({error:"Dùng bảng Sao lưu mã hóa đã xác minh ở trên; kho cục bộ không bền vững trên Vercel."});
   try {
     const store = loadStoreFromDisk();
     const snapshot = await createVersionedBackup({
@@ -5379,6 +5430,7 @@ async function applyRestoreFromData(params: {
 bookingRouter.post("/admin/backups/:id/restore", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
+  if(process.env.VERCEL)return res.status(409).json({error:"Tạm khóa khôi phục ghi đè trên Vercel cho đến khi có quy trình kiểm tra bản sao lưu bền vững. Không thay đổi dữ liệu."});
   try {
     const { confirmRestore } = req.body as { confirmRestore?: boolean };
     if (confirmRestore !== true) {
@@ -5414,6 +5466,7 @@ bookingRouter.post("/admin/backups/:id/restore", async (req: Request, res: Respo
 bookingRouter.post("/admin/backups/import", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
+  if(process.env.VERCEL)return res.status(409).json({error:"Tạm khóa khôi phục ghi đè trên Vercel cho đến khi có quy trình kiểm tra bản sao lưu bền vững. Không thay đổi dữ liệu."});
   try {
     const { payload, confirmRestore } = req.body as { payload?: any; confirmRestore?: boolean };
     if (confirmRestore !== true) {
@@ -5514,6 +5567,7 @@ bookingRouter.post("/cron/daily-backup", async (req: Request, res: Response) => 
   }
 
   try {
+    if(process.env.VERCEL){const snapshot=await createDurableBackup("daily-"+toVietnamDateYYYYMMDD(Date.now()));return res.status(201).json({success:true,snapshot});}
     const store = loadStoreFromDisk();
     const snapshot = await createVersionedBackup({
       storeData: backupWithoutCredentials(store),
