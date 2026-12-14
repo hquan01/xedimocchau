@@ -2530,9 +2530,9 @@ export default function OperatorPanel({
             </div>
           </>
         )}
-          </>}
         </div>
           )}
+          </>}
 
       {/* Quick Deposit & Operator Notes Modal */}
           {editingDepositBooking && (
