@@ -44,6 +44,8 @@ jobs:
         run: node --experimental-strip-types --test tests/seoAudit.test.mjs
       - name: Booking channel analytics regression tests
         run: node --experimental-strip-types --test tests/bookingChannelAnalytics.test.mjs
+      - name: Booking draft regression tests
+        run: node --experimental-strip-types --test tests/bookingDraft.test.mjs
       - name: TypeScript validation
         run: npm run lint
       - name: Production build

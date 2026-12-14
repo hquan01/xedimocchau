@@ -3,6 +3,7 @@ import GlobalTravelSearch from '../components/GlobalTravelSearch';
 import {useSiteContent} from '../lib/siteContent';
 import {publicImage} from '../lib/publicMedia';
 import {publicContact} from '../lib/siteAppearance';
+import {BOOKING_DRAFT_KEY,sanitizeBookingDraft,isFutureTripTime,type BookingDraft} from '../lib/bookingDraft';
 import {PUBLIC_NAV,publicNavGroup,standaloneTabFromLocation,standaloneTabUrl} from '../lib/standaloneNavigation';
 import { auth } from '../firebase';
 import { trackSitePageView } from '../lib/siteAnalytics';
@@ -613,6 +614,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [tripLoadError, setTripLoadError] = useState('');
   const [bookingBusy, setBookingBusy] = useState(false);
   const [bookingError, setBookingError] = useState('');
+  useEffect(()=>{if(bookingError&&activeTab==='booking'){const el=document.getElementById('booking-error');el?.focus({preventScroll:true});el?.scrollIntoView({block:'center',behavior:'smooth'});}},[bookingError,activeTab]);
   const [tripRefresh, setTripRefresh] = useState(0);
   const [tickets, setTickets] = useState(() => Array.isArray(saved?.tickets) ? saved.tickets.filter(t => t.serverBookingId && t.ticketCode && t.passengerPhone).map(t => ({...t, status: t.status, history: t.history || []})) : []);
   const [hiddenHistory,setHiddenHistory]=useState<string[]>(()=>{try{return JSON.parse(localStorage.getItem('qt-hidden-ticket-history')||'[]')}catch{return []}});
@@ -720,6 +722,20 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [charterPickup, setCharterPickup] = useState('');
   const [charterDropoff, setCharterDropoff] = useState('');
 
+  const [savedItinerary,setSavedItinerary]=useState<BookingDraft|null>(()=>{try{return sanitizeBookingDraft(JSON.parse(sessionStorage.getItem(BOOKING_DRAFT_KEY)||"null"),getTodayStr())}catch{return null}});
+  const [draftNotice,setDraftNotice]=useState("");
+  const clearItinerary=()=>{try{sessionStorage.removeItem(BOOKING_DRAFT_KEY)}catch{}setSavedItinerary(null);setDraftNotice("");};
+  const saveItinerary=()=>{
+   const draft=sanitizeBookingDraft({version:1,savedAt:Date.now(),service:serviceType,direction:outDirection,outDate,outSeats,roundTrip:isRoundTrip,retDate,retSeats},getTodayStr());
+   if(!draft){setDraftNotice("Chọn ngày đi hợp lệ trước khi lưu.");return;}
+   try{sessionStorage.setItem(BOOKING_DRAFT_KEY,JSON.stringify(draft));setSavedItinerary(draft);setDraftNotice("Đã lưu lựa chọn hành trình trong phiên trình duyệt này; chưa giữ chỗ.")}catch{setDraftNotice("Trình duyệt không cho phép lưu lựa chọn.")}
+  };
+  const restoreItinerary=()=>{
+   const draft=sanitizeBookingDraft(savedItinerary,getTodayStr());
+   if(!draft){clearItinerary();setDraftNotice("Lựa chọn đã hết hạn. Vui lòng chọn lại.");return;}
+   resetTransientInputs(false);setServiceType(draft.service);setOutDirection(draft.direction);setOutDate(draft.outDate);setOutSeats(draft.outSeats);setIsRoundTrip(draft.roundTrip);setRetDate(draft.retDate);setRetSeats(draft.retSeats);
+   setOutHnMode(draft.service==="shared"?"HN_DOOR":"FIXED");setRetHnMode("FIXED");setOutTime("");setRetTime("");setOutTimeBand("ALL");setRetTimeBand("ALL");setTripRefresh(n=>n+1);setBookingError("");setDraftNotice("Đã nạp hành trình. Chọn lại giờ, địa chỉ và kiểm tra giá thực tế trước khi đặt.");
+  };
   const [passengerName, setPassengerName] = useState('');
   const [passengerPhone, setPassengerPhone] = useState('');
   const [passengerNote, setPassengerNote] = useState('');
@@ -1003,6 +1019,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     e.preventDefault();
     if (submitLock.current) return;
     setBookingError('');
+    if(!isFutureTripTime(outDate,outTime)||serviceType==="limousine"&&isRoundTrip&&(!isFutureTripTime(retDate,retTime)||retDate+"T"+retTime<=outDate+"T"+outTime)){
+      setBookingError("Chọn giờ đi chưa qua và chiều về sau chiều đi (nếu đặt khứ hồi).");return;
+    }
     if (Number(captchaInput) !== captcha.a + captcha.b) {
       setCaptcha((c) => randomCaptcha(c.a, c.b));
       setCaptchaInput('');
@@ -1024,7 +1043,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
         });
         const requestCode = result.booking.charterRequestCode || result.booking.id;
         setTickets(prev => [toServerTicket(result.booking), ...prev.filter(t => t.id !== result.booking.id)]);
-        resetTransientInputs(false);
+        clearItinerary();resetTransientInputs(false);
         setRecentCharterRequestCode(requestCode);
         setGuestCodeLookup(requestCode);
         setGuestPhoneLookup(passengerPhone.trim());
@@ -1050,7 +1069,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
         const created = (response.bookings || []).map(toServerTicket);
         if (!created.length) throw new Error('Máy chủ chưa trả về mã vé.');
         setTickets(prev => [...created, ...prev.filter(t => !created.some(b => b.id === t.id))]);
-        resetTransientInputs(false);
+        clearItinerary();resetTransientInputs(false);
         const codes = created.map(t => t.ticketCode);
         setRecentTicketCodes(codes); setPaymentModalTickets(created); setPaymentModalCodes(codes);
         showToast('success', 'Đã tạo vé xe ghép. Vui lòng chuyển khoản cọc 50%.');
@@ -1109,7 +1128,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       const created = (response.bookings || []).map(toServerTicket);
       if (!created.length) throw new Error('Máy chủ chưa trả về mã vé.');
       setTickets((prev) => [...created, ...prev]);
-      resetTransientInputs(false);
+      clearItinerary();resetTransientInputs(false);
       const codes = created.map((ticket) => ticket.ticketCode);
       setRecentTicketCodes(codes);
       setPaymentModalTickets(created);
@@ -1597,8 +1616,13 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
               </div>
 
               <form id="booking-form" onSubmit={handleSubmitBooking} className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                <section className="lg:col-span-12 rounded-2xl border border-emerald-100 bg-white p-3 space-y-2" aria-label="Lưu hành trình">
+                  <div className="flex items-center justify-between flex-wrap gap-2"><div><h3 className="font-black text-xs text-emerald-900">Lưu lựa chọn hành trình</h3><p className="text-[11px] text-stone-600">Chỉ lưu tuyến, ngày và số ghế trong phiên trình duyệt; không lưu tên, điện thoại, địa chỉ hoặc thông tin thanh toán.</p></div><button type="button" disabled={bookingBusy} onClick={saveItinerary} className="min-h-[44px] px-3 rounded-xl border font-bold text-xs text-emerald-900">Lưu để đặt tiếp</button></div>
+                  {savedItinerary&&<div className="flex flex-wrap gap-2 items-center"><span className="text-xs text-stone-700">{savedItinerary.outDate} · {savedItinerary.service==="charter"?"Bao xe":savedItinerary.outSeats+" ghế"}{savedItinerary.roundTrip?" · Khứ hồi":""}</span><button type="button" disabled={bookingBusy} onClick={restoreItinerary} className="min-h-[44px] px-3 rounded-xl bg-emerald-800 text-white font-bold text-xs">Dùng hành trình đã lưu</button><button type="button" disabled={bookingBusy} onClick={clearItinerary} className="min-h-[44px] px-2 text-xs underline">Xóa lựa chọn</button></div>}
+                  {draftNotice&&<p role="status" className="text-xs text-emerald-800">{draftNotice}</p>}
+                </section>
                 {tripLoadError && serviceType !== "charter" && <div role="alert" className="lg:col-span-12 bg-amber-50 border border-amber-300 p-3 rounded-xl text-sm text-amber-900">{tripLoadError} <button type="button" onClick={() => setTripRefresh(n=>n+1)} className="underline font-bold">Tải lại lịch xe</button></div>}
-                {bookingError && <div role="alert" className="lg:col-span-12 bg-red-50 border border-red-200 p-3 rounded-xl text-sm text-red-900">{bookingError}</div>}
+                {bookingError && <div id="booking-error" role="alert" tabIndex={-1} className="lg:col-span-12 bg-red-50 border border-red-200 p-3 rounded-xl text-sm text-red-900">{bookingError}</div>}
                 {serviceType !== "charter" && !outTrips.length && !tripLoadError && <div className="lg:col-span-12 p-3 rounded-xl bg-emerald-50 text-emerald-900">Đang tải lịch xe từ máy chủ…</div>}
                 <div className="lg:col-span-8 space-y-4">
                   {/* BƯỚC 1 */}
@@ -1910,9 +1934,10 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                   <button
                     type="submit"
                     form="booking-form"
-                    className="min-h-[40px] px-5 rounded-xl bg-[#064E3B] text-white font-black text-xs"
+                    disabled={bookingBusy||!outTrips.length||!!tripLoadError}
+                    className="min-h-[44px] px-5 rounded-xl bg-[#064E3B] text-white font-black text-xs disabled:opacity-50"
                   >
-                    Đặt vé ngay
+                    {bookingBusy?"Đang tạo vé…":"Đặt vé ngay"}
                   </button>
                 </div>
               )}
