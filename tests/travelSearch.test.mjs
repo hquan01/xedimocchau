@@ -1,0 +1,5 @@
+import test from "node:test";import assert from "node:assert/strict";import {normalizeSearch,searchTravel,safeSearchHref} from "../src/lib/travelSearch.ts";
+const items=[{kind:"map",title:"Đồi chè Mộc Châu",description:"Tham quan",href:"/dia-diem-ban-do/doi-che--1"},{kind:"article",title:"Cẩm nang du lịch",description:"Ghé đồi chè Mộc Châu",href:"/cam-nang/cam-nang"},{kind:"service",title:"Xe Limousine",description:"Hà Nội",href:"/dich-vu/xe-limousine"}];
+test("Vietnamese search is accent-insensitive and ranks titles first",()=>{assert.equal(normalizeSearch("ĐỒI CHÈ"),"doi che");assert.deepEqual(searchTravel(items,"doi che").map(x=>x.kind),["map","article"]);assert.equal(searchTravel(items,"xe ha noi")[0].kind,"service");});
+test("empty or unrelated queries yield no results",()=>{assert.deepEqual(searchTravel(items," "),[]);assert.deepEqual(searchTravel(items,"không tồn tại"),[]);});
+test("catalog cannot link private, external or injected paths",()=>{for(const p of ["/admin","/member","//evil.com","javascript:alert(1)","/cam-nang/../admin","/api/bookings"])assert.equal(safeSearchHref(p),false);for(const p of items)assert.equal(safeSearchHref(p.href),true);});

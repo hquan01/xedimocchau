@@ -1,5 +1,5 @@
 import React, {useEffect,useState} from 'react';
-import {CloudSun,Sparkles,Flower2,BookOpen,MapPin,Flame,Bus,Car,Bike,House,UtensilsCrossed,Ticket,ArrowRight,Heart,ChevronRight,ChevronLeft,UsersRound,ArrowUpRight,CheckCircle2,Route,ShieldCheck} from 'lucide-react';
+import {Search,CloudSun,Sparkles,Flower2,BookOpen,MapPin,Flame,Bus,Car,Bike,House,UtensilsCrossed,Ticket,ArrowRight,Heart,ChevronRight,ChevronLeft,UsersRound,ArrowUpRight,CheckCircle2,Route,ShieldCheck} from 'lucide-react';
 import {useSiteContent,HomeTile} from '../lib/siteContent';
 import type {GuideArticle} from '../types';
 import {getContentMetrics,EMPTY_METRICS,type MetricsSnapshot} from '../lib/growthMetrics';
@@ -102,6 +102,7 @@ export default function ExploreLanding({setActiveTab,onOpenArticle,onOpenLimousi
   const hot=selectFeaturedStories(content,articles,metrics);
   return <div className="bg-[#f7faf7] text-[#17382b] pb-28 min-h-screen" id="explore_mobile_home">
     <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-7 space-y-7 sm:space-y-9">
+      <button type="button" onClick={()=>window.dispatchEvent(new Event("mocchau:open-search"))} className="w-full flex items-center gap-3 bg-white border border-emerald-200 rounded-2xl px-4 py-3 min-h-[50px] text-left text-stone-600 shadow-sm"><Search className="w-5 h-5 text-emerald-800 shrink-0"/><span className="flex-1 text-sm">Tìm xe, địa điểm, homestay, cẩm nang…</span><ArrowRight className="w-4 h-4 text-emerald-700"/></button>
       <section className="relative overflow-hidden rounded-[26px] sm:rounded-[32px] shadow-[0_18px_50px_rgba(13,57,38,.16)] ring-1 ring-emerald-900/10 bg-[#1b4332] mc-hero" aria-label="Khám phá Mộc Châu">
         <img key={currentSlide.id} src={currentSlide.imageUrl} alt={currentSlide.title} fetchPriority={slideIndex===0?'high':'auto'} decoding="async" className="w-full aspect-[1009/440] sm:aspect-[1009/350] object-cover mc-hero-photo" loading={slideIndex===0?'eager':'lazy'}/>
         <button type="button" onClick={()=>navigate(currentSlide.target)}

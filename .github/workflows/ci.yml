@@ -30,6 +30,8 @@ jobs:
         run: npm run test:firestore-rules
       - name: Map SEO and visibility regression tests
         run: node --experimental-strip-types --test tests/mapSeo.test.mjs
+      - name: Public travel search regression tests
+        run: node --experimental-strip-types --test tests/travelSearch.test.mjs
       - name: TypeScript validation
         run: npm run lint
       - name: Production build

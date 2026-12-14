@@ -3,6 +3,7 @@ import {INITIAL_DESTINATIONS} from "../data/destinations";
 import {INITIAL_ECOSYSTEM} from "../data/ecosystem";
 import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import {SEO_ARTICLE_SLUGS} from "../lib/articleSeo";
+import {safeSearchHref,type TravelSearchItem} from "../lib/travelSearch";
 import {MAP_CATEGORIES, MAP_BUSINESS, isPublicMapPlace, isIndexableMapPlace, mapPlaceSeoPath} from "../lib/mapSeo";
 import {SEO_SERVICE_PAGES, SEO_EXTRA_PAGES} from "../data/seoPages";
 import { Router, type Request, type Response, type NextFunction } from "express";
@@ -2635,10 +2636,27 @@ bookingRouter.get("/map/seo-places/:slug?",(req,res)=>{
  const mapsUrl="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(p.lat+","+p.lng);
  const gallery=photo?'<img style="max-width:100%;height:auto;border-radius:12px" src="'+seoEscape(image)+'" alt="'+seoEscape(photo.caption||p.name)+'">':"";
  const related=rows.filter(row=>row.id!==p.id).sort((a,b)=>((a.lat-p.lat)**2+(a.lng-p.lng)**2)-((b.lat-p.lat)**2+(b.lng-p.lng)**2)).slice(0,4);
- const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">Địa điểm trên bản đồ</a></nav><article><h1>'+seoEscape(p.name)+'</h1>'+gallery+'<p>'+seoEscape(p.description)+'</p>'+details+'<p><a href="'+seoEscape(mapsUrl)+'" rel="noopener noreferrer">Xem vị trí và chỉ đường</a> · <a href="/ban-do-du-lich/">Bản đồ Mộc Châu</a></p><p>Thông tin theo mùa và giá tham khảo có thể thay đổi; xác nhận trước khi đi.</p><div class="cta"><a href="/#booking">Đặt xe đi Mộc Châu</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a></div></article><h2>Điểm đến lân cận</h2><div class="cards">'+related.map(row=>'<a class="card" href="'+seoEscape(mapPlaceSeoPath(row))+'">'+seoEscape(row.name)+'</a>').join("")+'</div>';
+ const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">Địa điểm trên bản đồ</a></nav><article><h1>'+seoEscape(p.name)+'</h1>'+gallery+'<p>'+seoEscape(p.description)+'</p>'+details+'<p><a href="'+seoEscape(mapsUrl)+'" rel="noopener noreferrer">Xem vị trí và chỉ đường</a> · <a href="/ban-do-du-lich/">Bản đồ Mộc Châu</a></p><p>Thông tin theo mùa và giá tham khảo có thể thay đổi; xác nhận trước khi đi.</p><div class="cta"><a href="/?dat-xe=1">Đặt xe đi Mộc Châu</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a></div></article><h2>Điểm đến lân cận</h2><div class="cards">'+related.map(row=>'<a class="card" href="'+seoEscape(mapPlaceSeoPath(row))+'">'+seoEscape(row.name)+'</a>').join("")+'</div>';
  const graph={"@context":"https://schema.org","@graph":[{"@type":"Place","@id":canonical+"#place",name:p.name,description,url:canonical,geo:{"@type":"GeoCoordinates",latitude:p.lat,longitude:p.lng},...(photo?{image}: {})},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name:p.name,url:canonical}])]};
  return res.set("Cache-Control",cache).type("html").send(seoCategoryShell({title,description,canonical,body,graph,image}));
  }catch{return res.status(503).set("Cache-Control","no-store").send("Không tải được địa điểm.");}
+});
+
+// One public search catalog per session, no requests for each typed character.
+bookingRouter.get("/map/search-catalog",async(req,res)=>{
+ try{
+  const [guides,destinations,explore]=await Promise.all([seoArticles(req),seoContentRows(req,"destinations"),seoContentRows(req,"explore")]);
+  const items:TravelSearchItem[]=[
+   ...(guides.complete?guides.articles:[]).map(a=>({kind:"article" as const,title:seoText(a.title),description:seoText(a.metaDescription||a.excerpt).slice(0,240),href:"/cam-nang/"+encodeURIComponent(seoSlug(a)),keywords:seoText(a.categoryLabel)})),
+   ...(destinations.complete?destinations.rows:[]).map(p=>({kind:"place" as const,title:seoText(p.name),description:seoText(p.description).slice(0,240),href:seoContentPath("destinations",p),keywords:seoText(p.tag)})),
+   ...explore.rows.map(p=>({kind:"partner" as const,title:seoText(p.name),description:seoText(p.description).slice(0,240),href:seoContentPath("explore",p),keywords:seoText(p.category)})),
+   ...seoMapPlaces(req).map(p=>({kind:"map" as const,title:p.name,description:p.description.slice(0,240),href:mapPlaceSeoPath(p),keywords:({food:"nhà hàng ăn uống",cafe:"cà phê",stay:"homestay lưu trú",hotel:"khách sạn lưu trú",resort:"resort lưu trú",cloud:"săn mây",tea:"đồi chè",season:"mùa hoa",garden:"vườn hoa",sight:"tham quan"} as Record<string,string>)[p.category]||""})),
+   ...SEO_SERVICE_PAGES.map(p=>({kind:"service" as const,title:p.name,description:p.description.slice(0,240),href:"/dich-vu/"+p.slug,keywords:p.serviceType}))
+  ];
+  const unique=new Map<string,TravelSearchItem>();for(const item of items){if(item.title&&safeSearchHref(item.href))unique.set(item.href,item);}
+  const complete=guides.complete&&destinations.complete&&explore.complete;
+  return res.set("Cache-Control",complete?"public, max-age=30, s-maxage=60":"no-store").json({items:[...unique.values()],complete});
+ }catch{return res.status(503).set("Cache-Control","no-store").json({error:"Tìm kiếm tạm thời chưa sẵn sàng."});}
 });
 
 bookingRouter.get("/map/seo-sitemap",async(req,res)=>{

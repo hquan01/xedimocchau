@@ -1,4 +1,5 @@
 import React from "react";
+import GlobalTravelSearch from "./GlobalTravelSearch";
 import { Phone, MapPin, Compass, Sparkles, Ticket, CalendarDays, Menu, X, BookOpen, Bus, Shield, Award, LogOut, LogIn, Users, Search, Sun, Moon, Monitor, User as UserIcon } from "lucide-react";
 import { motion } from "motion/react";
 import { User } from "../types";
@@ -25,6 +26,8 @@ export default function Header({
   onSignOut
 }: HeaderProps) {
   const [isOpen, setIsOpen] = React.useState(false);
+  const [searchOpen,setSearchOpen]=React.useState(false);
+  React.useEffect(()=>{const open=()=>setSearchOpen(true);window.addEventListener("mocchau:open-search",open);return()=>window.removeEventListener("mocchau:open-search",open)},[]);
   const {content:siteContent} = useSiteContent();
   // Respect custom logos uploaded in Admin; migrate only the former default.
   const isWideBrandLogo = siteContent.logoUrl === "/brand-xedimocchau-header.png" ||
@@ -55,15 +58,11 @@ export default function Header({
     setActiveTab(tab);
   };
 
-  const handleMobileSearchClick = () => {
-    // Search belongs to the new Explore landing, not the legacy Limousine hero.
-    navigateToTab("explore");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    window.dispatchEvent(new Event("mocchau:open-ai"));
-  };
+  const handleMobileSearchClick = () => {setIsOpen(false);setSearchOpen(true);};
 
   return (
     <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-xl border-b border-emerald-100 shadow-[0_3px_18px_rgba(18,61,42,.055)]" id="main_header">
+      {searchOpen&&<GlobalTravelSearch onClose={()=>setSearchOpen(false)}/>}
       {/* Top Banner Contact bar - Slim and sleek */}
       <div className="hidden sm:block bg-[#1b4332] text-white py-2 px-4 sm:px-8 text-[11px] backdrop-blur-sm">
         <div className="max-w-7xl mx-auto flex justify-between items-center text-[10px] sm:text-xs">
@@ -161,6 +160,7 @@ export default function Header({
 
           {/* Right Action buttons for Desktop */}
           <div className="hidden xl:flex items-center gap-2">
+            <button type="button" onClick={handleMobileSearchClick} className="p-2.5 rounded-xl border border-stone-200 text-emerald-800" aria-label="Tìm kiếm toàn website"><Search className="w-5 h-5"/></button>
             <button
               type="button"
               id="appearance_desktop_btn"
