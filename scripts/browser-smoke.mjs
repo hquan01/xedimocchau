@@ -6,7 +6,11 @@ const app=express(),dist=path.resolve("dist");
 // UI smoke tests serve the built app locally. All API calls are intercepted
 // and all external traffic blocked, so no live bookings or user records are touched.
 app.use(express.static(dist));
-app.get("*",(_req,res)=>res.sendFile(path.join(dist,"index.html")));
+// The real Vercel platform serves its own analytics script. No telemetry in local tests.
+app.get("/_vercel/insights/script.js",(_req,res)=>res.type("application/javascript").send("/* telemetry disabled in isolated smoke test */"));
+app.post("/_vercel/insights/*",(_req,res)=>res.status(204).end());
+// Never return HTML for a missing JS or CSS asset; keep genuine asset failures visible.
+app.get("*",(req,res)=>{if(path.extname(req.path))return res.status(404).end();return res.sendFile(path.join(dist,"index.html"));});
 const server=await new Promise(resolve=>{const s=app.listen(0,"127.0.0.1",()=>resolve(s))});
 const origin="http://127.0.0.1:"+server.address().port;
 let browser;const results=[];
@@ -30,7 +34,7 @@ async function newPage(viewport){
   else if(u.pathname==="/api/trips/availability")json={date:u.searchParams.get("date"),route:u.searchParams.get("route"),trips:[],unitFare:300000,mocChauZones:{}};
   await route.fulfill({status:200,json});
  });
- const page=await ctx.newPage();page.on("pageerror",e=>errors.push(e.message));
+ const page=await ctx.newPage();page.on("pageerror",e=>errors.push(e.stack||e.message));
  return {ctx,page,errors,requests};
 }
 try{
