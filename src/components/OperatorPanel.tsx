@@ -1427,7 +1427,7 @@ export default function OperatorPanel({
             {archiveMessage&&<p role="status" className="w-full text-xs font-bold text-emerald-800">{archiveMessage}</p>}
           </div>
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex flex-wrap gap-2 items-center justify-between"><div><p className="font-black text-sm text-emerald-950">Yêu cầu bao xe chưa phát hành vé ({bookings.filter(b=>isQuoteRequest(b)&&!b.charterArchivedAt&&!closedTicket(b)).length})</p><p className="text-xs text-stone-600">Báo giá, chỉnh sửa, hủy, xóa và khôi phục yêu cầu tại đây. Không tính là vé chờ thanh toán.</p></div><button type="button" onClick={()=>handleSelectModule("charter_quotes")} className="min-h-[44px] px-3 rounded-xl bg-emerald-900 text-white text-xs font-bold">Quản lý yêu cầu bao xe →</button></div>
-          {focusNotice&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex flex-wrap items-center gap-3 text-xs font-bold text-emerald-950"><span>{focusNotice} · {filteredBookings.length} vé · {filteredBookings.reduce((n,b)=>n+Number(b.seatCount||b.seatNumbers?.length||1),0)} ghế</span><button type="button" onClick={resetFocus} className="underline">Bỏ lọc</button></div>}
+          {focusNotice&&<div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex flex-wrap items-center gap-3 text-xs font-bold text-emerald-950"><span>{focusNotice} · {filteredBookings.length} đơn · {filteredBookings.reduce((n,b)=>n+Number(b.seatCount||b.seatNumbers?.length||1),0)} ghế</span><button type="button" onClick={resetFocus} className="underline">Bỏ lọc</button></div>}
           {focusedTrip&&<div className="rounded-xl border bg-white p-3 text-xs space-y-2"><p className="font-black">Danh sách hành khách chuyến này</p>{filteredBookings.map(b=><div key={b.id} className="border-t pt-2"><b>{b.ticketCode||b.id} · {b.passengerName} · {b.seatCount||b.seatNumbers?.length||1} ghế</b><p>{b.passengerPhone} · Đón: {b.pickupPoint||"Chưa có"} · Trả: {b.dropoffPoint||"Chưa có"}</p><p>{getBookingStatusMeta(b.status,b.paymentReported).label} · Xe: {b.vehiclePlate||"Chưa phân công"} · TX: {b.driverName||"Chưa phân công"}</p><button type="button" onClick={()=>openBooking(b.id)} className="underline text-emerald-800">Mở vé</button></div>)}</div>}
           {bookingsSubView === "operations" ? (
             <TripOperationsPanel
@@ -1897,12 +1897,12 @@ export default function OperatorPanel({
                                   </div>
                                   <div className="flex items-center gap-3 text-[11px] text-stone-600 font-sans flex-wrap">
                                     <span>
-                                      <strong className="text-emerald-800 font-bold">{trip.bookings.length}</strong> vé đặt
+                                      <strong className="text-emerald-800 font-bold">{trip.bookings.length}</strong> đơn đặt
                                     </span>
                                     <span>•</span>
                                     <span>
                                       {trip.serviceType === "limousine" ? (
-                                        <>Khách đã đặt <strong className="font-mono text-emerald-900">{trip.totalSeats} chỗ Limousine</strong></>
+                                        <>Khách đã đặt <strong className="font-mono text-emerald-900">{trip.totalSeats} vé Limousine</strong></>
                                       ) : (
                                         <>Ghế: <strong className="font-mono text-emerald-900">{trip.allSeatNumbers.length > 0 ? trip.allSeatNumbers.join(", ") : `${trip.totalSeats} chỗ`}</strong></>
                                       )}

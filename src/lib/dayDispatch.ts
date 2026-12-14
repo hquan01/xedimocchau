@@ -56,3 +56,16 @@ export function dayDispatch(bookings:Booking[],day:string,mode:DayMode){
  const sorted=[...groups.values()].sort((a,b)=>(a.date||"9999").localeCompare(b.date||"9999")||(a.time||"99:99").localeCompare(b.time||"99:99")||a.route.localeCompare(b.route,"vi"));
  return {rows,groups:sorted,active:active.length,confirmed:confirmed.length,pending:active.length-confirmed.length,seats,charters:confirmed.filter(b=>b.type==="private_charter").length,remaining:confirmed.filter(b=>normalizeBookingStatus(b.status,b.paymentReported)==="confirmed").reduce((s,b)=>s+remainingMoney(b),0),activeGroups:sorted.filter(g=>g.rows.some(activeDailyTicket)).length};
 }
+
+/** A booking record may cover several passenger tickets, or one whole charter vehicle. */
+export function dispatchTicketCounts(rows:Booking[]){
+ const active=rows.filter(activeDailyTicket);
+ const confirmed=active.filter(b=>["confirmed","completed"].includes(normalizeBookingStatus(b.status,b.paymentReported)));
+ const seats=(list:Booking[])=>list.filter(b=>b.type==="limousine"||b.type==="shared_car").reduce((n,b)=>n+bookedSeats(b),0);
+ return {orders:rows.length,activeOrders:active.length,confirmedOrders:confirmed.length,seatTickets:seats(active),confirmedSeatTickets:seats(confirmed),charters:active.filter(b=>b.type==="private_charter").length,confirmedCharters:confirmed.filter(b=>b.type==="private_charter").length,unknownSeatOrders:active.filter(b=>b.type!=="private_charter"&&!bookedSeats(b)).length};
+}
+export function dispatchTicketLabel(rows:Booking[]){
+ const c=dispatchTicketCounts(rows);
+ const parts=[c.seatTickets+" vé ghế",c.charters?c.charters+" xe riêng":"",c.unknownSeatOrders?c.unknownSeatOrders+" đơn chưa rõ số ghế":"",c.orders+" đơn đặt"].filter(Boolean);
+ return parts.join(" · ");
+}
