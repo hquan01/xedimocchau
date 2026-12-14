@@ -12,6 +12,7 @@ import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPayment
 import AdminManualBookingForm from "./AdminManualBookingForm";
 import TripOperationsPanel from "./operator/TripOperationsPanel";
 import DailyWorkPanel from "./operator/DailyWorkPanel";
+import DailyDispatchBoard from "./operator/DailyDispatchBoard";
 import TravelMapManagement from "./operator/TravelMapManagement";
 import HistoryBookingEditor from "./operator/HistoryBookingEditor";
 import MemberAccountActions from "./operator/MemberAccountActions";
@@ -237,7 +238,7 @@ export default function OperatorPanel({
       setActiveModuleId(requestedModuleId);
     }
   }, [requestedModuleId]);
-  const [bookingsSubView, setBookingsSubView] = useState<"operations" | "legacy_list">("legacy_list");
+  const [bookingsSubView, setBookingsSubView] = useState<"daily" | "operations" | "legacy_list">("daily");
   const [paymentRequestBookingId, setPaymentRequestBookingId] = useState<string | null>(null);
   const [customerSearch, setCustomerSearch] = useState("");
   const [showConflictsOnly, setShowConflictsOnly] = useState(false);
@@ -688,7 +689,7 @@ export default function OperatorPanel({
     }
 
     // Calculate Date Group aggregates
-    const seatsInBooking = bk.seatNumbers?.length || bk.seatCount || 1;
+    const seatsInBooking = bk.seatCount || bk.seatNumbers?.length || 1;
     const deposit = Number(bk.depositAmount ?? bk.actualAmountReceived ?? 0);
     const remaining = Math.max(0, bk.totalPrice - deposit);
 
@@ -1386,113 +1387,10 @@ export default function OperatorPanel({
 
       {panelTab === "bookings" && (
         <div className="mb-6 space-y-4">
-          <AdminManualBookingForm onCreated={onRefreshServerState} />
-          {/* DAILY REMINDER CARD */}
-          <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 shadow-sm">
-            <div className="flex items-center gap-2 mb-4">
-              <div className="p-2 bg-emerald-600 rounded-lg text-white">
-                <Calendar className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="font-black text-emerald-950 text-sm uppercase tracking-tight">NHẮC NHỞ HÀNH TRÌNH HÔM NAY</h3>
-                <p className="text-[10px] text-emerald-700 font-bold">Ngày {new Date().toLocaleDateString('vi-VN')}</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Bus Reminders */}
-              <div className="space-y-2">
-                <h4 className="text-[11px] font-black text-emerald-900 border-b border-emerald-100 pb-1 flex items-center gap-1.5">
-                  <ArrowRight className="w-3 h-3" /> CHUYẾN XE XUẤT PHÁT
-                </h4>
-                {Object.keys(tripGroups).length > 0 ? (
-                  Object.values(tripGroups).map((trip, idx) => (
-                    <div key={idx} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")openTrip(today,trip.time,trip.route,trip.type)}} onClick={()=>openTrip(today,trip.time,trip.route,trip.type)} className="cursor-pointer bg-white/60 p-3 rounded-xl border border-emerald-100 text-xs text-stone-800 flex justify-between items-center">
-                      <span>Hôm nay có <strong className="text-emerald-700">{trip.count} ghế</strong> ({trip.confirmed} xác nhận / {trip.orders} đơn · {trip.type==="shared_car"?"Xe ghép":"Limousine"}) đặt vé chuyến <strong className="text-emerald-900">{trip.route}</strong></span>
-                      <span className="font-mono bg-emerald-600 text-white px-2 py-0.5 rounded-md font-bold">{trip.time}</span>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-xs text-stone-400 italic py-2">Hôm nay chưa có chuyến limousine nào khởi hành.</p>
-                )}
-              </div>
-
-              {/* Combo Reminders */}
-              <div className="space-y-2">
-                <h4 className="text-[11px] font-black text-amber-900 border-b border-amber-100 pb-1 flex items-center gap-1.5">
-                  <Star className="w-3 h-3" /> ĐẶT PHÒNG & COMBO
-                </h4>
-                {todayCombos.length > 0 ? (
-                  todayCombos.map((combo, idx) => (
-                    <div key={combo.id || idx} role="button" tabIndex={0} onClick={()=>openBooking(combo.id)} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openBooking(combo.id);}}} className="cursor-pointer bg-white/60 p-3 rounded-xl border border-amber-100 text-xs text-stone-800 hover:border-amber-500">
-                      Hôm nay có <strong className="text-amber-700">{combo.passengerName}</strong> đặt combo <strong className="text-amber-900">{combo.accommodationName}</strong> ({combo.roomQuantity} phòng) vào lúc <strong className="text-stone-900 font-mono italic">{combo.departureTime || "Sáng"}</strong>
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-xs text-stone-400 italic py-2">Hôm nay chưa có lượt khách đặt combo.</p>
-                )}
-              </div>
-            </div>
-          <DailyWorkPanel onOpenWork={openWork}/>
-</div>
-
-          {/* PROFESSIONAL HIGH-TECH ROUTE FILLING STATISTICS BOARD (Bento View) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6" id="bento_route_visualizers">
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200 flex flex-col justify-between shadow-xs">
-            <div>
-              <span className="text-[10px] font-extrabold text-[#1b4332] uppercase tracking-wide block">Tần suất HN ➔ Mộc Châu</span>
-              <p className="text-[11px] text-stone-500 mt-0.5">Lượng khách đi từ thủ đô Hà Nội</p>
-            </div>
-            <div className="mt-4">
-              <div className="flex justify-between items-baseline mb-1">
-                <span className="text-stone-900 font-extrabold text-base">{hnMcCount} chuyến duyệt</span>
-                <span className="text-stone-400 text-[10px]">Tiêu chuẩn: 7 chuyến / ngày</span>
-              </div>
-              <div className="w-full bg-stone-100 h-1.5 rounded-full overflow-hidden">
-                <div 
-                  className="bg-[#1b4332] h-full rounded-full transition-all" 
-                  style={{ width: `${Math.min(100, Math.max(12, hnMcCount * 14))}%` }} 
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200 flex flex-col justify-between shadow-xs">
-            <div>
-              <span className="text-[10px] font-extrabold text-[#1b4332] uppercase tracking-wide block">Tần suất Mộc Châu ➔ HN</span>
-              <p className="text-[11px] text-stone-500 mt-0.5">Lượng khách về lại thủ đô</p>
-            </div>
-            <div className="mt-4">
-              <div className="flex justify-between items-baseline mb-1">
-                <span className="text-stone-900 font-extrabold text-base">{mcHnCount} chuyến duyệt</span>
-                <span className="text-stone-400 text-[10px]">Tiêu chuẩn: 12 chuyến / ngày</span>
-              </div>
-              <div className="w-full bg-stone-100 h-1.5 rounded-full overflow-hidden">
-                <div 
-                  className="bg-[#1b4332] h-full rounded-full transition-all" 
-                  style={{ width: `${Math.min(100, Math.max(12, mcHnCount * 8))}%` }} 
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white p-4 sm:p-5 rounded-2xl border border-stone-200 flex items-center justify-between shadow-xs">
-            <div className="space-y-1">
-              <span className="text-[10px] font-extrabold text-[#1b4332] uppercase tracking-wide block">Tỉ lệ lấp đầy ghế</span>
-              <p className="text-[11px] text-stone-500">Toàn bộ các chuyến hôm nay</p>
-              <div className="text-stone-900 font-extrabold text-lg mt-2">
-                {confirmedTodayCount > 0 ? Math.round((confirmedTodayCount / 38) * 100) : 0}% <span className="text-xs font-normal text-stone-500">ghế đặt</span>
-              </div>
-            </div>
-            <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold text-sm border border-emerald-100">
-              <TrendingUp className="w-6 h-6 text-emerald-600" />
-            </div>
-          </div>
-        </div>
-
           {/* View Switcher inside Vé & Lịch đặt */}
           <div className="bg-white rounded-2xl border border-stone-200 p-2 flex flex-wrap items-center justify-between gap-2 shadow-xs">
             <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={()=>{resetFocus();setBookingsSubView("daily");}} className={`px-4 min-h-[44px] rounded-xl text-sm font-black ${bookingsSubView==="daily"?"bg-emerald-900 text-white":"bg-stone-100 text-stone-700"}`}>Lịch xe trong ngày</button>
               <button
                 type="button"
                 onClick={() => setBookingsSubView("operations")}
@@ -1521,6 +1419,8 @@ export default function OperatorPanel({
             </span>
           </div>
 
+          {bookingsSubView==="daily"?<><DailyDispatchBoard bookings={bookings.filter(b=>!archivedTicket(b))} today={today} now={clockNow} onOpen={openBooking} onRefresh={onRefreshServerState}/><AdminManualBookingForm onCreated={onRefreshServerState}/><DailyWorkPanel onOpenWork={openWork}/><button type="button" onClick={()=>handleSelectModule("charter_quotes")} className="min-h-[44px] px-4 rounded-xl border text-sm font-bold text-emerald-900">Yêu cầu báo giá bao xe chưa phát hành vé →</button></>:<>
+          <AdminManualBookingForm onCreated={onRefreshServerState} />
           <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3">
             {([{id:"upcoming",label:"Đơn mới & chưa đi",count:bookings.filter(b=>isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"all",label:"Tất cả vé",count:bookings.filter(b=>!isQuoteRequest(b)&&!archivedTicket(b)).length},{id:"history",label:"Lịch sử",count:bookings.filter(b=>!isQuoteRequest(b)&&!isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"trash",label:"Thùng rác",count:bookings.filter(b=>!isQuoteRequest(b)&&archivedTicket(b)).length}] as const).map(t=><button key={t.id} type="button" onClick={()=>{resetFocus();setTicketScope(t.id);setBookingsSubView("legacy_list");}} className={`min-h-[42px] px-3 rounded-xl font-bold text-xs ${ticketScope===t.id?"bg-emerald-800 text-white":"bg-stone-100"}`}>{t.label} ({t.count})</button>)}
             <span className="w-full text-xs text-stone-500">{ticketScope==="trash"?"Vé đã xóa khỏi danh sách quản trị. Có thể khôi phục; doanh thu và lịch sử khách hàng được giữ nguyên.":"Có thể chỉnh sửa hoặc xóa vé hoàn thành, không đến, đã hủy. Vé chưa đi và chờ đối soát được bảo vệ."}</span>
@@ -2630,6 +2530,7 @@ export default function OperatorPanel({
             </div>
           </>
         )}
+          </>}
         </div>
           )}
 

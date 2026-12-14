@@ -50,6 +50,8 @@ jobs:
         run: npx tsx --test tests/v3Integration.test.mjs
       - name: Public SEO URL regression tests
         run: node --experimental-strip-types --test tests/publicSeoRoutes.test.mjs
+      - name: Daily dispatch grouping regression tests
+        run: npx tsx --test tests/dayDispatch.test.mjs
       - name: TypeScript validation
         run: npm run lint
       - name: Production build
