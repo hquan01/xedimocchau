@@ -1,0 +1,4 @@
+import React from "react";
+export default function PrivateEcosystemGuard({loading,error,readOnly,onReload}:{loading:boolean;error:string;readOnly:boolean;onReload:()=>void}){
+ return <section className="rounded-2xl border border-emerald-100 bg-white p-4 space-y-3"><h2 className="font-black text-emerald-900">Kho dữ liệu riêng</h2><p role="status" className="text-sm text-stone-700">{loading?"Đang đọc dữ liệu đã lưu trên máy chủ…":error||"Kho đang ở chế độ chỉ đọc. Không thay đổi dữ liệu chính thức từ bản thử nghiệm."}</p>{!loading&&<><p className="text-xs text-stone-600">Nếu chưa nhập bản sao lưu, mở phân hệ Kho dữ liệu du lịch 3.0. Dữ liệu cũ trên trình duyệt không bị xóa hoặc ghi đè tự động.</p><button type="button" onClick={onReload} className="min-h-[44px] rounded-xl border px-4 text-sm font-bold text-emerald-900">Tải lại kho</button></>}</section>
+}

@@ -1,3 +1,5 @@
+import {usePrivateEcosystem} from "../../lib/usePrivateEcosystem";
+import PrivateEcosystemGuard from "./PrivateEcosystemGuard";
 import React, { useState, useEffect } from "react";
 import { UserCheck, Plus, Edit2, Trash2, Phone, Mail, Building, Percent, FileText, CheckCircle, Search, ExternalLink } from "lucide-react";
 
@@ -16,70 +18,9 @@ export interface PartnerItem {
   notes?: string;
 }
 
-const INITIAL_PARTNERS: PartnerItem[] = [
-  {
-    id: "part-01",
-    name: "Nhà Ta Homestay Mộc Châu",
-    category: "homestay",
-    contactPerson: "Anh Tuấn Anh",
-    phone: "0968.123.456",
-    address: "Tiểu khu 3, Thị trấn Mộc Châu",
-    contractCode: "HD-MC-2025-01",
-    commissionRate: 15,
-    status: "active",
-    bankAccount: "Techcombank 1903456789 (Nguyen Tuan Anh)",
-    notes: "Đối tác combo phòng + xe QT Limousine đón tận nơi"
-  },
-  {
-    id: "part-02",
-    name: "Thảo Nguyên Resort Mộc Châu",
-    category: "hotel",
-    contactPerson: "Chị Mai Lan (Phòng Kinh Doanh)",
-    phone: "0212.3869.888",
-    address: "Tiểu khu Khí Tượng, TT. Nông Trường",
-    contractCode: "HD-MC-2025-02",
-    commissionRate: 12,
-    status: "active",
-    bankAccount: "Vietcombank 0541000123456 (Cong ty CP Thao Nguyen)",
-    notes: "Ưu tiên đặt phòng gia đình và villa"
-  },
-  {
-    id: "part-03",
-    name: "Nhà hàng Bê Chao 64",
-    category: "restaurant",
-    contactPerson: "Anh Hải",
-    phone: "0969.811.666",
-    address: "Tiểu khu Chiềng Đi, Mộc Châu",
-    contractCode: "HD-MC-2025-03",
-    commissionRate: 10,
-    status: "active",
-    bankAccount: "BIDV 41110000987654 (Tran Van Hai)",
-    notes: "Giảm 10% hoặc trích hoa hồng đoàn cho tài xế QT Limousine"
-  },
-  {
-    id: "part-04",
-    name: "Khu Du Lịch Cầu Kính Bạch Long",
-    category: "activity",
-    contactPerson: "Bộ phận Vé Đoàn Mộc Châu Island",
-    phone: "0966.888.999",
-    address: "Xã Mường Sang, Mộc Châu",
-    contractCode: "HD-MC-2025-04",
-    commissionRate: 8,
-    status: "active",
-    bankAccount: "VPBank 888888888 (Moc Chau Island)",
-    notes: "Vé tham quan cầu kính & khu vui chơi mạo hiểm"
-  }
-];
-
 export default function PartnerManagement() {
-  const [partners, setPartners] = useState<PartnerItem[]>(() => {
-    try {
-      const saved = localStorage.getItem("mocchau_operator_partners");
-      return saved ? JSON.parse(saved) : INITIAL_PARTNERS;
-    } catch {
-      return INITIAL_PARTNERS;
-    }
-  });
+  const store=usePrivateEcosystem<PartnerItem>("partners");
+  const partners=store.items;
 
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
@@ -98,11 +39,6 @@ export default function PartnerManagement() {
   const [formBankAccount, setFormBankAccount] = useState("");
   const [formNotes, setFormNotes] = useState("");
 
-  useEffect(() => {
-    try {
-      localStorage.setItem("mocchau_operator_partners", JSON.stringify(partners));
-    } catch {}
-  }, [partners]);
 
   const handleOpenAdd = () => {
     setEditingItem(null);
@@ -112,8 +48,8 @@ export default function PartnerManagement() {
     setFormPhone("");
     setFormAddress("");
     setFormContractCode(`HD-MC-${new Date().getFullYear()}-${String(partners.length + 1).padStart(2, "0")}`);
-    setFormCommissionRate(10);
-    setFormStatus("active");
+    setFormCommissionRate(0);
+    setFormStatus("pending");
     setFormBankAccount("");
     setFormNotes("");
     setIsModalOpen(true);
@@ -163,11 +99,11 @@ export default function PartnerManagement() {
         id: `part_${Date.now()}`,
         name: formName.trim(),
         category: formCategory,
-        contactPerson: formContactPerson.trim() || "Chưa định danh",
-        phone: formPhone.trim() || "0971.050.324",
-        address: formAddress.trim() || "Mộc Châu",
+        contactPerson: formContactPerson.trim(),
+        phone: formPhone.trim(),
+        address: formAddress.trim(),
         contractCode: formContractCode.trim() || `HD-MC-${Date.now().toString().slice(-4)}`,
-        commissionRate: Number(formCommissionRate) || 10,
+        commissionRate: Number(formCommissionRate) || 0,
         status: formStatus,
         bankAccount: formBankAccount.trim(),
         notes: formNotes.trim()
@@ -175,27 +111,13 @@ export default function PartnerManagement() {
       updated = [newItem, ...partners];
     }
 
-    setPartners(updated);
-    setIsModalOpen(false);
-
-    try {
-      const { saveCollectionItemsToLocalAndFirebase } = await import("../../lib/firebaseUtils");
-      await saveCollectionItemsToLocalAndFirebase("partners", "mocchau_operator_partners", updated);
-    } catch (err: any) {
-      console.warn("Background Firebase sync failed (saved locally):", err);
-    }
+    try{await store.save(updated);setIsModalOpen(false);}catch(err:any){alert("Chưa lưu được dữ liệu: "+err.message);}
   };
 
   const handleDelete = async (id: string) => {
     if (confirm("Bạn có chắc chắn muốn xóa đối tác này?")) {
       const updated = partners.filter(p => p.id !== id);
-      setPartners(updated);
-      try {
-        const { saveCollectionItemsToLocalAndFirebase } = await import("../../lib/firebaseUtils");
-        await saveCollectionItemsToLocalAndFirebase("partners", "mocchau_operator_partners", updated);
-      } catch (err: any) {
-        console.warn("Background Firebase sync failed:", err);
-      }
+      try{await store.save(updated);}catch(err:any){alert("Chưa xóa được dữ liệu: "+err.message);}
     }
   };
 
@@ -209,7 +131,10 @@ export default function PartnerManagement() {
     return matchSearch && matchCat;
   });
 
+  if(store.loading||store.error||store.readOnly)return <PrivateEcosystemGuard loading={store.loading} error={store.error} readOnly={store.readOnly} onReload={()=>void store.reload()}/>;
   return (
+    <fieldset disabled={store.saving} className="min-w-0 border-0 p-0">
+    <p role="status" className="mb-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-900">{store.saving?"Đang lưu và xác minh trên máy chủ…":"Đang dùng kho dữ liệu mã hóa riêng. Chỉ lưu khi máy chủ xác nhận; chưa tự công bố ra trang khách."}</p>
     <div className="space-y-6 text-left">
       {/* Top Banner */}
       <div className="bg-white p-5 rounded-2xl border border-stone-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shadow-xs">
@@ -485,5 +410,6 @@ export default function PartnerManagement() {
         </div>
       )}
     </div>
+    </fieldset>
   );
 }

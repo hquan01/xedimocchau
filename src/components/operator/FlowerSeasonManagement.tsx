@@ -1,3 +1,5 @@
+import {usePrivateEcosystem} from "../../lib/usePrivateEcosystem";
+import PrivateEcosystemGuard from "./PrivateEcosystemGuard";
 import React, { useState, useEffect } from "react";
 import { CalendarDays, Plus, Edit2, Trash2, MapPin, CheckCircle2, Clock, Sparkles, AlertTriangle, Eye, EyeOff } from "lucide-react";
 
@@ -15,70 +17,9 @@ export interface FlowerSeasonItem {
   published: boolean;
 }
 
-const INITIAL_SEASONS: FlowerSeasonItem[] = [
-  {
-    id: "flower-01",
-    name: "Mùa Hoa Mận Trắng Tinh Khôi",
-    timeRange: "Tháng 1 - Tháng 2",
-    location: "Thung lũng mận Nà Ka, Thung lũng Mu Náu, Bản Pa Phách",
-    status: "sap_no",
-    verificationDate: "03/11/2026",
-    verifier: "Ban QL Du lịch & Kiểm lâm Mộc Châu",
-    description: "Cả thung lũng Nà Ka khoác lên mình màu áo trắng muốt như tuyết. Hoa nở rộ trắng trời tạo nên khung cảnh tiên cảnh độc nhất vô nhị vùng Tây Bắc.",
-    bestTimeOfDay: "08:00 - 10:30 sáng (khi nắng sớm rọi qua màn sương mỏng)",
-    checkInTips: "Nên mang trang phục màu nổi (đỏ, vàng, cam hoặc váy thổ cẩm) để có những khung hình nổi bật nhất.",
-    published: true
-  },
-  {
-    id: "flower-02",
-    name: "Mùa Mận Hậu Chín Đỏ",
-    timeRange: "Tháng 4 - Tháng 6",
-    location: "Vườn mận Nà Ka, Phiêng Cành, Bản Pa Phách",
-    status: "da_qua",
-    verificationDate: "01/11/2026",
-    verifier: "Hợp tác xã Nông nghiệp Mộc Châu",
-    description: "Du khách tự tay hái những trái mận hậu chín căng mọng phủ phấn trắng, chấm cùng muối ớt mắc khén cay nồng tại gốc.",
-    bestTimeOfDay: "Buổi sáng mát trời",
-    checkInTips: "Nên đi giày thể thao có độ bám tốt để leo đồi mận an toàn.",
-    published: true
-  },
-  {
-    id: "flower-03",
-    name: "Mùa Hoa Cải Trắng & Hoa Dã Quỳ",
-    timeRange: "Tháng 11 - Tháng 12",
-    location: "Rừng thông Bản Áng, Thung lũng Ba Phách, Bản Áng 2",
-    status: "dang_no",
-    verificationDate: "03/11/2026",
-    verifier: "Trạm Khảo sát Du lịch Cao nguyên",
-    description: "Cánh đồng hoa cải trắng bạt ngàn mênh mông, điểm xuyết những vạt hoa dã quỳ vàng rực rỡ dọc cung đường đèo.",
-    bestTimeOfDay: "14:30 - 17:00 chiều đón hoàng hôn",
-    checkInTips: "Giá vé vào chụp ảnh tại các vườn cải khoảng 20.000đ - 30.000đ/người.",
-    published: true
-  },
-  {
-    id: "flower-04",
-    name: "Săn Mây Đỉnh Pha Luông & Tà Xùa Mộc Châu",
-    timeRange: "Quanh năm (đẹp nhất Tháng 10 - Tháng 3)",
-    location: "Đỉnh Pha Luông, Bản Hang Kia, Xã Chiềng Sơn",
-    status: "dang_no",
-    verificationDate: "02/11/2026",
-    verifier: "Hướng dẫn viên bản địa",
-    description: "Biển mây bồng bềnh cuồn cuộn dưới chân núi cao 2.000m. Không khí se lạnh tinh khôi lúc bình minh.",
-    bestTimeOfDay: "05:30 - 07:30 sáng",
-    checkInTips: "Bắt buộc có áo ấm dày, giày trekking và theo dõi dự báo thời tiết trước khi leo núi.",
-    published: true
-  }
-];
-
 export default function FlowerSeasonManagement() {
-  const [seasons, setSeasons] = useState<FlowerSeasonItem[]>(() => {
-    try {
-      const saved = localStorage.getItem("mocchau_operator_flower_seasons");
-      return saved ? JSON.parse(saved) : INITIAL_SEASONS;
-    } catch {
-      return INITIAL_SEASONS;
-    }
-  });
+  const store=usePrivateEcosystem<FlowerSeasonItem>("flower_seasons");
+  const seasons=store.items;
 
   const [editingItem, setEditingItem] = useState<FlowerSeasonItem | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -92,23 +33,16 @@ export default function FlowerSeasonManagement() {
   const [formBestTime, setFormBestTime] = useState("");
   const [formTips, setFormTips] = useState("");
 
-  useEffect(() => {
-    try {
-      localStorage.setItem("mocchau_operator_flower_seasons", JSON.stringify(seasons));
-    } catch (e) {
-      console.warn("Could not save flower seasons", e);
-    }
-  }, [seasons]);
 
   const handleOpenAdd = () => {
     setEditingItem(null);
     setFormName("");
-    setFormTimeRange("Tháng 11 - Tháng 12");
-    setFormLocation("Bản Áng, Thung lũng Nà Ka");
-    setFormStatus("dang_no");
+    setFormTimeRange("");
+    setFormLocation("");
+    setFormStatus("sap_no");
     setFormDescription("");
-    setFormBestTime("08:00 - 10:30 sáng");
-    setFormTips("Trang phục màu sáng chụp ảnh đẹp");
+    setFormBestTime("");
+    setFormTips("");
     setIsModalOpen(true);
   };
 
@@ -151,23 +85,21 @@ export default function FlowerSeasonManagement() {
       const newItem: FlowerSeasonItem = {
         id: `flower_${Date.now()}`,
         name: formName.trim(),
-        timeRange: formTimeRange.trim() || "Tháng 1 - Tháng 2",
-        location: formLocation.trim() || "Mộc Châu",
+        timeRange: formTimeRange.trim(),
+        location: formLocation.trim(),
         status: formStatus,
         verificationDate: todayStr,
         verifier: "Điều hành Mộc Châu Travel",
         description: formDescription.trim() || "Thông tin mùa hoa đang cập nhật.",
-        bestTimeOfDay: formBestTime.trim() || "08:00 - 10:00",
-        checkInTips: formTips.trim() || "Mang giày thể thao đi lại thuận tiện.",
-        published: true
+        bestTimeOfDay: formBestTime.trim(),
+        checkInTips: formTips.trim(),
+        published: false
       };
       updated = [newItem, ...seasons];
     }
 
     try {
-      const { saveCollectionItemsToFirebase } = await import("../../lib/firebaseUtils");
-      await saveCollectionItemsToFirebase("flower_seasons", updated);
-      setSeasons(updated);
+      await store.save(updated);
       setIsModalOpen(false);
     } catch (err: any) {
       alert("Chưa thể lưu thông tin mùa hoa lên máy chủ: " + (err?.message || "Lỗi kết nối"));
@@ -178,9 +110,7 @@ export default function FlowerSeasonManagement() {
     if (confirm("Bạn có chắc chắn muốn xóa mùa hoa này?")) {
       const updated = seasons.filter(s => s.id !== id);
       try {
-        const { saveCollectionItemsToFirebase } = await import("../../lib/firebaseUtils");
-        await saveCollectionItemsToFirebase("flower_seasons", updated);
-        setSeasons(updated);
+        await store.save(updated);
       } catch (err: any) {
         alert("Chưa thể xóa mùa hoa trên máy chủ: " + (err?.message || "Lỗi kết nối"));
       }
@@ -190,9 +120,7 @@ export default function FlowerSeasonManagement() {
   const handleTogglePublish = async (id: string) => {
     const updated = seasons.map(s => (s.id === id ? { ...s, published: !s.published } : s));
     try {
-      const { saveCollectionItemsToFirebase } = await import("../../lib/firebaseUtils");
-      await saveCollectionItemsToFirebase("flower_seasons", updated);
-      setSeasons(updated);
+      await store.save(updated);
     } catch (err: any) {
       alert("Chưa thể cập nhật hiển thị trên máy chủ: " + (err?.message || "Lỗi kết nối"));
     }
@@ -211,7 +139,10 @@ export default function FlowerSeasonManagement() {
     }
   };
 
+  if(store.loading||store.error||store.readOnly)return <PrivateEcosystemGuard loading={store.loading} error={store.error} readOnly={store.readOnly} onReload={()=>void store.reload()}/>;
   return (
+    <fieldset disabled={store.saving} className="min-w-0 border-0 p-0">
+    <p role="status" className="mb-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-900">{store.saving?"Đang lưu và xác minh trên máy chủ…":"Đang dùng kho dữ liệu mã hóa riêng. Chỉ lưu khi máy chủ xác nhận; chưa tự công bố ra trang khách."}</p>
     <div className="space-y-6">
       {/* Top Banner */}
       <div className="bg-white p-5 rounded-2xl border border-stone-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shadow-xs">
@@ -221,7 +152,7 @@ export default function FlowerSeasonManagement() {
             <h3 className="text-base font-black text-stone-900">Quản Lý Tình Trạng Mùa Hoa & Trải Nghiệm Mộc Châu</h3>
           </div>
           <p className="text-xs text-stone-500 mt-0.5">
-            Dữ liệu được đồng bộ trực tiếp ra mục <strong>"Mộc Châu hôm nay có gì?"</strong> để khách du lịch nắm bắt tình trạng thực tế trước khi đặt xe.
+            Thông tin được lưu trong kho riêng. Trạng thái xuất bản là dữ liệu biên tập, chưa tự đồng bộ ra trang khách.
           </p>
         </div>
 
@@ -417,7 +348,7 @@ export default function FlowerSeasonManagement() {
                   type="submit"
                   className="px-5 py-2 bg-[#1b4332] hover:bg-emerald-800 text-white rounded-xl font-bold cursor-pointer shadow-sm"
                 >
-                  Lưu & Xuất Bản
+                  Lưu vào kho
                 </button>
               </div>
             </form>
@@ -425,5 +356,6 @@ export default function FlowerSeasonManagement() {
         </div>
       )}
     </div>
+    </fieldset>
   );
 }

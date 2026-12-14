@@ -1,3 +1,5 @@
+import {usePrivateEcosystem} from "../../lib/usePrivateEcosystem";
+import PrivateEcosystemGuard from "./PrivateEcosystemGuard";
 import React, { useState, useEffect } from "react";
 import { Search, Plus, Edit2, Trash2, CheckCircle, Clock, MapPin, Phone, DollarSign, UtensilsCrossed, AlertCircle, RefreshCw } from "lucide-react";
 
@@ -16,74 +18,9 @@ export interface RestaurantItem {
   rating: number;
 }
 
-const INITIAL_RESTAURANTS: RestaurantItem[] = [
-  {
-    id: "rest-01",
-    name: "Nhà hàng Bê Chao 64 Mộc Châu",
-    category: "dac_san",
-    address: "Tiểu khu Chiềng Đi, TT. Nông Trường Mộc Châu",
-    phone: "0969.811.666",
-    priceRange: "150.000đ - 300.000đ / người",
-    openHours: "07:00 - 22:00",
-    specialties: ["Bê chao nóng giòn chấm tương gừng", "Cá suối chiên", "Rau cải mèo xào tỏi"],
-    isPartner: true,
-    commissionRate: 10,
-    status: "active",
-    rating: 4.9
-  },
-  {
-    id: "rest-02",
-    name: "Nhà hàng Cá Hồi & Cá Tầm Vườn Đào",
-    category: "dac_san",
-    address: "Tiểu khu Vườn Đào, TT. Nông Trường Mộc Châu",
-    phone: "0982.592.592",
-    priceRange: "200.000đ - 400.000đ / người",
-    openHours: "08:00 - 22:00",
-    specialties: ["Gỏi cá hồi tươi", "Lẩu cá tầm măng cay", "Cháo cá hồi"],
-    isPartner: true,
-    commissionRate: 10,
-    status: "active",
-    rating: 4.8
-  },
-  {
-    id: "rest-03",
-    name: "Nhà hàng Nam Mèo - Ẩm thực Tây Bắc",
-    category: "dac_san",
-    address: "Ngã 3 Rừng Thông Bản Áng, Đông Sang, Mộc Châu",
-    phone: "0971.050.324",
-    priceRange: "120.000đ - 250.000đ / người",
-    openHours: "09:00 - 22:30",
-    specialties: ["Lẩu gà đồi lá é", "Lợn bản nướng mắc khén", "Cơm lam nếp nương"],
-    isPartner: true,
-    commissionRate: 8,
-    status: "active",
-    rating: 4.7
-  },
-  {
-    id: "rest-04",
-    name: "Tiệm Cà Phê Đồi Gió Mộc Châu",
-    category: "cafe_view",
-    address: "Đỉnh đồi chè Trái Tim, TT. Nông Trường",
-    phone: "0945.123.789",
-    priceRange: "35.000đ - 65.000đ",
-    openHours: "06:30 - 18:30",
-    specialties: ["Cà phê muối Bản Áng", "Trà ô long sữa tươi Mộc Châu", "Sữa chua nếp cẩm"],
-    isPartner: false,
-    commissionRate: 0,
-    status: "active",
-    rating: 4.9
-  }
-];
-
 export default function RestaurantManagement() {
-  const [restaurants, setRestaurants] = useState<RestaurantItem[]>(() => {
-    try {
-      const saved = localStorage.getItem("mocchau_operator_restaurants");
-      return saved ? JSON.parse(saved) : INITIAL_RESTAURANTS;
-    } catch {
-      return INITIAL_RESTAURANTS;
-    }
-  });
+  const store=usePrivateEcosystem<RestaurantItem>("restaurants");
+  const restaurants=store.items;
 
   const [searchTerm, setSearchTerm] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
@@ -101,13 +38,6 @@ export default function RestaurantManagement() {
   const [formIsPartner, setFormIsPartner] = useState(false);
   const [formCommission, setFormCommission] = useState(10);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem("mocchau_operator_restaurants", JSON.stringify(restaurants));
-    } catch (e) {
-      console.warn("Could not save restaurants to localStorage", e);
-    }
-  }, [restaurants]);
 
   const handleOpenAdd = () => {
     setEditingItem(null);
@@ -115,11 +45,11 @@ export default function RestaurantManagement() {
     setFormCategory("dac_san");
     setFormAddress("");
     setFormPhone("");
-    setFormPriceRange("150.000đ - 300.000đ / người");
-    setFormOpenHours("08:00 - 22:00");
+    setFormPriceRange("");
+    setFormOpenHours("");
     setFormSpecialties("");
-    setFormIsPartner(true);
-    setFormCommission(10);
+    setFormIsPartner(false);
+    setFormCommission(0);
     setIsModalOpen(true);
   };
 
@@ -158,7 +88,7 @@ export default function RestaurantManagement() {
               phone: formPhone.trim(),
               priceRange: formPriceRange.trim(),
               openHours: formOpenHours.trim(),
-              specialties: specs.length > 0 ? specs : r.specialties,
+              specialties: specs,
               isPartner: formIsPartner,
               commissionRate: Number(formCommission) || 0
             }
@@ -169,52 +99,32 @@ export default function RestaurantManagement() {
         id: `rest_${Date.now()}`,
         name: formName.trim(),
         category: formCategory,
-        address: formAddress.trim() || "Thị trấn Mộc Châu, Sơn La",
-        phone: formPhone.trim() || "0971.050.324",
-        priceRange: formPriceRange.trim() || "150.000đ - 300.000đ",
-        openHours: formOpenHours.trim() || "08:00 - 22:00",
-        specialties: specs.length > 0 ? specs : ["Đặc sản Tây Bắc"],
+        address: formAddress.trim(),
+        phone: formPhone.trim(),
+        priceRange: formPriceRange.trim(),
+        openHours: formOpenHours.trim(),
+        specialties: specs,
         isPartner: formIsPartner,
-        commissionRate: Number(formCommission) || 10,
-        status: "active",
-        rating: 5.0
+        commissionRate: Number(formCommission) || 0,
+        status: "hidden",
+        rating: 0
       };
       updated = [newItem, ...restaurants];
     }
 
-    setRestaurants(updated);
-    setIsModalOpen(false);
-
-    try {
-      const { saveCollectionItemsToLocalAndFirebase } = await import("../../lib/firebaseUtils");
-      await saveCollectionItemsToLocalAndFirebase("restaurants", "mocchau_operator_restaurants", updated);
-    } catch (err: any) {
-      console.warn("Background Firebase sync failed (saved locally):", err);
-    }
+    try{await store.save(updated);setIsModalOpen(false);}catch(err:any){alert("Chưa lưu được dữ liệu: "+err.message);}
   };
 
   const handleDelete = async (id: string) => {
     if (confirm("Bạn có chắc chắn muốn xóa cơ sở ẩm thực này?")) {
       const updated = restaurants.filter(r => r.id !== id);
-      setRestaurants(updated);
-      try {
-        const { saveCollectionItemsToLocalAndFirebase } = await import("../../lib/firebaseUtils");
-        await saveCollectionItemsToLocalAndFirebase("restaurants", "mocchau_operator_restaurants", updated);
-      } catch (err: any) {
-        console.warn("Background Firebase sync failed:", err);
-      }
+      try{await store.save(updated);}catch(err:any){alert("Chưa xóa được dữ liệu: "+err.message);}
     }
   };
 
   const handleToggleStatus = async (id: string) => {
     const updated = restaurants.map(r => (r.id === id ? { ...r, status: r.status === "active" ? "hidden" : "active" } as RestaurantItem : r));
-    setRestaurants(updated);
-    try {
-      const { saveCollectionItemsToLocalAndFirebase } = await import("../../lib/firebaseUtils");
-      await saveCollectionItemsToLocalAndFirebase("restaurants", "mocchau_operator_restaurants", updated);
-    } catch (err: any) {
-      console.warn("Background Firebase sync failed:", err);
-    }
+    try{await store.save(updated);}catch(err:any){alert("Chưa cập nhật được dữ liệu: "+err.message);}
   };
 
   const filtered = restaurants.filter(r => {
@@ -226,7 +136,10 @@ export default function RestaurantManagement() {
     return matchSearch && matchCat;
   });
 
+  if(store.loading||store.error||store.readOnly)return <PrivateEcosystemGuard loading={store.loading} error={store.error} readOnly={store.readOnly} onReload={()=>void store.reload()}/>;
   return (
+    <fieldset disabled={store.saving} className="min-w-0 border-0 p-0">
+    <p role="status" className="mb-3 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-xs text-emerald-900">{store.saving?"Đang lưu và xác minh trên máy chủ…":"Đang dùng kho dữ liệu mã hóa riêng. Chỉ lưu khi máy chủ xác nhận; chưa tự công bố ra trang khách."}</p>
     <div className="space-y-6">
       {/* Header bar */}
       <div className="bg-white p-5 rounded-2xl border border-stone-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shadow-xs">
@@ -514,5 +427,6 @@ export default function RestaurantManagement() {
         </div>
       )}
     </div>
+    </fieldset>
   );
 }
