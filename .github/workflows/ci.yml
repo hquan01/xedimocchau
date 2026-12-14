@@ -38,6 +38,8 @@ jobs:
         run: node --experimental-strip-types --test tests/adminWorkspace.test.mjs
       - name: Private ecosystem archive regression tests
         run: node --experimental-strip-types --test tests/ecosystemArchive.test.mjs
+      - name: Site appearance regression tests
+        run: node --experimental-strip-types --test tests/siteAppearance.test.mjs
       - name: TypeScript validation
         run: npm run lint
       - name: Production build

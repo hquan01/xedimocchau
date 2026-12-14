@@ -4,6 +4,7 @@ import {INITIAL_ECOSYSTEM} from "../data/ecosystem";
 import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import {SEO_ARTICLE_SLUGS} from "../lib/articleSeo";
 import {safeSearchHref,type TravelSearchItem} from "../lib/travelSearch";
+import {FALLBACK_SOCIAL_IMAGE,isSocialImageRef,validSocialJpeg} from "../lib/siteAppearance";
 import {MAP_CATEGORIES, MAP_BUSINESS, isPublicMapPlace, isIndexableMapPlace, mapPlaceSeoPath} from "../lib/mapSeo";
 import {SEO_SERVICE_PAGES, SEO_EXTRA_PAGES} from "../data/seoPages";
 import { Router, type Request, type Response, type NextFunction } from "express";
@@ -802,6 +803,23 @@ bookingRouter.post("/admin/cms-image",async(req,res)=>{
  const id="cms_image_"+createHash("sha256").update(image).digest("hex");
  try{if(!await readCmsFile(id)){try{await writeCmsFile(id,{image});}catch(e){if(!await readCmsFile(id))throw e;}}return res.json({url:"/api/site-media/"+id});}
  catch{return res.status(503).json({error:"Không lưu được ảnh."});}
+});
+
+// Stable crawler-visible URL; never fetch arbitrary remote images.
+bookingRouter.get("/social-preview",async(_req,res)=>{
+ res.set("X-Content-Type-Options","nosniff");
+ const fallback=()=>res.set("Cache-Control","public, max-age=0, s-maxage=60").redirect(302,FALLBACK_SOCIAL_IMAGE);
+ try{
+  const site=await loadCms("site",false);
+  const source=site.data.content?.socialImageUrl;
+  if(!isSocialImageRef(source))return fallback();
+  const image=await readCmsFile(source.slice("/api/site-media/".length));
+  const data=image?.data?.image;
+  if(!validSocialJpeg(data))return fallback();
+  const bytes=Buffer.from(data.slice("data:image/jpeg;base64,".length),"base64");
+  if(bytes.length<4||bytes[0]!==0xff||bytes[1]!==0xd8||bytes[bytes.length-2]!==0xff||bytes[bytes.length-1]!==0xd9)return fallback();
+  return res.set("Cache-Control","public, max-age=60, s-maxage=120").type("image/jpeg").send(bytes);
+ }catch{return res.set("Cache-Control","no-store").redirect(302,FALLBACK_SOCIAL_IMAGE);}
 });
 
 // Serve public CMS images independently of the booking data store.

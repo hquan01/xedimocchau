@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import GlobalTravelSearch from '../components/GlobalTravelSearch';
+import {useSiteContent} from '../lib/siteContent';
+import {publicImage} from '../lib/publicMedia';
+import {publicContact} from '../lib/siteAppearance';
 import {PUBLIC_NAV,publicNavGroup,standaloneTabFromLocation,standaloneTabUrl} from '../lib/standaloneNavigation';
 import { auth } from '../firebase';
 import { trackSitePageView } from '../lib/siteAnalytics';
@@ -551,6 +554,10 @@ function downloadStory916PNG(plan, daysLeftLabel) {
 }
 
 export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, onLogout = async () => {}, renderPortal = (_tab: string, _navigate: (tab: string) => void) => null as React.ReactNode} = {}) {
+  const {content:appearance}=useSiteContent();
+  const customerContact=publicContact(appearance);
+  const [logoFailed,setLogoFailed]=useState(false);
+  useEffect(()=>setLogoFailed(false),[appearance.logoUrl]);
   const TODAY = useMemo(() => getTodayStr(), []);
   const saved = useMemo(() => {
     try {
@@ -1410,13 +1417,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
           <button type="button" onClick={() => switchTab('home')} className="flex items-center gap-2 text-left">
-            <div className="w-9 h-9 rounded-2xl bg-[#064E3B] text-white font-black text-sm flex items-center justify-center shadow-sm">
-              QT
-            </div>
-            <div className="leading-tight min-w-0">
-              <p className="font-black text-xs sm:text-sm text-[#064E3B]">{BRAND.name}</p>
-              <p className="text-[10px] text-stone-500 font-semibold">{BRAND.domain} • 23 chuyến/ngày</p>
-            </div>
+            {!logoFailed&&publicImage(appearance.logoUrl)?<img src={publicImage(appearance.logoUrl)} alt={appearance.siteName||BRAND.name} className="w-[104px] sm:w-[144px] max-h-[46px] object-contain shrink-0" onError={()=>setLogoFailed(true)}/>:<div className="w-9 h-9 rounded-2xl bg-[#064E3B] text-white font-black text-sm flex items-center justify-center shadow-sm shrink-0">QT</div>}
+            <div className="leading-tight min-w-0 hidden lg:block"><p className="font-black text-xs text-[#064E3B]">{appearance.siteName||BRAND.name}</p><p className="text-[10px] text-stone-500 font-semibold line-clamp-1">{appearance.tagline||BRAND.domain}</p></div>
           </button>
 
           <nav className="hidden md:flex items-center gap-1 text-xs min-w-0 overflow-x-auto whitespace-nowrap">
@@ -1448,13 +1450,14 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
               </button>
             )}
             <a
-              href={BRAND.zaloLink}
+              href={customerContact.zalo}
               target="_blank"
               rel="noreferrer"
+              aria-label={"Liên hệ Zalo "+customerContact.display}
               className="min-h-[36px] px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-[#064E3B] font-black text-[11px] inline-flex items-center gap-1"
             >
               <Phone className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{BRAND.zaloPhone}</span>
+              <span className="hidden sm:inline">{customerContact.display}</span>
             </a>
           </div>
         </div>
@@ -1979,7 +1982,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                           <p className="text-stone-600">{ec.description}</p>
                         </div>
                         <div className="flex gap-2">
-                          <a href={BRAND.zaloLink} target="_blank" rel="noreferrer" className="flex-1 min-h-[36px] rounded-xl bg-[#064E3B] text-white font-extrabold inline-flex items-center justify-center">
+                          <a href={customerContact.zalo} target="_blank" rel="noreferrer" className="flex-1 min-h-[36px] rounded-xl bg-[#064E3B] text-white font-extrabold inline-flex items-center justify-center">
                             Tư vấn Zalo
                           </a>
                           <button type="button" onClick={()=>setServiceRequest({name:ec.name,kind:/xe máy/i.test(ec.name)?'motorbike':/thuê xe du lịch/i.test(ec.name)?'taxi':'other'})} className="min-h-[36px] px-3 rounded-xl border border-stone-300 font-bold">

@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {validSocialJpeg} from './siteAppearance';
 import {cachedPublic,loadPublic,rememberPublic} from './publicContentCache';
 import {fetchAdminCmsApi,saveAdminCmsApi,uploadCmsImageApi} from './bookingApi';
 
@@ -189,6 +190,25 @@ async function makeCompactImage(file:File):Promise<string>{
  * Returns a usable URL even if Firebase Storage rejects or stalls.
  * The callback is a local preview only; publishing is still an explicit action.
  */
+// Facebook/X preview: contain original artwork inside an exact JPEG canvas.
+export async function uploadSocialImage(file:File,onLocalPreview?:(dataUrl:string)=>void):Promise<string>{
+ if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size>15*1024*1024)throw Error("Chọn ảnh JPG, PNG hoặc WebP dưới 15 MB.");
+ const objectUrl=URL.createObjectURL(file);
+ try{
+  const image=new Image();image.src=objectUrl;await deadline(image.decode(),8000,"Không đọc được ảnh.");
+  const canvas=document.createElement("canvas");canvas.width=1200;canvas.height=630;
+  const ctx=canvas.getContext("2d");if(!ctx||!image.naturalWidth||!image.naturalHeight)throw Error("Không xử lý được ảnh.");
+  ctx.fillStyle="#103d31";ctx.fillRect(0,0,1200,630);
+  const scale=Math.min(1200/image.naturalWidth,630/image.naturalHeight);
+  const w=image.naturalWidth*scale,h=image.naturalHeight*scale;ctx.drawImage(image,(1200-w)/2,(630-h)/2,w,h);
+  for(const q of [0.85,0.72,0.58,0.45,0.32,0.2]){
+   const data=canvas.toDataURL("image/jpeg",q);
+   if(validSocialJpeg(data)){onLocalPreview?.(data);return persistCompactImage(data);}
+  }
+  throw Error("Ảnh không thể nén dưới giới hạn kho lưu trữ.");
+ }finally{URL.revokeObjectURL(objectUrl)}
+}
+
 export async function uploadSiteImage(file:File,onLocalPreview?:(dataUrl:string)=>void):Promise<string>{
   if(!['image/jpeg','image/png','image/webp'].includes(file.type))
     throw new Error('Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.');

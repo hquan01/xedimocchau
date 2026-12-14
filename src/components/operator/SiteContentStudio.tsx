@@ -1,4 +1,5 @@
 import React, {useEffect,useState} from 'react';
+import {FALLBACK_SOCIAL_IMAGE,isSocialImageRef} from '../../lib/siteAppearance';
 import {Save,ImagePlus,Plus,Trash2,ArrowUp,ArrowDown,Eye,EyeOff} from 'lucide-react';
 import type {GuideArticle} from '../../types';
 import {NEW_TRAVEL_GUIDES} from '../../data/travelGuides';
@@ -8,9 +9,9 @@ const ALL_STUDIO_GUIDES=[...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES];
 import {externalBannerUrl,validBannerTarget} from '../../lib/publicMedia';
 import {getContentMetrics, type MetricsSnapshot, EMPTY_METRICS, trendingScore} from '../../lib/growthMetrics';
 import {validTikTokVideos, VERIFIED_TIKTOK_PROFILE} from '../TikTokShowcase';
-import {SiteContent,HomeTile,FeaturedStory,HeroSlide,AttractionTicket,useSiteContent,publishSiteContent,uploadSiteImage} from '../../lib/siteContent';
+import {SiteContent,HomeTile,FeaturedStory,HeroSlide,AttractionTicket,useSiteContent,publishSiteContent,uploadSiteImage,uploadSocialImage} from '../../lib/siteContent';
 
-function Uploader({onFile}: {onFile:(url:string)=>void}) {
+function Uploader({onFile,social=false}: {onFile:(url:string)=>void;social?:boolean}) {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [success,setSuccess]=useState('');
@@ -27,7 +28,7 @@ function Uploader({onFile}: {onFile:(url:string)=>void}) {
           setBusy(true);setError('');setSuccess('');setPreview('');
           setStage('Đang đọc và tối ưu ảnh trên thiết bị...');
           try{
-            const url=await uploadSiteImage(file,localPreview=>{
+            const url=await (social?uploadSocialImage:uploadSiteImage)(file,localPreview=>{
               setPreview(localPreview);
               setStage('Đã xem trước ảnh mới. Đang hoàn tất lưu ảnh lên máy chủ...');
             });
@@ -130,7 +131,7 @@ export default function SiteContentStudio({articles:sourceArticles}: {articles:G
     const videoLinks=draft.tiktokVideoLinks||[];
     if(validTikTokVideos(videoLinks).length!==videoLinks.filter(Boolean).length)throw new Error('Liên kết video phải thuộc @limousinemocchau, dạng tiktok.com/@limousinemocchau/video/..., tối đa 4 video.');
     await publishSiteContent(draft,revision);
-    setDirty(false);window.dispatchEvent(new Event('site-content-published'));setMessage('Đã xuất bản thành công. Ảnh và liên kết bài viết được đồng bộ trên trang khách.');
+    setDirty(false);window.dispatchEvent(new Event('site-content-published'));setMessage('Đã lưu cấu hình. Trang khách sẽ đọc bản đã xuất bản; mạng xã hội có thể cần làm mới bộ nhớ đệm.');
   }catch(err:any){setMessage('Không thể xuất bản: '+(err?.message||'Lỗi không rõ'))}
   finally{setPublishing(false)}};
   if(!sourceReady)return <div className="rounded-xl border bg-white p-5 text-sm text-stone-700">{loadError||'Đang tải cấu hình đã xuất bản…'}<p className="mt-2">Tạm khóa chỉnh sửa để tránh ghi đè dữ liệu cũ. Hãy tải lại trang khi nguồn dữ liệu sẵn sàng.</p></div>;
@@ -159,6 +160,7 @@ export default function SiteContentStudio({articles:sourceArticles}: {articles:G
     <section className="space-y-3"><h3 className="font-extrabold">Nhận diện & banner</h3>
       {[['siteName','Tên thương hiệu'],['tagline','Mô tả thương hiệu'],['heroTitle','Tiêu đề banner'],['heroDescription','Mô tả banner']].map(([k,label])=><label key={k} className="block text-xs font-bold">{label}<input className={`${inputClass} mt-1`} value={(draft as any)[k]} onChange={e=>edit({[k]:e.target.value})}/></label>)}
       {([['logoUrl','Logo'],['heroImageUrl','Banner chính']] as const).map(([k,label])=><div key={k} className="rounded-xl bg-stone-50 p-3 space-y-2"><p className="font-bold text-xs">{label}</p><img alt={label} src={draft[k]} className="w-full max-h-44 object-contain rounded-xl"/><input aria-label={`URL ảnh ${label}`} value={draft[k].startsWith('data:')?'(Ảnh đã tải từ thiết bị – nhấn Xuất bản)':draft[k]} readOnly={draft[k].startsWith('data:')} className={inputClass} onChange={e=>edit({[k]:e.target.value})}/><Uploader onFile={url=>edit({[k]:url})}/></div>)}
+      <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-2"><h3 className="font-bold text-sm text-emerald-900">Ảnh chia sẻ Facebook / Zalo / X</h3><p className="text-xs text-stone-600">Tải ảnh trực tiếp, tự tạo JPEG 1200 × 630 không cắt mất nội dung. Nhấn Xuất bản để áp dụng. Không cần build.</p><img alt="Xem trước ảnh chia sẻ" src={isSocialImageRef(draft.socialImageUrl)?draft.socialImageUrl:FALLBACK_SOCIAL_IMAGE} className="w-full aspect-[1200/630] object-contain rounded-xl bg-emerald-950"/><div className="flex flex-wrap gap-2"><Uploader social onFile={url=>edit({socialImageUrl:url})}/><button type="button" className="min-h-[44px] rounded-xl border px-3 text-xs font-bold" onClick={()=>edit({socialImageUrl:""})}>Dùng ảnh mặc định</button><a href="/api/social-preview" target="_blank" rel="noreferrer" className="min-h-[44px] flex items-center text-xs underline font-bold">Xem ảnh đã xuất bản</a></div><p className="text-xs text-stone-600">Mạng xã hội có thể giữ ảnh cũ trong bộ nhớ đệm.</p></div>
       <ArticleTargetSelect label="Khi bấm banner chính, mở" value={draft.heroTarget??'article:guide-1'} onChange={target=>edit({heroTarget:target})} articles={articles}/>
       <div className="flex flex-wrap gap-4 text-sm"><label><input type="checkbox" checked={draft.heroVisible!==false} onChange={e=>edit({heroVisible:e.target.checked})}/> Bật banner chính</label><label><input type="checkbox" checked={draft.heroAdvertising===true} onChange={e=>edit({heroAdvertising:e.target.checked})}/> Gắn nhãn quảng cáo</label></div>
       <label className="block text-xs font-bold">Chữ nút hành động<input maxLength={35} className={inputClass} value={draft.heroCtaLabel||""} placeholder="Ví dụ: Đặt ngay" onChange={e=>edit({heroCtaLabel:e.target.value})}/></label>
