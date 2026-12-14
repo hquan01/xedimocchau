@@ -1559,6 +1559,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
           ticketCode,
           userId: authUser?.uid || resolveVerifiedGuestOwner(store,passengerPhone),
           type: "limousine",
+          bookingChannel: "online",
           bookingDate: nowIso,
           travelDate: leg.payload.travelDate,
           departureTime: leg.payload.departureTime,
@@ -1704,7 +1705,7 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
       const id = `sh_${now}_${randomBytes(4).toString("hex")}`;
       if(walletVoucher){walletVoucher.status="used";walletVoucher.bookingId=id;}
       const booking: Booking = {
-        id, ticketCode: generateNextTicketCode(store, now), type: "shared_car",
+        id, ticketCode: generateNextTicketCode(store, now), type: "shared_car", bookingChannel:"online",
         userId: authUser?.uid || resolveVerifiedGuestOwner(store,phone), bookingDate: new Date(now).toISOString(),
         travelDate: date, departureTime: time, routeSelection: route, passengerName: name,
         passengerPhone: phone, passengerEmail: "", pickupPoint: pickup, dropoffPoint: dropoff,
@@ -2065,7 +2066,7 @@ bookingRouter.post("/bookings/charter-request", async (req: Request, res: Respon
       const requestCode = `YC${toVietnamDateYYYYMMDD(nowMs).replace(/-/g, "")}${randomBytes(2).toString("hex").toUpperCase()}`;
       const seats = /limousine/i.test(charterVehicle)?11:Number((charterVehicle.match(/(16|11|9|7|4)/) || [])[1] || 4);
       const bk: Booking = {
-        id, charterRequestCode: requestCode, type: "private_charter", bookingDate: nowIso,
+        id, charterRequestCode: requestCode, type: "private_charter", bookingChannel:"online", bookingDate: nowIso,
         travelDate, departureTime, routeSelection: "CUSTOM",
         passengerName: passengerName.trim(), passengerPhone: normalizePhoneKey(passengerPhone),
         passengerEmail: "", pickupPoint: pickupPoint.trim(), dropoffPoint: dropoffPoint.trim(),
@@ -2258,7 +2259,7 @@ bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Re
       const lookupToken = randomBytes(16).toString("hex");
       const isPaid = depositAmount > 0;
       const booking: Booking = {
-        id, ticketCode, userId: resolveVerifiedGuestOwner(store, passengerPhone) || undefined, type, bookingDate: nowIso, travelDate, departureTime,
+        id, ticketCode, userId: resolveVerifiedGuestOwner(store, passengerPhone) || undefined, type, bookingChannel:"admin", bookingDate: nowIso, travelDate, departureTime,
         routeSelection: type === "private_charter" ? "CUSTOM" : routeSelection || "Hà Nội ➔ Mộc Châu",
         passengerName, passengerPhone, passengerEmail: "",
         pickupPoint, dropoffPoint, totalPrice,

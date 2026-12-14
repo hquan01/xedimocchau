@@ -113,7 +113,7 @@ export default function SiteTrafficAnalytics() {
       {data && !data.enabled && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 space-y-1">
           <p className="font-bold">Máy chủ chưa bật lưu trữ thống kê truy cập.</p>
-          <p>Kiểm tra cấu hình Firebase Admin và khóa SITE_ANALYTICS_HASH_SALT (hoặc CONTENT_METRICS_HASH_SALT) trên Vercel. Chưa có số liệu nào được giả lập.</p>
+          <p>Nguồn thống kê lượt xem hiện chưa sẵn sàng. Không cần nâng cấp Firebase để dùng báo cáo vé bên dưới. Có thể kiểm tra lưu lượng thực tế trong Vercel Analytics nếu dự án đã bật tính năng này. Không có số liệu giả lập.</p>
         </div>
       )}
       {data?.enabled && <>

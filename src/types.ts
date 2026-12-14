@@ -79,6 +79,7 @@ export interface PassengerChangeRequest {
 
 export interface Booking {
   id: string;
+  bookingChannel?: "online" | "admin" | "unknown"; // Set by the creation endpoint, never by client attribution.
   adminArchivedAt?: string | null; // Admin list only; preserve financial and customer history
   ticketCode?: string; // Sequential QTYYYYMMDDNNN generated immediately on booking submit
   userId?: string;

@@ -2,6 +2,7 @@ import React from "react";
 import { TrendingUp, Users, Bus, Sparkles, ArrowUpRight, DollarSign, CheckCircle2, Calendar, Compass } from "lucide-react";
 import { Booking } from "../../types";
 import SiteTrafficAnalytics from "./SiteTrafficAnalytics";
+import BookingConversionAnalytics from "./BookingConversionAnalytics";
 
 interface GrowthAnalyticsProps {
   bookings: Booking[];
@@ -25,6 +26,7 @@ export default function GrowthAnalytics({ bookings }: GrowthAnalyticsProps) {
   return (
     <div className="space-y-6 text-left">
       <SiteTrafficAnalytics />
+      <BookingConversionAnalytics bookings={bookings}/>
       {/* Top Banner */}
       <div className="bg-white p-5 rounded-2xl border border-stone-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shadow-xs">
         <div>
