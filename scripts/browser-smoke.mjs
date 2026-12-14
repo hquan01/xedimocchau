@@ -32,6 +32,12 @@ async function newPage(viewport){
   if(u.pathname==="/api/admin/auth/status")json={authenticated:false,passwordConfigured:true};
   else if(u.pathname==="/api/map/search-catalog")json={complete:true,items:[{kind:"map",title:"Đồi chè kiểm thử",description:"Dữ liệu giả lập chỉ dùng kiểm thử.",href:"/dia-diem-ban-do/doi-che--test1"}]};
   else if(u.pathname==="/api/trips/availability")json={date:u.searchParams.get("date"),route:u.searchParams.get("route"),trips:[],unitFare:300000,mocChauZones:{}};
+  else if(u.pathname==="/api/travel-weather"){
+   // Synthetic weather data are used ONLY inside the isolated UI test.
+   const now=Date.now(),start=Math.floor(now/3600000)*3600000;
+   const slots=Array.from({length:192},(_,i)=>{const t=start+i*3600000;return {time:new Date(t).toISOString(),local:new Date(t+7*3600000).toISOString().slice(0,16).replace("T"," "),temperature:i===0?25:23,humidity:85,wind:2,lowCloud:75,cloud:80,fog:0,rain:0,rainHours:1,symbol:"partlycloudy_day",dewPoint:20,windDirection:180,gust:3,stepHours:1}});
+   json={source:"MET Norway · ECMWF",comparisonConfigured:false,points:[["center","Trung tâm Mộc Châu",20.85,104.64],["pa-phach","Cầu Mây Pa Phách",20.7676038,104.6900862],["mu-nau","Cafe Mu Náu Ơi",20.8555727,104.6194115]].map(([id,name,lat,lon])=>({id,name,lat,lon,forecast:{updatedAt:new Date(now).toISOString(),retrievedAt:new Date(now).toISOString(),slots}}))};
+  }
   await route.fulfill({status:200,json});
  });
  const page=await ctx.newPage();page.on("pageerror",e=>errors.push(e.stack||e.message));
@@ -50,6 +56,20 @@ try{
     const intro=page.getByRole("region",{name:"Chào mừng đến Mộc Châu"});
     await intro.getByRole("heading",{name:"Mộc Châu, mình đi thôi!"}).waitFor();
     assert.equal(await page.locator("[data-journey-loading]").count(),0,"loader must disappear when app is ready");
+    const weather=page.getByRole("region",{name:"Thời tiết và săn mây Mộc Châu"});
+    await weather.getByText("25°C",{exact:true}).waitFor({timeout:10000});
+    assert.equal(await weather.locator("#weather-expanded").count(),0,"weather must start collapsed");
+    assert.equal(await weather.getByRole("button",{name:"48 giờ tới"}).getAttribute("aria-expanded"),"false");
+    await weather.getByRole("button",{name:"48 giờ tới"}).click();
+    await weather.getByRole("img",{name:/Dự báo nhiệt độ từ/}).waitFor();
+    assert.equal(await weather.getByRole("button",{name:"48 giờ tới"}).getAttribute("aria-expanded"),"true");
+    await weather.getByRole("button",{name:"7 ngày tới"}).click();
+    await weather.getByRole("heading",{name:"Hôm nay & 7 ngày tới"}).waitFor();
+    assert.equal(await weather.getByRole("img",{name:/Dự báo nhiệt độ từ/}).count(),0);
+    await weather.getByRole("button",{name:"Săn mây",exact:true}).click();
+    await weather.getByRole("heading",{name:"Săn mây tại 2 điểm"}).waitFor();
+    await weather.getByRole("button",{name:"Thu gọn dự báo"}).click();
+    assert.equal(await weather.locator("#weather-expanded").count(),0);
     const quick=page.getByRole("region",{name:"Lối vào nhanh"});
     assert.equal(await quick.getByRole("button").count(),8);
     await page.getByRole("region",{name:"Tìm chuyến xe"}).getByRole("button",{name:"Xe ghép",exact:true}).click();
