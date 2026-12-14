@@ -669,6 +669,53 @@ bookingRouter.get("/cron/cms-migration",async(req,res)=>{
  }));
  return res.json({complete:results.every(r=>r.ok),results:results.map(({kind,ok})=>({kind,ok}))});
 });
+// Owner-controlled, one-time restore from an authenticated Firestore export.
+ // No access to bookings or private partner data; existing snapshots are never overwritten.
+bookingRouter.get("/admin/cms-restore",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ if(!OWNER_EMAILS.includes(String(admin.email||"").trim().toLowerCase()))return res.status(403).json({error:"Chỉ chủ sở hữu được khôi phục nội dung."});
+ if(process.env.VERCEL_ENV!=="production")return res.status(403).json({error:"Chỉ khôi phục trên Production."});
+ try{
+  const status=await Promise.all(["articles","destinations","community"].map(async kind=>{
+   const existing=await readCmsFile(kind);
+   return {kind,exists:!!existing,count:existing?(existing.data.items||existing.data.groups||[]).length:0};
+  }));
+  return res.json({status});
+ }catch{return res.status(503).json({error:"Không kiểm tra được kho lưu trữ. Chưa thay đổi dữ liệu."});}
+});
+bookingRouter.post("/admin/cms-restore",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ if(!OWNER_EMAILS.includes(String(admin.email||"").trim().toLowerCase()))return res.status(403).json({error:"Chỉ chủ sở hữu được khôi phục nội dung."});
+ if(process.env.VERCEL_ENV!=="production")return res.status(403).json({error:"Chỉ khôi phục trên Production."});
+ const {kind,rows}=req.body||{};
+ if(!["articles","destinations","community"].includes(kind)||!Array.isArray(rows)||!rows.length||rows.length>1000||Buffer.byteLength(JSON.stringify(rows))>650000)return res.status(400).json({error:"Bản sao lưu không hợp lệ hoặc quá lớn."});
+ const keys=cmsTravelKeys[kind]||cmsGroupKeys, seen=new Set<string>();
+ for(const row of rows){
+  if(!row||typeof row!=="object"||Array.isArray(row)||typeof row.id!=="string"||!/^[A-Za-z0-9_-]{1,100}$/.test(row.id)||["__proto__","constructor","prototype"].includes(row.id)||seen.has(row.id)||Object.keys(row).some(k=>!keys.includes(k)))return res.status(400).json({error:"Bản ghi không hợp lệ hoặc trùng ID."});
+  seen.add(row.id);
+  const name=kind==="articles"?row.title:row.name;
+  if(typeof name!=="string"||!name.trim()||kind==="articles"&&(!Array.isArray(row.content)||row.content.some((p:any)=>typeof p!=="string"))||kind==="community"&&(!validGroupLink(row.zaloUrl)||typeof row.isActive!=="boolean"))return res.status(400).json({error:"Thiếu tên, nội dung hoặc liên kết nhóm không hợp lệ."});
+  for(const key of ["image","imageUrl","albumImages"]){
+   if(row[key]===undefined)continue;
+   const images=Array.isArray(row[key])?row[key]:[row[key]];
+   if(images.some((v:any)=>typeof v!=="string"||v&&(!safeCmsImage(v)||v.startsWith("data:"))))return res.status(400).json({error:"Ảnh cần được lưu vào kho ảnh trước."});
+  }
+ }
+ try{
+  const existing=await readCmsFile(kind);
+  if(existing)return res.json({kind,status:"existing",count:(existing.data.items||existing.data.groups||[]).length});
+  const data=kind==="community"?{groups:rows}:{items:rows};
+  try{await writeCmsFile(kind,data);}
+  catch(e){const winner=await readCmsFile(kind);if(winner)return res.json({kind,status:"existing",count:(winner.data.items||winner.data.groups||[]).length});throw e;}
+  const verified=await readCmsFile(kind);
+  if(!verified||JSON.stringify(verified.data)!==JSON.stringify(data))throw Error("Restore verification failed");
+  cmsCache.delete(kind);cmsCooldown.delete(kind);
+  return res.json({kind,status:"restored",count:rows.length});
+ }catch{return res.status(503).json({error:"Không xác minh được khôi phục. Tải lại trạng thái trước khi thử lại; dữ liệu hiện có không bị ghi đè."});}
+});
+
 bookingRouter.get("/admin/cms/:kind",async(req,res)=>{
  res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
  const kind=String(req.params.kind);if(!["site","community","articles","destinations"].includes(kind))return res.status(404).end();

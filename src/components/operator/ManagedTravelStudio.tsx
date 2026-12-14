@@ -1,4 +1,5 @@
 import React,{useState} from "react";
+import {getCmsRestoreStatusApi,restoreCmsBackupApi,uploadCmsImageApi} from "../../lib/bookingApi";
 import {useManagedContent} from "../../lib/managedContent";
 import {INITIAL_ARTICLES} from "../../data/articles";
 import {NEW_TRAVEL_GUIDES} from "../../data/travelGuides";
@@ -19,4 +20,30 @@ function ExploreEditor(){
 }
 function Guides(){const m=useManagedContent<GuideArticle>("articles",GUIDE_DEFAULTS,true);return <>{m.error&&<p className="text-xs text-red-700">{m.error}</p>}{m.ready?<ArticleManagement articles={m.items} onUpdateArticles={m.save}/>:<p className="p-3 text-xs">Đang tải nội dung quản trị. <button onClick={()=>void m.reloadSource()} className="underline">Thử tải lại nội dung gốc</button></p>}</>}
 function Destinations(){const m=useManagedContent<Destination>("destinations",INITIAL_DESTINATIONS,true);return <>{m.error&&<p className="text-xs text-red-700">{m.error}</p>}{m.ready?<DestinationManagement destinations={m.items} onUpdateDestinations={m.save}/>:<p className="text-xs">Chưa tải xong dữ liệu. <button onClick={()=>void m.reloadSource()} className="underline">Thử tải lại nội dung gốc</button></p>}</>}
-export default function ManagedTravelStudio({initial="articles"}:{initial?:"articles"|"destinations"}){const [tab,setTab]=useState(initial as string);return <div className="space-y-4"><div className="flex flex-wrap gap-2">{[["articles","Cẩm nang"],["explore","Dịch vụ & khám phá"],["destinations","Điểm đến"]].map(([id,t])=><button key={id} onClick={()=>setTab(id)} className={"px-3 min-h-[44px] border rounded-xl font-bold text-xs "+(tab===id?"bg-emerald-900 text-white":"bg-white")}>{t}</button>)}</div>{tab==="articles"?<Guides/>:tab==="explore"?<ExploreEditor/>:<Destinations/>}</div>}
+function CmsRestore(){
+ const [file,setFile]=useState<File|null>(null),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[open,setOpen]=useState(false);
+ const restore=async()=>{
+  if(!file||busy)return;setBusy(true);setNotice("Đang kiểm tra bản sao lưu…");
+  try{
+   if(file.size>4000000)throw Error("Tệp vượt giới hạn 4 MB.");
+   const backup=JSON.parse(await file.text());const kinds=["articles","destinations","community"];
+   if(backup.version!==1||!backup.collections||kinds.some(k=>!Array.isArray(backup.collections[k])||!backup.collections[k].length))throw Error("Tệp khôi phục CMS không đúng định dạng.");
+   const status=await getCmsRestoreStatusApi();
+   const pending=kinds.filter(k=>!status.status.some(s=>s.kind===k&&s.exists));
+   const info=kinds.map(k=>k+": "+backup.collections[k].length).join("; ");
+   if(!pending.length){setNotice("Các kho nội dung đã tồn tại. Không ghi đè dữ liệu.");return;}
+   if(!confirm("Khôi phục những kho còn thiếu từ bản sao lưu ("+info+")? Kho đã tồn tại sẽ không bị ghi đè.")){setNotice("Đã hủy.");return;}
+   const uploaded=new Map<string,string>(),results:string[]=[];
+   const convert=async(value:any):Promise<any>=>{if(Array.isArray(value)){const output=[];for(const item of value)output.push(await convert(item));return output;}if(typeof value==="string"&&value.startsWith("data:image/")){const cached=uploaded.get(value);if(cached)return cached;const result=await uploadCmsImageApi(value);uploaded.set(value,result.url);return result.url;}return value;};
+   for(const kind of kinds){
+    if(!pending.includes(kind)){results.push(kind+": giữ nguyên");continue;}
+    const rows=[];let index=0;
+    for(const row of backup.collections[kind]){setNotice("Đang xử lý "+kind+" "+(++index)+"/"+backup.collections[kind].length+"…");const next={...row};for(const key of ["image","imageUrl","albumImages"])if(next[key]!==undefined)next[key]=await convert(next[key]);rows.push(next);}
+    const result=await restoreCmsBackupApi(kind,rows);results.push(kind+": "+result.count+" ("+(result.status==="restored"?"đã khôi phục":"giữ nguyên")+")");
+   }
+   setNotice(results.join(" • ")+" — Hãy tải lại trang để kiểm tra nội dung.");window.dispatchEvent(new Event("travel-content-updated"));
+  }catch(e){setNotice((e as Error).message+" — Có thể thử lại; kho đã tồn tại sẽ không bị ghi đè.");}finally{setBusy(false);}
+ };
+ return <section className="rounded-xl border p-3 space-y-2"><button type="button" className="text-sm font-bold underline min-h-[44px]" onClick={()=>setOpen(v=>!v)}>Khôi phục bản sao lưu Firebase</button>{open&&<><p className="text-xs">Chỉ chủ sở hữu: chọn tệp JSON khôi phục CMS. Chỉ tạo kho còn thiếu, không ghi đè kho cũ, không đụng tới vé xe.</p><input type="file" accept=".json,application/json" disabled={busy} onChange={e=>setFile(e.target.files?.[0]||null)} className="block max-w-full text-xs"/><button type="button" disabled={!file||busy} onClick={()=>void restore()} className="rounded-lg bg-emerald-900 text-white px-4 min-h-[44px] text-xs disabled:opacity-50">{busy?"Đang khôi phục…":"Kiểm tra và khôi phục"}</button>{notice&&<p role="status" className="text-xs break-words">{notice}</p>}</>}</section>;
+}
+export default function ManagedTravelStudio({initial="articles"}:{initial?:"articles"|"destinations"}){const [tab,setTab]=useState(initial as string);return <div className="space-y-4"><CmsRestore/><div className="flex flex-wrap gap-2">{[["articles","Cẩm nang"],["explore","Dịch vụ & khám phá"],["destinations","Điểm đến"]].map(([id,t])=><button key={id} onClick={()=>setTab(id)} className={"px-3 min-h-[44px] border rounded-xl font-bold text-xs "+(tab===id?"bg-emerald-900 text-white":"bg-white")}>{t}</button>)}</div>{tab==="articles"?<Guides/>:tab==="explore"?<ExploreEditor/>:<Destinations/>}</div>}

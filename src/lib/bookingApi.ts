@@ -916,3 +916,6 @@ export function fetchAdminSiteAnalyticsApi(days: 7 | 30 | 90) {
 }
 
 export function adminChangeScheduleApi(payload:{route:string;dates:string[];time:string;action:"block"|"unblock"|"extra"|"remove_extra"}):Promise<{limousineConfig:LimousineConfig}>{return apiJson("/api/admin/schedule-change",{method:"POST",body:JSON.stringify(payload)},true);}
+
+export function getCmsRestoreStatusApi(){return apiJson<{status:{kind:string;exists:boolean;count:number}[]}>('/api/admin/cms-restore');}
+export function restoreCmsBackupApi(kind:string,rows:unknown[]){return apiJson<{kind:string;status:'existing'|'restored';count:number}>('/api/admin/cms-restore',{method:'POST',body:JSON.stringify({kind,rows})});}
