@@ -1,4 +1,4 @@
-import {planDate} from "./travelPlanSmart";
+import {planDate} from "./travelPlanSmart.ts";
 export const MAP_TRIP_STORAGE="moc-chau-mini-world-trip-v1";
 export type PlanPlace={sourceKey:string;name:string;area:string;category:string;lat?:number;lng?:number};
 export type PlanActivity={id:string;time:string;title:string;note?:string;endTime?:string;category?:string;cost?:number|null;done?:boolean;sourceKey?:string;lat?:number;lng?:number};

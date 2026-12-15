@@ -30,6 +30,7 @@ async function newPage(viewport,withTrips=false){
   if(method!=="GET"&&method!=="HEAD"){await route.fulfill({status:403,json:{error:"UI smoke test blocks writes"}});return}
   let json={items:[],groups:[],enabled:false};
   if(u.pathname==="/api/admin/auth/status")json={authenticated:false,passwordConfigured:true};
+  else if(u.pathname==="/api/map/places")json=[{id:"test1",name:"Điểm bản đồ kiểm thử",category:"sight",active:true,lat:20.85,lng:104.63},{id:"hidden",name:"Không công khai",active:false}];
   else if(u.pathname==="/api/map/search-catalog")json={complete:true,items:[{kind:"map",title:"Đồi chè kiểm thử",description:"Dữ liệu giả lập chỉ dùng kiểm thử.",href:"/dia-diem-ban-do/doi-che--test1"}]};
   else if(u.pathname==="/api/trips/availability")json={date:u.searchParams.get("date"),route:u.searchParams.get("route"),trips:withTrips?[{departureTime:"09:00",capacity:9,remainingSeats:2,tripStatus:"scheduled"},{departureTime:"11:00",capacity:9,remainingSeats:6,tripStatus:"scheduled"},{departureTime:"13:00",capacity:9,remainingSeats:0,tripStatus:"full"}]:[],unitFare:300000,mocChauZones:{}};
   else if(u.pathname==="/api/travel-weather"){
@@ -169,7 +170,7 @@ try{
   const {ctx,page,errors,requests}=await newPage({width:390,height:844},true);
   try{
    await page.goto(origin+"/#travel_plan",{waitUntil:"domcontentloaded"});
-   await page.getByRole("button",{name:"Content & Pose",exact:true}).waitFor({timeout:20000});
+   await page.getByRole("button",{name:"Nội dung",exact:true}).waitFor({timeout:20000});
    await page.getByRole("button",{name:"Lịch trình",exact:true}).last().click();
    await page.getByRole("button",{name:"+ Thêm ngày",exact:true}).click();
    await page.getByPlaceholder("Tên hoạt động...").fill("Hoạt động kiểm thử");
@@ -179,7 +180,11 @@ try{
    await page.getByRole("textbox",{name:"Tên điểm đến"}).fill("Điểm kiểm thử");
    await page.getByRole("button",{name:"Thêm điểm",exact:true}).click();
    await page.getByText("Điểm kiểm thử",{exact:true}).waitFor();
-   await page.getByRole("button",{name:"Content & Pose",exact:true}).click();
+   await page.evaluate(()=>localStorage.setItem("moc-chau-mini-world-trip-v1",JSON.stringify({ids:["test1","hidden"]})));
+   await page.getByRole("button",{name:"Nhập điểm đã chọn trên bản đồ",exact:true}).click();
+   await page.getByText("Điểm bản đồ kiểm thử",{exact:true}).waitFor();
+   assert.equal(await page.getByText("Không công khai",{exact:true}).count(),0);
+   await page.getByRole("button",{name:"Nội dung",exact:true}).click();
    await page.getByRole("textbox",{name:"Tên ý tưởng"}).fill("Ảnh kiểm thử");
    const data=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=20;c.height=20;const ctx=c.getContext("2d");ctx.fillRect(0,0,20,20);return c.toDataURL("image/png").split(",")[1]});
    await page.locator("#plan-photo-input").setInputFiles({name:"fixture.png",mimeType:"image/png",buffer:Buffer.from(data,"base64")});
@@ -187,13 +192,31 @@ try{
    await page.getByRole("img",{name:"Ảnh kiểm thử"}).waitFor();
    await page.waitForFunction(()=>{const img=document.querySelector('img[alt="Ảnh kiểm thử"]');return img?.complete&&img.naturalWidth>0});
    await page.reload({waitUntil:"domcontentloaded"});
-   await page.getByRole("button",{name:"Content & Pose",exact:true}).click();
+   await page.getByRole("button",{name:"Nội dung",exact:true}).click();
    await page.waitForFunction(()=>{const img=document.querySelector('img[alt="Ảnh kiểm thử"]');return img?.complete&&img.naturalWidth>0});
    const plan=await page.evaluate(()=>JSON.parse(localStorage.getItem("qt_moc_chau_demo_v3")).plan);
    assert.equal(plan.days.length,3);assert.equal(plan.days[0].items[0].title,"Hoạt động kiểm thử");assert.equal(plan.spots[0].name,"Điểm kiểm thử");assert.ok(plan.contentIdeas[0].photoId);assert.ok(!JSON.stringify(plan).includes("data:image"));
    await page.getByRole("button",{name:"Hôm nay",exact:true}).last().click();
    await page.getByRole("button",{name:/Vé xe QT Limousine/}).click();
    await page.locator("#booking-form").waitFor();
+   assert.ok(!requests.some(r=>r.method==="POST"&&r.path.startsWith("/api/bookings/")));
+   assert.deepEqual(errors,[]);
+  }finally{await ctx.close()}
+ });
+ await scenario("Explore 5.5 category entry, local favorites and catalog handoff",async()=>{
+  const {ctx,page,errors,requests}=await newPage({width:390,height:844});
+  try{
+   await page.goto(origin+"/?explore=food#explore",{waitUntil:"domcontentloaded"});
+   const results=page.locator("#explore-results");
+   await results.getByRole("heading",{name:/Ăn gì/}).waitFor({timeout:20000});
+   const card=results.locator("article").first();await card.waitFor();
+   await card.getByRole("button",{name:"Lưu yêu thích",exact:false}).click();
+   assert.equal(await card.getByRole("button",{name:/Đã lưu/}).count(),1);
+   await card.getByRole("button",{name:"+ Thêm lịch trình",exact:true}).click();
+   await page.getByRole("button",{name:"Lịch trình của tôi",exact:false}).first().click();
+   await page.getByRole("button",{name:"Lịch trình",exact:true}).last().click();
+   await page.getByRole("button",{name:"Điểm muốn đến",exact:true}).click();
+   await page.waitForFunction(()=>JSON.parse(localStorage.getItem("qt_moc_chau_demo_v3")||"{}").plan?.spots?.some(p=>p.sourceKey==="service:ec8"));
    assert.ok(!requests.some(r=>r.method==="POST"&&r.path.startsWith("/api/bookings/")));
    assert.deepEqual(errors,[]);
   }finally{await ctx.close()}
