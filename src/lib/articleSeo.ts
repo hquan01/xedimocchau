@@ -31,6 +31,7 @@ export function generatedArticleSlug(id:string,title:string){
 export function articleSeoFields(row:{id:string;title?:string;slug?:string;seoTitle?:string;metaDescription?:string;excerpt?:string;content?:string[]},previous?:{id:string;slug?:string}){
  // Preserve published addresses on ordinary edits; existing legacy ID URLs remain valid.
  const slug=previous?(validSlug(previous.slug)?previous.slug:SEO_ARTICLE_SLUGS[previous.id]||previous.id):SEO_ARTICLE_SLUGS[row.id]||(validSlug(row.slug)?row.slug:generatedArticleSlug(row.id,clean(row.title)));
- const paragraph=(row.content||[]).map(clean).find(p=>p&&!p.startsWith("#"))||"";
+ // Editorial drafts often store a heading and its paragraphs in one string.
+ const paragraph=(Array.isArray(row.content)?row.content:[]).flatMap(block=>typeof block==="string"?block.split(/\r?\n/):[]).map(clean).find(p=>p&&!p.startsWith("#"))||"";
  return {slug,seoTitle:clean(row.seoTitle)||excerpt(clean(row.title),65),metaDescription:clean(row.metaDescription)||excerpt(clean(row.excerpt)||paragraph,160)};
 }

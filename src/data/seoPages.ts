@@ -101,6 +101,8 @@ export const SEO_SERVICE_PAGES: SeoServicePage[] = [
     ],
     faqs: [
       { question: "Làm thế nào để xem giờ xe Hà Nội – Mộc Châu?", answer: "Chọn chiều tuyến và ngày khởi hành trên trang đặt vé. Các chuyến và khung giờ có thể đặt sẽ hiển thị theo dữ liệu hiện có của ngày đó." },
+      { question: "Giá vé xe Limousine Hà Nội – Mộc Châu là bao nhiêu?", answer: "Chọn ngày đi trong bảng tra cứu giá vé và giờ chạy trên trang này để xem giá cơ bản theo dữ liệu đặt xe. Kiểm tra phụ thu, khuyến mại và tổng tiền trước khi xác nhận." },
+      { question: "Nhà xe Limousine Mộc Châu đón và trả khách ở đâu?", answer: "Nhập điểm đón trả mong muốn trong form đặt vé. Nhà xe xác nhận khả năng phục vụ và phụ thu nếu có; không mặc định mọi địa chỉ đều được đón trả miễn phí." },
       { question: "Có thể đặt nhiều chỗ Limousine trong một đơn không?", answer: "Có. Hãy nhập đúng số chỗ cần đặt và kiểm tra số chỗ được ghi trên vé điện tử trước khi thanh toán." },
       { question: "Nếu cần đổi điểm đón hoặc giờ đi thì làm thế nào?", answer: "Dùng mã vé để liên hệ QT Limousine, cung cấp thông tin cần thay đổi và chờ nhà xe xác nhận khả năng điều chỉnh." }
     ]
