@@ -1,3 +1,4 @@
+import {businessAnalytics} from "../lib/businessAnalytics";
 import {normalizeMarketingAttribution,campaignSummary} from "../lib/marketingAttribution";
 import {inspectBackupEnvelope} from "./verifiedBackup";
 import {INITIAL_ARTICLES} from "../data/articles";
@@ -4216,6 +4217,12 @@ bookingRouter.post("/admin/moc-chau-zones", async (req: Request, res: Response) 
 // 3. FINANCIAL LEDGER, RECONCILIATION & DEBT MANAGEMENT ENDPOINTS
 // =========================================================================
 
+bookingRouter.get("/admin/analytics/business",async(req:Request,res:Response)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const days=Number(req.query.days);if(![7,30,90].includes(days))return res.status(400).json({error:"Khoảng thời gian không hợp lệ."});
+ const store=loadStoreFromDisk();res.set("Cache-Control","private, no-store");
+ return res.json(businessAnalytics(Object.values(store.bookings),store.transactions,days));
+});
 bookingRouter.get("/admin/marketing/campaigns",async(req:Request,res:Response)=>{
  const admin=await requireAdmin(req,res);if(!admin)return;
  const days=Number(req.query.days);if(![7,30,90].includes(days))return res.status(400).json({error:"Khoảng thời gian không hợp lệ."});

@@ -1,146 +1,28 @@
-import React from "react";
-import { TrendingUp, Users, Bus, Sparkles, ArrowUpRight, DollarSign, CheckCircle2, Calendar, Compass } from "lucide-react";
-import { Booking } from "../../types";
+import React,{useEffect,useState} from "react";
+import type {Booking} from "../../types";
+import {fetchBusinessAnalyticsApi} from "../../lib/bookingApi";
+import {csvCell} from "../../lib/smartBusiness";
 import SiteTrafficAnalytics from "./SiteTrafficAnalytics";
 import BookingConversionAnalytics from "./BookingConversionAnalytics";
-
-interface GrowthAnalyticsProps {
-  bookings: Booking[];
-}
-
-export default function GrowthAnalytics({ bookings }: GrowthAnalyticsProps) {
-  const totalBookings = bookings.length;
-  const completedBookings = bookings.filter(b => b.status === "completed" || b.status === "success").length;
-  const pendingBookings = bookings.filter(b => b.status === "pending").length;
-  const totalGrossRevenue = bookings
-    .filter(b => b.status === "completed" || b.status === "success")
-    .reduce((sum, b) => sum + (b.totalPrice || 0), 0);
-
-  const completionRate = totalBookings > 0 ? Math.round((completedBookings / totalBookings) * 100) : 0;
-
-  // Route breakdown
-  const hnToMc = bookings.filter(b => (b.routeSelection || "").includes("Hà Nội ➔ Mộc Châu") || (b.routeSelection || "").startsWith("Hà Nội")).length;
-  const mcToHn = bookings.filter(b => (b.routeSelection || "").includes("Mộc Châu ➔ Hà Nội") || (b.routeSelection || "").startsWith("Mộc Châu")).length;
-  const otherRoutes = Math.max(0, totalBookings - hnToMc - mcToHn);
-
-  return (
-    <div className="space-y-6 text-left">
-      <SiteTrafficAnalytics />
-      <BookingConversionAnalytics bookings={bookings}/>
-      {/* Top Banner */}
-      <div className="bg-white p-5 rounded-2xl border border-stone-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 shadow-xs">
-        <div>
-          <div className="flex items-center space-x-2">
-            <TrendingUp className="w-5 h-5 text-emerald-700" />
-            <h3 className="text-base font-black text-stone-900">Thống Kê Tăng Trưởng & Phân Tích Kinh Doanh</h3>
-          </div>
-          <p className="text-xs text-stone-500 mt-0.5">
-            Phần bên dưới thống kê đơn đặt xe và doanh thu; lưu lượng truy cập website được theo dõi riêng ở phía trên.
-          </p>
-        </div>
-
-        <div className="text-xs text-stone-500 font-mono bg-stone-50 px-3 py-1.5 rounded-xl border border-stone-200 self-start sm:self-auto">
-          Cập nhật: {new Date().toLocaleDateString("vi-VN")}
-        </div>
-      </div>
-
-      {/* 4 Core KPI cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
-          <div className="flex justify-between items-center text-stone-400">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Tổng đơn đặt xe</span>
-            <Bus className="w-4 h-4 text-emerald-600" />
-          </div>
-          <h4 className="text-3xl font-black text-stone-900 font-mono mt-2">{totalBookings} đơn</h4>
-          <div className="mt-2 text-xs text-emerald-700 font-medium flex items-center space-x-1">
-            <ArrowUpRight className="w-3.5 h-3.5" />
-            <span>Số đơn được ghi nhận trong hệ thống</span>
-          </div>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
-          <div className="flex justify-between items-center text-stone-400">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Giá trị đơn thành công</span>
-            <DollarSign className="w-4 h-4 text-amber-500" />
-          </div>
-          <h4 className="text-2xl font-black text-stone-900 font-mono mt-2">
-            {totalGrossRevenue.toLocaleString()} đ
-          </h4>
-          <span className="text-xs text-stone-500 block mt-2 font-sans">
-            Tổng giá trị đơn thành công; không đồng nghĩa số tiền thực thu
-          </span>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
-          <div className="flex justify-between items-center text-stone-400">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Tỷ lệ đơn hoàn tất</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-          </div>
-          <h4 className="text-3xl font-black text-emerald-700 font-mono mt-2">{completionRate}%</h4>
-          <span className="text-xs text-stone-500 block mt-2 font-sans">
-            {completedBookings}/{totalBookings} đơn thành công; không phải tỷ lệ chuyển đổi khách truy cập
-          </span>
-        </div>
-
-        <div className="bg-white p-5 rounded-2xl border border-stone-200 shadow-xs">
-          <div className="flex justify-between items-center text-stone-400">
-            <span className="text-[10px] font-bold uppercase tracking-wider">Đơn chờ gọi xác nhận</span>
-            <Sparkles className="w-4 h-4 text-amber-500" />
-          </div>
-          <h4 className="text-3xl font-black text-amber-600 font-mono mt-2">{pendingBookings} đơn</h4>
-          <span className="text-xs text-amber-700 font-bold block mt-2 font-sans">
-            Cần điều hành gọi điện xác nhận
-          </span>
-        </div>
-      </div>
-
-      {/* Route Distribution Progress Bars */}
-      <div className="bg-white p-6 rounded-3xl border border-stone-200 shadow-xs space-y-4">
-        <h4 className="font-black text-stone-900 text-sm">Cơ Cấu Chuyến Đi Theo Hướng Tuyến</h4>
-        
-        <div className="space-y-3 font-sans text-xs">
-          <div>
-            <div className="flex justify-between font-bold text-stone-700 mb-1">
-              <span>Hà Nội ➔ Mộc Châu (Chiều đi cao nguyên)</span>
-              <span className="font-mono">{hnToMc} đơn ({totalBookings > 0 ? Math.round((hnToMc / totalBookings) * 100) : 0}%)</span>
-            </div>
-            <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-emerald-600 rounded-full"
-                style={{ width: `${totalBookings > 0 ? (hnToMc / totalBookings) * 100 : 0}%` }}
-              />
-            </div>
-          </div>
-
-          <div>
-            <div className="flex justify-between font-bold text-stone-700 mb-1">
-              <span>Mộc Châu ➔ Hà Nội (Chiều về xuôi)</span>
-              <span className="font-mono">{mcToHn} đơn ({totalBookings > 0 ? Math.round((mcToHn / totalBookings) * 100) : 0}%)</span>
-            </div>
-            <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-teal-600 rounded-full"
-                style={{ width: `${totalBookings > 0 ? (mcToHn / totalBookings) * 100 : 0}%` }}
-              />
-            </div>
-          </div>
-
-          {otherRoutes > 0 && (
-            <div>
-              <div className="flex justify-between font-bold text-stone-700 mb-1">
-                <span>Tuyến Tỉnh khác ⇌ Mộc Châu (Ngoại tỉnh)</span>
-                <span className="font-mono">{otherRoutes} đơn ({Math.round((otherRoutes / (totalBookings || 1)) * 100)}%)</span>
-              </div>
-              <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-amber-500 rounded-full"
-                  style={{ width: `${(otherRoutes / (totalBookings || 1)) * 100}%` }}
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
+type Report=Awaited<ReturnType<typeof fetchBusinessAnalyticsApi>>;
+const fmt=(n:number)=>n.toLocaleString("vi-VN");
+const currency=(n:number)=>fmt(n)+"đ";
+const serviceLabels:Record<string,string>={limousine:"Limousine",shared_car:"Xe ghép",private_charter:"Bao xe riêng"};
+export default function GrowthAnalytics({bookings}:{bookings:Booking[]}){
+ const [days,setDays]=useState<7|30|90>(7),[report,setReport]=useState<Report|null>(null),[error,setError]=useState(""),[revision,setRevision]=useState(0),[showDaily,setShowDaily]=useState(false);
+ useEffect(()=>{let active=true;setReport(null);setError("");fetchBusinessAnalyticsApi(days).then(r=>{if(active)setReport(r)}).catch(e=>{if(active)setError(e instanceof Error?e.message:"Không tải được báo cáo.")});return()=>{active=false}},[days,revision]);
+ const exportCsv=()=>{if(!report)return;const rows=[["Ngày VN","Mã vé phát hành","Mã vé xác nhận / hoàn tất","Đã hoàn thành","Đã hủy","Vé ghế xác nhận","Xe riêng xác nhận","Yêu cầu bao xe chưa có vé","Giá trị vé xác nhận","Tiền thu","Tiền chi/hoàn","Tiền ròng","Số giao dịch"],...report.daily.map(d=>[d.day,d.orders,d.confirmed,d.completed,d.cancelled,d.seats,d.charters,d.quotes,d.confirmedValue,d.cashIn,d.cashOut,d.cashNet,d.transactions])];const url=URL.createObjectURL(new Blob(["\uFEFF",rows.map(r=>r.map(csvCell).join(",")).join("\r\n")],{type:"text/csv;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="bao-cao-kinh-doanh-"+report.start+"-"+report.end+".csv";document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);};
+ const curr=report?.current,prev=report?.previous;
+ const cards=curr&&prev?[
+ ["Mã vé đã phát hành",curr.orders,prev.orders,false],["Mã vé xác nhận / hoàn tất",curr.confirmed,prev.confirmed,false],["Vé ghế xác nhận",curr.seats,prev.seats,false],["Xe riêng xác nhận",curr.charters,prev.charters,false],["Giá trị vé xác nhận",curr.confirmedValue,prev.confirmedValue,true],["Tiền thu ròng theo sổ",curr.cashNet,prev.cashNet,true]
+ ] as const:[];
+ return <div className="space-y-5 text-left"><section className="rounded-2xl bg-white border p-4 space-y-4"><div className="flex flex-wrap justify-between items-start gap-2"><div><h3 className="font-black text-emerald-900 text-lg">Smart Analytics 4.3 · Kinh doanh</h3><p className="text-xs text-stone-600">Dữ liệu nhà xe thực tế. Mỗi vé là một bản ghi; khứ hồi tính từng chiều. Vé ghế và xe riêng tách biệt.</p></div><div className="flex flex-wrap gap-2">{([7,30,90] as const).map(d=><button key={d} type="button" aria-pressed={days===d} onClick={()=>setDays(d)} className={"min-h-[44px] border rounded-xl px-3 text-xs font-bold "+(days===d?"bg-emerald-900 text-white":"")}>{d} ngày</button>)}<button type="button" onClick={()=>setRevision(n=>n+1)} className="min-h-[44px] rounded-xl border px-3 text-xs font-bold">Làm mới</button><button type="button" disabled={!report} onClick={exportCsv} className="min-h-[44px] rounded-xl bg-emerald-900 text-white px-3 text-xs font-bold disabled:opacity-40">Xuất CSV</button></div></div>
+ {error?<p role="alert" className="bg-red-50 rounded-xl p-3 text-sm text-red-800">{error}</p>:!report||!curr||!prev?<p role="status" className="text-sm text-stone-600">Đang đọc dữ liệu thật…</p>:<>
+ <p className="text-xs text-stone-600">{report.start} – {report.end} · So sánh {report.previousStart} – {report.previousEnd}. Hôm nay chưa kết thúc. Số vé theo ngày tạo; dòng tiền theo ngày giao dịch; không ghép thành tỷ lệ chuyển đổi truy cập.</p>
+ <div className="grid grid-cols-2 xl:grid-cols-3 gap-2">{cards.map(([label,value,prior,cash])=><div key={label} className="rounded-xl bg-stone-50 border p-3 min-w-0"><p className="text-xs text-stone-600">{label}</p><b className="block text-lg font-black text-emerald-900 break-words">{cash?currency(value):fmt(value)}</b><p className="text-[11px] text-stone-600">Kỳ trước: {cash?currency(prior):fmt(prior)} · Chênh: {value-prior>0?"+":""}{cash?currency(value-prior):fmt(value-prior)}</p></div>)}</div>
+ <div className="grid sm:grid-cols-2 gap-2 text-xs"><div className="rounded-xl border p-3 space-y-1"><b>Trạng thái mã vé</b><p>Hoàn thành: {curr.completed} · Hủy: {curr.cancelled} · Không đến: {curr.noShow}</p><p>Chờ thanh toán: {curr.awaitingPayment} · Hết hạn giữ chỗ: {curr.expired} · Cần duyệt/xử lý: {curr.needsReview}</p><p>Yêu cầu bao xe chưa phát hành: {curr.quotes} · Bản ghi khác chưa có mã: {curr.other}</p></div><div className="rounded-xl border p-3 space-y-1"><b>Dòng tiền đã xác nhận</b><p>Thu: {currency(curr.cashIn)} · Chi/hoàn: {currency(curr.cashOut)}</p><p>{curr.transactions} giao dịch tiền mặt/chuyển khoản. Không tính bảo lưu, không suy đoán tiền từ giá vé. {curr.transactions===0?"Chưa có giao dịch ghi nhận trong kỳ.":""}</p><p>Không phải lợi nhuận; khoản tiền không liên kết được với vé xe bị loại riêng.</p></div></div>
+ <div className="grid lg:grid-cols-2 gap-3">{[["Tuyến đường",report.routes],["Loại dịch vụ",report.services]] .map(([title,items])=><div key={String(title)} className="border rounded-xl p-3 space-y-2"><h4 className="font-black text-sm">{String(title)}</h4>{(items as Report["routes"]).length?(items as Report["routes"]).map(r=><div key={r.label} className="border-b pb-2 text-xs"><b>{serviceLabels[r.label]||r.label}</b><p>{r.orders} mã vé · {r.confirmed} xác nhận · {r.seats} vé ghế · {r.charters} xe riêng</p><p>Giá trị xác nhận: {currency(r.confirmedValue)}</p></div>):<p className="text-xs text-stone-500">Chưa có dữ liệu trong kỳ.</p>}</div>)}</div>
+ <button type="button" aria-expanded={showDaily} onClick={()=>setShowDaily(v=>!v)} className="min-h-[44px] rounded-xl border px-3 text-xs font-bold">{showDaily?"Ẩn":"Hiện"} thống kê từng ngày</button>{showDaily&&<div className="overflow-x-auto"><table className="w-full text-xs whitespace-nowrap"><thead><tr>{["Ngày","Mã vé","Xác nhận","Vé ghế","Xe riêng","Tiền ròng"].map(h=><th key={h} className="p-2 text-left border-b">{h}</th>)}</tr></thead><tbody>{report.daily.map(d=><tr key={d.day} className="border-b"><td className="p-2">{d.day}</td><td className="p-2">{d.orders}</td><td className="p-2">{d.confirmed}</td><td className="p-2">{d.seats}</td><td className="p-2">{d.charters}</td><td className="p-2">{currency(d.cashNet)}</td></tr>)}</tbody></table></div>}
+ <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-1"><b>Chất lượng dữ liệu</b><p>Trùng bản ghi vé: {report.quality.duplicateBookings} · Ngày tạo không hợp lệ: {report.quality.invalidDates} · Mã vé chưa rõ số ghế: {curr.unknownSeatOrders} · Trạng thái chưa rõ: {curr.unknownStatus}</p><p>Giao dịch trùng: {report.quality.duplicateTransactions} · Giao dịch thiếu liên kết vé: {report.quality.unlinkedTransactions} · Ngày/số tiền không hợp lệ: {report.quality.invalidTransactions}. Không tự sửa/xóa dữ liệu nguồn.</p></div>
+ </>}</section><SiteTrafficAnalytics/><BookingConversionAnalytics bookings={bookings}/></div>;
 }

@@ -957,3 +957,5 @@ export function fetchVerifiedBackupsApi(){return apiJson<{snapshots:VerifiedBack
 export function createVerifiedBackupApi(){return apiJson<{snapshot:VerifiedBackupInfo}>("/api/admin/verified-backups",{method:"POST",body:JSON.stringify({confirm:true})},true);}
 
 export function fetchCampaignReportApi(days:7|30|90){return apiJson<ReturnType<typeof import("./marketingAttribution").campaignSummary>>("/api/admin/marketing/campaigns?days="+days,{},true);}
+
+export function fetchBusinessAnalyticsApi(days:7|30|90){return apiJson<ReturnType<typeof import("./businessAnalytics").businessAnalytics>>("/api/admin/analytics/business?days="+days,{},true);}

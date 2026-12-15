@@ -38,3 +38,12 @@ test("campaign cohort uses validated UTM, unique orders and confirmed net cash l
  assert.equal(normalizeMarketingAttribution({source:"facebook",campaign:"phone-0901234567"}),null);
  assert.equal(normalizeMarketingAttribution({source:"other",campaign:"a@example.com"}),null);
 });
+
+import {businessAnalytics} from "../src/lib/businessAnalytics.ts";
+test("business analytics separates orders, seats, charters, quotes and ledger by VN transaction date",()=>{
+ const now=Date.parse("2026-12-15T03:00:00Z"),b={id:"a",type:"limousine",ticketCode:"A",routeSelection:"HN_MC",bookingDate:"2026-12-14T18:00:00Z",status:"confirmed",seatCount:6,totalPrice:1800000};
+ const rows=[b,b,{...b,id:"c",type:"private_charter",seatCount:9},{...b,id:"q",type:"private_charter",ticketCode:undefined},{...b,id:"h",status:"cancelled"},{...b,id:"old",bookingDate:"2026-12-05T00:00:00Z",status:"success"},{...b,id:"unknown",seatCount:undefined},{...b,id:"bad",bookingDate:"invalid"}];
+ const tx={id:"t1",bookingId:"old",timestamp:"2026-12-14T18:30:00Z",status:"confirmed",method:"cash",signedAmount:300000};
+ const r=businessAnalytics(rows,[tx,tx,{...tx,id:"t2",signedAmount:-50000},{...tx,id:"t3",method:"reserved_credit"},{...tx,id:"t4",status:"reversed"},{...tx,id:"t5",bookingId:"missing"}],7,now);
+ assert.equal(r.current.orders,4);assert.equal(r.current.seats,6);assert.equal(r.current.charters,1);assert.equal(r.current.quotes,1);assert.equal(r.current.cancelled,1);assert.equal(r.current.unknownSeatOrders,1);assert.equal(r.previous.completed,0);assert.equal(r.previous.confirmed,1);assert.equal(r.current.cashNet,250000);assert.equal(r.daily.at(-1).cashNet,250000);assert.equal(r.quality.duplicateBookings,1);assert.equal(r.quality.invalidDates,1);assert.equal(r.quality.duplicateTransactions,1);assert.equal(r.quality.unlinkedTransactions,1);
+});
