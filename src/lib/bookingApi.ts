@@ -963,3 +963,5 @@ export function fetchBusinessAnalyticsApi(days:7|30|90){return apiJson<ReturnTyp
 export type SearchConsoleReport=Awaited<ReturnType<typeof import("../server/searchConsole").getSearchConsoleReport>>|{enabled:false;reason:string};
 export function fetchSearchConsoleReportApi(days:7|28|90){return apiJson<SearchConsoleReport>("/api/admin/search-console?days="+days,{},true);}
 export function submitSearchConsoleSitemapApi(){return apiJson<{submitted:boolean;sitemap:string}>("/api/admin/search-console/sitemap",{method:"POST"},true);}
+
+export function startSearchConsoleOAuthApi(){return apiJson<{url:string}>("/api/admin/search-console/oauth/start",{method:"POST"},true);}

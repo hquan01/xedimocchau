@@ -8,3 +8,6 @@
 
 ## Site traffic without Firebase
 Production Vercel Web Analytics is the traffic source; SEO HTML pages use its script. The legacy Firestore SPA tracker is disabled unless VITE_ENABLE_SITE_ANALYTICS=true. The daily ChatGPT task uses Vercel's read-only analytics tools, independently of Search Console. The administrator can open the Vercel dashboard from the website. Never equate Google referral attribution with verified organic traffic.
+
+## Owner OAuth (alternative to service account)
+Set Production GSC_CLIENT_ID, GSC_CLIENT_SECRET (sensitive), GSC_PROPERTY=https://xedimocchau.com/. Register exact redirect URI https://xedimocchau.com/api/admin/search-console/oauth/callback. Add only webmasters.readonly and the owner as test user. Deploy this version; sign in via the existing admin cookie, open SEO, click Kết nối Google and authorize. Refresh token is stored in a separate AES-GCM encrypted data record, not browser storage or source code. OAuth is read-only; sitemap submission remains manual. Revoke in Google account connections and reconnect if desired. External Testing refresh tokens can expire after seven days; publishing/verification may be needed for continued access. Do not expose credentials. Rotate any exposed secret before deployment.

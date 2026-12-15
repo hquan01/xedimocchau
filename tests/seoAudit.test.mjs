@@ -56,3 +56,14 @@ test("both dynamic SEO document shells and static SEO generator load traffic att
  const generated=await readFile(new URL("../scripts/generate-seo-pages.mjs",import.meta.url),"utf8");
  assert.ok(generated.includes('<script defer src="/seo-traffic.js"></script>'));
 });
+
+import {newOAuthState,validOAuthState,oauthAuthorizationUrl} from "../src/server/searchConsole.ts";
+test("OAuth state expires and binds to owner; read-only offline PKCE and fixed callback",()=>{
+ const now=Date.now(),state=newOAuthState("owner@example.com",now);
+ assert.ok(validOAuthState(state,state.nonce,"owner@example.com",now));
+ assert.equal(validOAuthState(state,state.nonce,"other@example.com",now),false);
+ assert.equal(validOAuthState(state,"x".repeat(43),"owner@example.com",now),false);
+ assert.equal(validOAuthState(state,state.nonce,"owner@example.com",now+600001),false);
+ const id=process.env.GSC_CLIENT_ID,secret=process.env.GSC_CLIENT_SECRET;
+ try{process.env.GSC_CLIENT_ID="test.apps.googleusercontent.com";process.env.GSC_CLIENT_SECRET="test-secret";const u=new URL(oauthAuthorizationUrl(state));assert.equal(u.origin,"https://accounts.google.com");assert.equal(u.searchParams.get("scope"),"https://www.googleapis.com/auth/webmasters.readonly");assert.equal(u.searchParams.get("access_type"),"offline");assert.equal(u.searchParams.get("code_challenge_method"),"S256");assert.equal(u.searchParams.get("redirect_uri"),"https://xedimocchau.com/api/admin/search-console/oauth/callback");assert.ok(!u.href.includes("test-secret"));assert.ok(!u.href.includes(state.verifier));}finally{if(id===undefined)delete process.env.GSC_CLIENT_ID;else process.env.GSC_CLIENT_ID=id;if(secret===undefined)delete process.env.GSC_CLIENT_SECRET;else process.env.GSC_CLIENT_SECRET=secret;}
+});

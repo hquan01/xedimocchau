@@ -1,5 +1,5 @@
 import {LOCAL_SEO_ORG,publicContentSeo,localSeoGraph} from "../lib/localSeo";
-import {getSearchConsoleReport,submitSearchConsoleSitemap,searchConsoleError} from "./searchConsole";
+import {getSearchConsoleReport,submitSearchConsoleSitemap,searchConsoleError,oauthConfigured,newOAuthState,validOAuthState,oauthAuthorizationUrl,exchangeOAuthCode,clearSearchConsoleCache} from "./searchConsole";
 import {businessAnalytics} from "../lib/businessAnalytics";
 import {normalizeMarketingAttribution,campaignSummary} from "../lib/marketingAttribution";
 import {inspectBackupEnvelope} from "./verifiedBackup";
@@ -78,6 +78,7 @@ import {
   type ReportPeriodFilter,
 } from "../lib/financialReconciliation";
 import {
+  parseCookies,
   hashAdminPassword,
   verifyScryptPassword,
   loadAdminAuthRecord,
@@ -538,7 +539,7 @@ function decodeCms(v:any):any{
 }
 function decodeCmsFields(fields:any):any{return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,decodeCms(v)]));}
 async function cmsFileRequest(name:string,method:"GET"|"PUT",body?:any){
- if(!/^(site|community|articles|destinations|cms_image_[a-f0-9]{64})$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
+ if(!/^(site|community|articles|destinations|cms_image_[a-f0-9]{64}|private_gsc_oauth_v1)$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
  const cfg=getGitHubStoreConfig();
  const url="https://api.github.com/repos/"+cfg.repo+"/contents/github-data/cms-v2/"+name+".json"+(method==="GET"?"?ref="+encodeURIComponent(cfg.branch):"");
  return fetch(url,{method,headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"QT-CMS"},signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{})});
@@ -2799,10 +2800,45 @@ bookingRouter.get("/map/seo-sitemap",async(req,res)=>{
   return res.set("Cache-Control",complete?"public, max-age=0, s-maxage=60":"no-store").type("application/xml").send(xml);
  }catch{return res.status(503).set("Cache-Control","no-store").send("Sitemap temporarily unavailable");}
 });
+// Dedicated encrypted OAuth credential record. Not reachable through any public CMS endpoint.
+const GSC_OAUTH_FILE="private_gsc_oauth_v1",GSC_STATE_COOKIE="qt_gsc_oauth_state";
+const gscCookieOptions={httpOnly:true,secure:true,sameSite:"lax" as const,path:"/api/admin/search-console/oauth"};
+async function readGscRefresh(){
+ try{const file=await readCmsFile(GSC_OAUTH_FILE);return typeof file?.data?.refreshToken==="string"&&file.data.clientId===process.env.GSC_CLIENT_ID?.trim()?file.data.refreshToken:null;}
+ catch{throw Error("oauth-storage");}
+}
+async function gscOwner(req:Request,res:Response){
+ const admin=await requireAdmin(req,res);if(!admin)return null;
+ if(!admin.viaAdminCookie||!OWNER_EMAILS.includes(String(admin.email||"").toLowerCase())){res.status(403).json({error:"Hãy đăng nhập bằng tài khoản chủ sở hữu qua phiên quản trị website."});return null;}
+ return String(admin.email).toLowerCase();
+}
+bookingRouter.post("/admin/search-console/oauth/start",async(req,res)=>{
+ res.set({"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer"});
+ if(process.env.VERCEL_ENV!=="production"||req.get("origin")!=="https://xedimocchau.com")return res.status(403).json({error:"Chỉ kết nối từ website chính thức."});
+ const owner=await gscOwner(req,res);if(!owner)return;
+ try{const state=newOAuthState(owner);const url=oauthAuthorizationUrl(state);res.cookie(GSC_STATE_COOKIE,Buffer.from(cmsEncrypt(state),"utf8").toString("base64url"),{...gscCookieOptions,maxAge:600000});return res.json({url});}
+ catch{return res.status(503).json({error:"Chưa cấu hình OAuth hoặc kho bảo mật."});}
+});
+bookingRouter.get("/admin/search-console/oauth/callback",async(req,res)=>{
+ res.set({"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow"});
+ if(process.env.VERCEL_ENV!=="production")return res.status(403).end();
+ const owner=await gscOwner(req,res);if(!owner)return;
+ const raw=parseCookies(req)[GSC_STATE_COOKIE];res.clearCookie(GSC_STATE_COOKIE,gscCookieOptions);
+ const redirect=(result:string)=>res.redirect(303,"/admin?gsc="+encodeURIComponent(result));
+ try{
+  const state=raw&&raw.length<4096?cmsDecrypt(Buffer.from(raw,"base64url").toString("utf8")):null;
+  if(!validOAuthState(state,req.query.state,owner))return redirect("oauth-invalid-state");
+  if(req.query.error||typeof req.query.code!=="string")return redirect("cancelled");
+  const token=await exchangeOAuthCode(req.query.code,state);
+  const current=await readCmsFile(GSC_OAUTH_FILE);
+  await writeCmsFile(GSC_OAUTH_FILE,{refreshToken:token,clientId:process.env.GSC_CLIENT_ID?.trim(),connectedAt:new Date().toISOString()},current?.sha);
+  clearSearchConsoleCache();return redirect("connected");
+ }catch(e){return redirect(searchConsoleError(e));}
+});
 bookingRouter.get("/admin/search-console",async(req,res)=>{
  res.set("Cache-Control","private, no-store");if(!await requireAdmin(req,res))return;
  const days=Number(req.query.days);if(days!==7&&days!==28&&days!==90)return res.status(400).json({error:"Khoảng thời gian không hợp lệ."});
- try{return res.json(await getSearchConsoleReport(days));}catch(e){return res.json({enabled:false,reason:searchConsoleError(e)});}
+ try{return res.json(await getSearchConsoleReport(days,readGscRefresh));}catch(e){return res.json({enabled:false,reason:searchConsoleError(e)});}
 });
 bookingRouter.post("/admin/search-console/sitemap",async(req,res)=>{
  res.set("Cache-Control","private, no-store");if(!await requireAdmin(req,res))return;

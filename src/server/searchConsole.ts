@@ -1,4 +1,4 @@
-import {createSign} from "node:crypto";
+import {createSign,createHash,randomBytes,timingSafeEqual} from "node:crypto";
 const ROOT="https://www.googleapis.com/webmasters/v3/sites/";
 const SITEMAP="https://xedimocchau.com/sitemap.xml";
 const PT="America/Los_Angeles";
@@ -42,28 +42,30 @@ async function query(token:string,site:string,startDate:string,endDate:string,di
  const r=await google(ROOT+encodeURIComponent(site)+"/searchAnalytics/query",token,{method:"POST",body:JSON.stringify({startDate,endDate,type:"web",dataState:"final",dimensions,rowLimit})});
  const data=await r.json() as GscResult;return Array.isArray(data.rows)?data.rows:[];
 }
-async function fetchReport(days:7|28|90){
- const credential=credentials(),range=searchConsoleRange(days);
- if(!credential)return {enabled:false as const,reason:"not-configured",...range};
- const site=property(),token=await accessToken(credential);
+async function fetchReport(days:7|28|90,loadRefresh?:()=>Promise<string|null>){
+ const range=searchConsoleRange(days),oauth=oauthConfigured();
+ const credential=oauth?null:credentials();
+ const refresh=oauth&&loadRefresh?await loadRefresh():null;
+ if(!credential&&!refresh)return {enabled:false as const,reason:oauth?"oauth-connect-required":"not-configured",...range};
+ const site=property(),token=refresh?await refreshOAuthToken(refresh):await accessToken(credential!);
  const [total,prior,keywords,oldKeywords,daily,sitemap]=await Promise.all([
   query(token,site,range.start,range.end,[],1),query(token,site,range.previousStart,range.previousEnd,[],1),
   query(token,site,range.start,range.end,["query"],1000),query(token,site,range.previousStart,range.previousEnd,["query"],1000),
   query(token,site,range.start,range.end,["date"],100),
   google(ROOT+encodeURIComponent(site)+"/sitemaps/"+encodeURIComponent(SITEMAP),token).then(r=>r.json()).then(s=>({status:"submitted",lastSubmitted:s.lastSubmitted||null,lastDownloaded:s.lastDownloaded||null,errors:Number(s.errors)||0,warnings:Number(s.warnings)||0,isPending:s.isPending===true})).catch(e=>({status:e instanceof Error&&e.message==="google-not-found"?"not-found":"unavailable"}))
  ]);
- return {enabled:true as const,property:site,...range,generatedAt:new Date().toISOString(),totals:searchConsoleMetrics(total[0]),previous:searchConsoleMetrics(prior[0]),keywords:mergeKeywordRanks(keywords,oldKeywords),daily:daily.filter(r=>r.keys?.[0]).map(r=>({day:r.keys![0],...searchConsoleMetrics(r)})),sitemap,allowSubmit:process.env.GSC_ALLOW_SITEMAP_SUBMIT==="true",limit:1000};
+ return {enabled:true as const,property:site,...range,generatedAt:new Date().toISOString(),totals:searchConsoleMetrics(total[0]),previous:searchConsoleMetrics(prior[0]),keywords:mergeKeywordRanks(keywords,oldKeywords),daily:daily.filter(r=>r.keys?.[0]).map(r=>({day:r.keys![0],...searchConsoleMetrics(r)})),sitemap,allowSubmit:!oauth&&process.env.GSC_ALLOW_SITEMAP_SUBMIT==="true",limit:1000};
 }
 type Report=Awaited<ReturnType<typeof fetchReport>>;
 const cache=new Map<number,{until:number;report:Report}>(),pending=new Map<number,Promise<Report>>();
-export async function getSearchConsoleReport(days:7|28|90){
+export async function getSearchConsoleReport(days:7|28|90,loadRefresh?:()=>Promise<string|null>){
  const existing=cache.get(days);if(existing&&existing.until>Date.now())return existing.report;
  const inFlight=pending.get(days);if(inFlight)return inFlight;
- const promise=fetchReport(days).then(report=>{if(report.enabled)cache.set(days,{until:Date.now()+6*3600000,report});return report;}).finally(()=>pending.delete(days));
+ const promise=fetchReport(days,loadRefresh).then(report=>{if(report.enabled)cache.set(days,{until:Date.now()+6*3600000,report});return report;}).finally(()=>pending.delete(days));
  pending.set(days,promise);return promise;
 }
 export async function submitSearchConsoleSitemap(){
- if(process.env.GSC_ALLOW_SITEMAP_SUBMIT!=="true")throw Error("submit-disabled");
+ if(oauthConfigured()||process.env.GSC_ALLOW_SITEMAP_SUBMIT!=="true")throw Error("submit-disabled");
  const credential=credentials();if(!credential)throw Error("not-configured");
  const site=property(),token=await accessToken(credential,true);
  await google(ROOT+encodeURIComponent(site)+"/sitemaps/"+encodeURIComponent(SITEMAP),token,{method:"PUT"});
@@ -71,5 +73,47 @@ export async function submitSearchConsoleSitemap(){
 }
 export function searchConsoleError(e:unknown){
  const code=e instanceof Error?e.message:"";
- return ["invalid-credentials","invalid-property","google-auth-failed","google-permission","google-quota","google-unavailable","google-not-found","submit-disabled","not-configured"].includes(code)?code:"temporarily-unavailable";
+ return ["invalid-credentials","invalid-property","google-auth-failed","google-permission","google-quota","google-unavailable","google-not-found","submit-disabled","not-configured","oauth-connect-required","oauth-expired","oauth-invalid-scope","oauth-invalid-state","oauth-no-refresh","oauth-storage"].includes(code)?code:"temporarily-unavailable";
 }
+
+const OAUTH_REDIRECT="https://xedimocchau.com/api/admin/search-console/oauth/callback";
+const READ_SCOPE="https://www.googleapis.com/auth/webmasters.readonly";
+export function oauthConfigured(){return !!(process.env.GSC_CLIENT_ID?.trim()&&process.env.GSC_CLIENT_SECRET?.trim());}
+function oauthClient(){
+ const id=process.env.GSC_CLIENT_ID?.trim(),secret=process.env.GSC_CLIENT_SECRET?.trim();
+ if(!id||!secret||!id.endsWith(".apps.googleusercontent.com"))throw Error("not-configured");
+ return {client_id:id,client_secret:secret};
+}
+export type OAuthState={nonce:string;verifier:string;owner:string;expiresAt:number};
+export function newOAuthState(owner:string,now=Date.now()):OAuthState{
+ return {nonce:randomBytes(32).toString("base64url"),verifier:randomBytes(48).toString("base64url"),owner,expiresAt:now+600000};
+}
+export function validOAuthState(value:unknown,nonce:unknown,owner:string,now=Date.now()):value is OAuthState{
+ if(!value||typeof value!=="object"||typeof nonce!=="string"||!owner)return false;
+ const v=value as OAuthState;
+ return typeof v.nonce==="string"&&v.nonce.length===43&&nonce.length===43&&timingSafeEqual(Buffer.from(v.nonce),Buffer.from(nonce))&&typeof v.verifier==="string"&&/^[A-Za-z0-9_-]{43,128}$/.test(v.verifier)&&v.owner===owner&&Number.isFinite(v.expiresAt)&&v.expiresAt>now&&v.expiresAt<=now+600000;
+}
+export function oauthAuthorizationUrl(state:OAuthState){
+ const {client_id}=oauthClient();
+ return "https://accounts.google.com/o/oauth2/v2/auth?"+new URLSearchParams({client_id,redirect_uri:OAUTH_REDIRECT,response_type:"code",scope:READ_SCOPE,access_type:"offline",prompt:"consent",state:state.nonce,code_challenge:createHash("sha256").update(state.verifier).digest("base64url"),code_challenge_method:"S256",login_hint:state.owner}).toString();
+}
+async function oauthExchange(params:Record<string,string>){
+ const r=await fetch("https://oauth2.googleapis.com/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({...oauthClient(),...params}),signal:AbortSignal.timeout(10000)});
+ const data=await r.json().catch(()=>({}));
+ if(!r.ok)throw Error(data.error==="invalid_grant"?"oauth-expired":"google-auth-failed");
+ if(typeof data.access_token!=="string"||!data.access_token)throw Error("google-auth-failed");
+ if(typeof data.scope==="string"&&!data.scope.split(/\s+/).includes(READ_SCOPE))throw Error("oauth-invalid-scope");
+ return data as {access_token:string;refresh_token?:string;scope?:string};
+}
+export async function exchangeOAuthCode(code:string,state:OAuthState){
+ if(!code||code.length>4096)throw Error("oauth-invalid-state");
+ const result=await oauthExchange({code,code_verifier:state.verifier,grant_type:"authorization_code",redirect_uri:OAUTH_REDIRECT});
+ if(!result.refresh_token)throw Error("oauth-no-refresh");
+ if(typeof result.scope!=="string"||!result.scope.split(/\s+/).includes(READ_SCOPE))throw Error("oauth-invalid-scope");
+ const response=await google(ROOT+encodeURIComponent(property()),result.access_token);
+ const site=await response.json();
+ if(site.siteUrl!==property()||site.permissionLevel==="siteUnverifiedUser")throw Error("google-permission");
+ return result.refresh_token;
+}
+async function refreshOAuthToken(refresh_token:string){return (await oauthExchange({refresh_token,grant_type:"refresh_token"})).access_token;}
+export function clearSearchConsoleCache(){cache.clear();}
