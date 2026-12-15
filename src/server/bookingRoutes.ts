@@ -11,6 +11,8 @@ import {INITIAL_DESTINATIONS} from "../data/destinations";
 import {INITIAL_ECOSYSTEM} from "../data/ecosystem";
 import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import {SEO_ARTICLE_SLUGS,articleSeoFields} from "../lib/articleSeo";
+import {renderArticleStory} from "../lib/articleStoryHtml";
+import {selectRelatedArticles} from "../lib/relatedArticleSeo";
 import {safeSearchHref,type TravelSearchItem} from "../lib/travelSearch";
 import {auditSeoEntries,uniqueSitemapEntries,type SeoAuditEntry} from "../lib/seoAudit";
 import {isFutureTripTime,validTripDay} from "../lib/bookingDraft";
@@ -2946,8 +2948,8 @@ bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
     ...(published?{datePublished:published}:{}),...(modified?{dateModified:modified}:{})},
    seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:"Cẩm nang du lịch",url:seoBase+"/cam-nang"},{name:a.title,url:canonical}])
   ]};
-  const body=a.content.filter((p:any)=>typeof p==="string").map((p:string)=>p.startsWith("### ")? "<h3>"+seoEscape(p.slice(4))+"</h3>":p.startsWith("## ")? "<h2>"+seoEscape(p.slice(3))+"</h2>":"<p>"+seoEscape(p)+"</p>").join("");
-  const related=articles.filter(x=>x.id!==a.id).sort((x,y)=>Number(y.category===a.category)-Number(x.category===a.category)).slice(0,4).map(x=>'<li><a href="/cam-nang/'+seoEscape(seoSlug(x))+'">'+seoEscape(x.title)+'</a></li>').join("");
+  const {body,toc}=renderArticleStory(a.content);
+  const related=selectRelatedArticles(a,articles,seoSlug,4).map(x=>'<li><a href="/cam-nang/'+seoEscape(seoSlug(x))+'">'+seoEscape(x.title)+'</a></li>').join("");
   const publishedLabel=a.date?'<p class="meta">Ngày đăng: '+seoEscape(a.date)+'</p>':"";
   const html='<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
    '<title>'+seoEscape(title)+'</title><meta name="description" content="'+seoEscape(desc)+'"><meta name="robots" content="index,follow,max-image-preview:large">'+
@@ -2957,10 +2959,10 @@ bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
    '<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="'+seoEscape(title)+'"><meta name="twitter:description" content="'+seoEscape(desc)+'"><meta name="twitter:image" content="'+seoEscape(image)+'">'+
    (published?'<meta property="article:published_time" content="'+published+'">':"")+(modified?'<meta property="article:modified_time" content="'+modified+'">':"")+
    '<script type="application/ld+json">'+JSON.stringify(graph).replace(/</g,"\\u003c")+'</script>'+
-   '<style>body{font:17px/1.7 system-ui;color:#17382b;background:#f4f8f4;margin:0}header{background:#fff;padding:14px 20px;border-bottom:1px solid #e2eee5}header a{margin-right:14px;color:#075b42;text-decoration:none;font-weight:700}main{max-width:900px;margin:24px auto;padding:clamp(18px,4vw,36px);background:white;border-radius:18px}img{max-width:100%;height:auto;border-radius:12px}a{color:#075b42}h1{line-height:1.3}h2{margin-top:28px}p{overflow-wrap:anywhere;white-space:pre-line}.meta{font-size:13px;color:#65776b}.cta{display:inline-block;background:#064e3b;color:white;padding:12px 20px;border-radius:12px;text-decoration:none;font-weight:700}.related{background:#f4f8f4;padding:16px;border-radius:12px}@media(max-width:600px){main{margin:12px}}</style><script defer src="/seo-traffic.js"></script></head><body>'+
+   '<style>body{font:17px/1.7 system-ui;color:#17382b;background:#f4f8f4;margin:0}header{background:#fff;padding:14px 20px;border-bottom:1px solid #e2eee5}header a{margin-right:14px;color:#075b42;text-decoration:none;font-weight:700}main{max-width:900px;margin:24px auto;padding:clamp(18px,4vw,36px);background:white;border-radius:18px}img{max-width:100%;height:auto;border-radius:12px}a{color:#075b42}h1{line-height:1.3}h2{margin-top:28px}p{overflow-wrap:anywhere;white-space:pre-line}.meta{font-size:13px;color:#65776b}.cta{display:inline-block;background:#064e3b;color:white;padding:12px 20px;border-radius:12px;text-decoration:none;font-weight:700}.related{background:#f4f8f4;padding:16px;border-radius:12px}.article-toc{background:#f4f8f4;padding:16px;border-radius:12px;margin:20px 0}.article-toc summary{cursor:pointer;font-weight:700}.article-toc .toc-sub{margin-left:1em}@media(max-width:600px){main{margin:12px}}</style><script defer src="/seo-traffic.js"></script></head><body>'+
    '<header><a href="/">Trang chủ</a> · <a href="/cam-nang">Cẩm nang du lịch</a> · <a href="/dich-vu">Dịch vụ xe</a></header><main><nav class="meta" aria-label="Đường dẫn"><a href="/">Trang chủ</a> › <a href="/cam-nang">Cẩm nang du lịch</a> › '+seoEscape(a.title)+'</nav>'+
-   '<article><h1>'+seoEscape(a.title)+'</h1>'+publishedLabel+'<p class="lead">'+seoEscape(a.excerpt)+'</p><img src="'+seoEscape(image)+'" alt="'+seoEscape(a.imageAlt||a.title)+'" fetchpriority="high">'+body+
-   '<p><a class="cta" href="/#booking">Kiểm tra lịch xe và đặt vé</a> · <a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xem dịch vụ Limousine</a> · <a href="/dich-vu/xe-ghep-ha-noi-moc-chau">Xe ghép</a> · <a href="/dich-vu/bao-xe-rieng-ha-noi-moc-chau">Bao xe riêng</a></p><h2>Bài viết liên quan</h2><ul>'+related+'</ul><p><a href="/cam-nang">Xem toàn bộ cẩm nang du lịch Mộc Châu</a></p></article></main></body></html>';
+   '<article><h1>'+seoEscape(a.title)+'</h1>'+publishedLabel+'<p class="lead">'+seoEscape(a.excerpt)+'</p><img src="'+seoEscape(image)+'" alt="'+seoEscape(a.imageAlt||a.title)+'" fetchpriority="high">'+toc+body+
+   '<p><a class="cta" href="/#booking">Kiểm tra lịch xe và đặt vé</a> · <a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xem dịch vụ Limousine</a> · <a href="/dich-vu/xe-ghep-ha-noi-moc-chau">Xe ghép</a> · <a href="/dich-vu/bao-xe-rieng-ha-noi-moc-chau">Bao xe riêng</a></p>'+(related?'<h2>Bài viết liên quan</h2><ul>'+related+'</ul>':'')+'<p><a href="/lap-lich-trinh-moc-chau">Lập lịch trình riêng</a></p><p><a href="/cam-nang">Xem toàn bộ cẩm nang du lịch Mộc Châu</a></p></article></main></body></html>';
   return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(html);
  }catch{return res.status(503).set("Cache-Control","no-store").send("Article temporarily unavailable");}
 });

@@ -3,6 +3,7 @@
 export function publicSeoApiPath(path:string):string|null{
  if(path==="/sitemap.xml"||path==="/sitemap-content.xml")return "/api/map/seo-sitemap";
  if(path==="/cam-nang"||path==="/cam-nang/")return "/api/map/seo-category/guides";
+ if(path==="/dich-vu"||path==="/dich-vu/")return "/api/map/seo-category/services";
  if(path==="/dia-diem-ban-do"||path==="/dia-diem-ban-do/")return "/api/map/seo-places";
  const guide=/^\/cam-nang\/([^/?#]+)\/?$/.exec(path);
  if(guide)return "/api/map/seo-article/"+guide[1];
