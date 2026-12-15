@@ -13,15 +13,24 @@ export default function App() {
   const [role,setRole] = React.useState("guest");
   React.useEffect(() => {
     let alive = true;
+    let pending = false;
+    let refreshAgain = false;
     const refresh = async () => {
+      if (!alive) return;
+      if (pending) { refreshAgain = true; return; }
+      pending = true;
       try {
         const result = await fetchAdminAuthStatusApi();
         if (alive) setRole(result.authenticated ? "admin" : auth.currentUser ? "member" : "guest");
       } catch { if (alive) setRole(auth.currentUser ? "member" : "guest"); }
+      finally {
+        pending = false;
+        if (alive && refreshAgain) { refreshAgain = false; void refresh(); }
+      }
     };
     const unsub = onAuthStateChanged(auth, () => { void refresh(); });
     void refresh();
-    const timer = window.setInterval(refresh, 20000);
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 20000);
     window.addEventListener("focus",refresh);
     return () => {alive=false;unsub();window.clearInterval(timer);window.removeEventListener("focus",refresh);};
   },[]);
