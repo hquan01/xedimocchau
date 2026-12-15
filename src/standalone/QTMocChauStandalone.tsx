@@ -22,7 +22,7 @@ import {INITIAL_DESTINATIONS} from '../data/destinations';
 import {useManagedContent} from '../lib/managedContent';
 const CharterQuoteActions = lazy(() => import('../components/CharterQuoteActions'));
 import {externalBannerUrl} from '../lib/publicMedia';
-import TravelWeatherCard from '../components/TravelWeatherCard';
+const TravelWeatherCard=lazy(()=>import('../components/TravelWeatherCard'));
 import {TravelFooter,QuickContact} from '../components/TravelContact';
 import type {ServiceKind} from '../lib/serviceRequests';
 import type { EndpointSelection } from '../lib/surcharge';
@@ -1471,7 +1471,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
               {[{title:"Hà Nội → Mộc Châu",sub:"Limousine",url:"/dich-vu/xe-limousine-ha-noi-moc-chau",icon:Bus},{title:"Mộc Châu → Hà Nội",sub:"Limousine",url:"/dich-vu/xe-limousine-moc-chau-ha-noi",icon:Bus},{title:"Xe ghép",sub:"Hà Nội – Mộc Châu",url:"/dich-vu/xe-ghep-ha-noi-moc-chau",icon:Ticket},{title:"Bao xe riêng",sub:"Theo lịch trình",url:"/dich-vu/bao-xe-rieng-ha-noi-moc-chau",icon:ShieldCheck}].map(item=><a key={item.url} href={item.url} className="flex items-center gap-2 min-h-[56px] rounded-xl border border-emerald-100 bg-emerald-50/60 px-2.5 py-2 hover:bg-emerald-100 focus-visible:ring-2 focus-visible:ring-emerald-700"><item.icon size={19} className="shrink-0 text-emerald-800"/><span className="min-w-0"><span className="block text-xs sm:text-sm font-bold text-emerald-950 leading-tight">{item.title}</span><span className="block text-[10px] sm:text-xs text-stone-600 mt-0.5">{item.sub}</span></span></a>)}
             </nav>
           </section>
-          <div id="home-weather" className="scroll-mt-20"><TravelWeatherCard/></div>
+          <div id="home-weather" className="scroll-mt-20"><Suspense fallback={<div role="status" className="rounded-2xl border bg-white p-4 text-xs text-stone-600">Đang tải dự báo thời tiết…</div>}><TravelWeatherCard/></Suspense></div>
           <GuideLibrary onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>
           <section className="border-t border-emerald-100 pt-4 pb-2 text-sm text-stone-600 space-y-2"><h2 className="font-bold text-emerald-950">Đồng hành cùng QT Limousine</h2><p>QT Limousine phục vụ tuyến Hà Nội – Mộc Châu và chiều ngược lại. Chọn Limousine, xe ghép hoặc gửi yêu cầu bao xe riêng; kiểm tra giá, giờ chạy và điểm đón trả trước khi xác nhận.</p><nav aria-label="Khám phá và lập lịch trình" className="flex flex-wrap gap-x-4 gap-y-2 text-emerald-800 font-medium"><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/dia-diem-ban-do">Địa điểm trên bản đồ</a><a href="/cam-nang">Cẩm nang du lịch</a><a href="/dich-vu">Dịch vụ xe</a><a href="/dia-diem-du-lich">Điểm đến</a><a href="/luu-tru">Lưu trú</a><a href="/kham-pha/destinations">Điểm đến mới</a><a href="/kham-pha/explore">Dịch vụ &amp; đối tác</a></nav></section>
         </main>
