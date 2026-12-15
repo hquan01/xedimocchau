@@ -172,11 +172,11 @@ export default function TripOperationsPanel({
     const bookedTimes = bookings
       .filter(
         (b) =>
-          b.type === "limousine" && b.travelDate === selectedDate &&
+          b.type === "limousine" && !b.adminArchivedAt && bookingDay(b.travelDate) === selectedDate &&
           normalizeRouteCanon(b.routeSelection) === selectedRoute &&
-          b.departureTime
+          bookingTime(b.departureTime)
       )
-      .map((b) => b.departureTime as string);
+      .map((b) => bookingTime(b.departureTime));
     return Array.from(new Set([...base, ...bookedTimes])).sort();
   }, [selectedDate, selectedRoute, limousineConfig, bookings]);
 
@@ -190,11 +190,12 @@ export default function TripOperationsPanel({
   const activeTripOp = tripOps[activeTripKey];
 
   const tripBookings = useMemo(() => {
+    const seen = new Set<string>();
     return bookings.filter(
       (b) =>
-        b.type === "limousine" && !b.adminArchivedAt && bookingDay(b.travelDate) === selectedDate &&
+        b.type === "limousine" && !b.adminArchivedAt && b.id && !seen.has(b.id) && bookingDay(b.travelDate) === selectedDate &&
         normalizeRouteCanon(b.routeSelection) === selectedRoute &&
-        bookingTime(b.departureTime) === selectedTime
+        bookingTime(b.departureTime) === selectedTime && !!seen.add(b.id)
     );
   }, [bookings, selectedDate, selectedRoute, selectedTime]);
 
@@ -236,6 +237,9 @@ export default function TripOperationsPanel({
     return { capacity, confirmedSeats, heldSeats, remainingSeats, overCapacity: Math.max(0,confirmedSeats+heldSeats-capacity), unknownSeats:tripBookings.filter(b=>(isConfirmedOrCompleted(b.status)||isHoldingSeats(b,now))&&!bookedSeats(b)).length };
   }, [tripBookings, dispatchCapacity]);
 
+  // Suggest only from configured, visible fleet; no automatic assignment or save.
+  const suggestedVehicles = vehicles.filter(v=>!v.isHidden && Number.isInteger(v.capacity) && v.capacity>0 && v.capacity>=seatStats.confirmedSeats+seatStats.heldSeats && !Object.entries(tripOps).some(([key,op])=>key!==activeTripKey && op.tripStatus!=="cancelled" && bookingDay(op.travelDate)===selectedDate && bookingTime(op.departureTime)===selectedTime && op.vehicleId===v.id)).sort((a,b)=>a.capacity-b.capacity||a.id.localeCompare(b.id));
+  const suggestVehicle=()=>{const v=suggestedVehicles[0];if(!v||seatStats.unknownSeats)return;setDispatchVehicleId(v.id);setDispatchCapacity(v.capacity);setDispatchError("");showToast("Đã điền xe gợi ý. Kiểm tra lịch xe và tài xế trước khi lưu.");};
   const handleSaveTripConfig = async () => {
     if (busyAction) return;
     if (!Number.isInteger(dispatchCapacity)||dispatchCapacity<1||dispatchCapacity>45) {setDispatchError("Sức chứa phải là số nguyên từ 1 đến 45.");return;}
@@ -822,6 +826,7 @@ export default function TripOperationsPanel({
           </p>
         </div>
 
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-2"><p className="font-bold text-xs text-emerald-900">Gợi ý xe theo số ghế đã xác nhận và đang giữ</p><p className="text-xs text-stone-700">{seatStats.unknownSeats?"Cần bổ sung số ghế trước khi gợi ý.":suggestedVehicles.length?`${suggestedVehicles[0].model} · ${suggestedVehicles[0].plate} · ${suggestedVehicles[0].capacity} ghế`:"Chưa có xe phù hợp trong danh mục."}</p><p className="text-[11px] text-stone-600">Loại xe ẩn và xe đã phân công cùng giờ. Không xác nhận xe rảnh giữa các giờ khác nhau; điều hành viên phải kiểm tra thời gian di chuyển, tài xế và lưu thủ công.</p><button type="button" disabled={busyAction||!!seatStats.unknownSeats||!suggestedVehicles.length} onClick={suggestVehicle} className="min-h-[44px] px-3 rounded-xl bg-emerald-900 text-white text-xs font-bold disabled:opacity-50">Dùng xe gợi ý</button></div>
         {/* Passenger Manifest List */}
         {tripBookings.length === 0 ? (
           <div className="p-8 text-center border border-dashed border-stone-200 rounded-2xl text-xs text-stone-500">
