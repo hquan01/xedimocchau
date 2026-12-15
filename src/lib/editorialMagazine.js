@@ -15,7 +15,7 @@ const aliases=new Map([
  ["an gi","an-gi"],["am thuc","an-gi"],["choi gi","choi-gi"],["diem check in","choi-gi"],["san hoa thoi tiet","choi-gi"],["san may","choi-gi"],["mua hoa","choi-gi"],["o dau","o-dau"],["luu tru","o-dau"],["di bang gi","di-bang-gi"],["dat xe","di-bang-gi"],["mua gi","mua-gi"],["cam nang","cam-nang"],["kinh nghiem","cam-nang"],["gia dinh","cam-nang"],["lich trinh","lich-trinh"],["review","review"]
 ]);
 export function magazineGroup(row){
- return aliases.get(normalize(row?.categoryLabel))||({food:"an-gi",checkin:"choi-gi",season:"choi-gi",tips:"cam-nang"}[row?.category])||"cam-nang";
+ return aliases.get(normalize(row?.categoryLabel))||new Map([["food","an-gi"],["checkin","choi-gi"],["season","choi-gi"],["tips","cam-nang"]]).get(row?.category)||"cam-nang";
 }
 // No fabricated articles, draft content, duplicate canonical URLs or private paths.
 export function magazineCollections(rows,slugFor,complete=true){
