@@ -56,12 +56,15 @@ test("1. Sequential QTYYYYMMDDNNN ticket codes and no duplicate code on confirma
   assert.equal(formatTicketCode("2026-11-30", 1200), "QT202611301200");
 });
 
+// Keep real-time booking fixtures in the future, including after midnight in Vietnam.
+const futureDay=(days)=>new Date(Date.now()+7*3600000+days*86400000).toISOString().slice(0,10);
+
 test("2. Concurrent booking requests cannot double-book remaining seats on the same trip", async () => {
   resetStoreForTest();
   await withStoreLock((store) => {
-    store.tripOps["2026-12-15__Hà Nội ➔ Mộc Châu__07:00"] = {
-      tripKey: "2026-12-15__Hà Nội ➔ Mộc Châu__07:00",
-      travelDate: "2026-12-15",
+    store.tripOps[`${futureDay(7)}__Hà Nội ➔ Mộc Châu__07:00`] = {
+      tripKey: `${futureDay(7)}__Hà Nội ➔ Mộc Châu__07:00`,
+      travelDate: futureDay(7),
       departureTime: "07:00",
       routeSelection: "Hà Nội ➔ Mộc Châu",
       capacity: 4,
@@ -77,7 +80,7 @@ test("2. Concurrent booking requests cannot double-book remaining seats on the s
       passengerName: name,
       passengerPhone: phone,
       outbound: {
-        travelDate: "2026-12-15",
+        travelDate: futureDay(7),
         departureTime: "07:00",
         routeSelection: "Hà Nội ➔ Mộc Châu",
         seatCount: seats,
@@ -100,7 +103,7 @@ test("2. Concurrent booking requests cannot double-book remaining seats on the s
     ]);
 
     const statuses = [r1.status, r2.status].sort();
-    assert.deepEqual(statuses, [201, 409]);
+    assert.deepEqual(statuses, [201, 409], `Concurrent booking fixture failed for ${futureDay(7)}`);
 
     const body1 = r1.status === 201 ? await r1.json() : await r2.json();
     assert.match(body1.bookings[0].ticketCode, /^QT\d{8}\d{3}$/);
@@ -122,7 +125,7 @@ test("3. 10-minute hold expiry releases seats and late proof moves to payment_in
         passengerName: "Lê Minh C",
         passengerPhone: "0911223344",
         outbound: {
-          travelDate: "2026-12-18",
+          travelDate: futureDay(10),
           departureTime: "08:00",
           routeSelection: "Hà Nội ➔ Mộc Châu",
           seatCount: 2,
@@ -145,7 +148,7 @@ test("3. 10-minute hold expiry releases seats and late proof moves to payment_in
     });
 
     const expiredMetrics = await withStoreLock((store) =>
-      computeTripSeatMetrics(store, "2026-12-18__Hà Nội ➔ Mộc Châu__08:00")
+      computeTripSeatMetrics(store, `${futureDay(10)}__Hà Nội ➔ Mộc Châu__08:00`)
     );
     assert.equal(expiredMetrics.heldSeats, 0);
     assert.equal(expiredMetrics.confirmedSeats, 0);
@@ -182,7 +185,7 @@ test("4. Round-trip creates 2 independent tickets and partial combined deposit c
         passengerName: "Phạm Thu D",
         passengerPhone: "0933445566",
         outbound: {
-          travelDate: "2026-12-20",
+          travelDate: futureDay(12),
           departureTime: "07:00",
           routeSelection: "Hà Nội ➔ Mộc Châu",
           seatCount: 2,
@@ -190,7 +193,7 @@ test("4. Round-trip creates 2 independent tickets and partial combined deposit c
           dropoff: { city: "Mộc Châu", mode: "moc_chau_center", address: "Thị trấn Mộc Châu" },
         },
         returnLeg: {
-          travelDate: "2026-12-22",
+          travelDate: futureDay(14),
           departureTime: "13:30",
           routeSelection: "Mộc Châu ➔ Hà Nội",
           seatCount: 2,
