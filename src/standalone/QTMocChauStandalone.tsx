@@ -900,17 +900,17 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const retTrips = useMemo(() => getTripsFor(retDate, serviceType === 'charter' ? 'limousine' : serviceType, retDirectionAuto), [retDate, serviceType, retDirectionAuto, liveTrips]);
   useEffect(() => {
     if (activeTab !== 'booking' || serviceType === 'charter') return;
-    let alive = true, busy = false;
+    let alive = true, busy = false, lastStarted=0;
     const refresh = async () => {
-      if (!alive || busy || document.visibilityState === "hidden") return;
-      busy = true;
+      if (!alive || busy || document.visibilityState === "hidden" || Date.now()-lastStarted<3000) return;
+      busy = true;lastStarted=Date.now();
       try {
       const legs = [[outDate, outDirection], ...(isRoundTrip ? [[retDate, retDirectionAuto]] : [])];
       const results = await Promise.allSettled(legs.map(async ([date, dir]) => [serviceType + ':' + date + ':' + dir, await fetchTripAvailability(date, dir, serviceType)] as const));
       if (!alive) return;
       const failed = results.find(item => item.status === 'rejected');
       setTripLoadError(failed ? String(failed.reason?.message || 'Không tải được lịch xe. Vui lòng thử lại.') : '');
-      setLiveTrips(prev => { const next = {...prev}; for (const item of results) if (item.status === 'fulfilled') next[item.value[0]] = item.value[1]; return next; });
+      setLiveTrips(prev => { const next:Record<string,TripAvailabilityResponse>={}; for (const item of results) if (item.status === 'fulfilled') { const [key,value]=item.value; next[key]=prev[key]&&JSON.stringify(prev[key])===JSON.stringify(value)?prev[key]:value; } const keys=Object.keys(next); return keys.length===Object.keys(prev).length&&keys.every(k=>next[k]===prev[k])?prev:next; });
       } finally {busy=false;}
     };
     void refresh(); const timer = window.setInterval(refresh, 20000);
@@ -1200,13 +1200,13 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   // Refresh pending bookings on every public tab, not only the ticket page.
   useEffect(() => {
     if (activeTab === 'admin') return;
-    let live = true, busy=false, cursor=0;
+    let live = true, busy=false, cursor=0,lastStarted=0;
     const refresh = async () => {
-      if(busy||!live||document.hidden)return;
+      if(busy||!live||document.hidden||Date.now()-lastStarted<3000)return;
       const eligible=tickets.filter(t=>t.serverBookingId&&(t.charterRequestCode||t.ticketCode)&&t.passengerPhone&&![TICKET_STATUSES.COMPLETED,TICKET_STATUSES.CANCELLED,TICKET_STATUSES.NO_SHOW].includes(t.status));
       const ordered=[...eligible.slice(cursor),...eligible.slice(0,cursor)];const candidates=ordered.slice(0,10);cursor=eligible.length?(cursor+10)%eligible.length:0;
       if(!candidates.length)return;
-      busy=true;setTicketSyncBusy(true);const epoch=ticketMutationEpoch.current;
+      busy=true;lastStarted=Date.now();setTicketSyncBusy(true);const epoch=ticketMutationEpoch.current;
       const results = await Promise.allSettled(candidates.map(t => lookupBookingsApi({ticketCode: t.charterRequestCode||t.ticketCode, phone: t.passengerPhone})));
       busy=false;if (!live) return;setTicketSyncBusy(false);if(epoch!==ticketMutationEpoch.current)return;
       const fresh = results.flatMap(r => r.status === 'fulfilled' ? (r.value.bookings || []).map(toServerTicket) : []);
@@ -1223,7 +1223,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       setGuestLookupTickets(prev => prev.map(t => fresh.find(b => b.id === t.id) || t));
     };
     void refresh();
-    const timer = window.setInterval(refresh, 15000);
+    const timer = window.setInterval(refresh, activeTab==="account"?15000:30000);
     window.addEventListener("focus",refresh);
     document.addEventListener("visibilitychange",refresh);
     return () => { live = false; window.clearInterval(timer);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh); };
@@ -1233,8 +1233,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   // server tickets rather than storing another account's private details locally.
   useEffect(()=>{
     if(role!=="member"||!auth.currentUser)return;
-    const uid=auth.currentUser.uid;let live=true,busy=false;const seen=new Map<string,string>();let first=true;
-    const check=async()=>{if(busy||!live||document.hidden||auth.currentUser?.uid!==uid)return;busy=true;try{
+    const uid=auth.currentUser.uid;let live=true,busy=false,lastStarted=0;const seen=new Map<string,string>();let first=true;
+    const check=async()=>{if(busy||!live||document.hidden||auth.currentUser?.uid!==uid||Date.now()-lastStarted<3000)return;busy=true;lastStarted=Date.now();try{
       const result=await fetchMyBookingsApi();if(!live||auth.currentUser?.uid!==uid)return;
       for(const b of result.bookings||[]){
         const confirmed=b.status==="confirmed";
@@ -1416,7 +1416,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-stone-200">
         <div className="max-w-7xl mx-auto px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
           <button type="button" onClick={() => switchTab('home')} className="flex items-center gap-2 text-left">
-            {!logoFailed&&publicImage(appearance.logoUrl)?<img src={publicImage(appearance.logoUrl)} alt={appearance.siteName||BRAND.name} className="w-[104px] sm:w-[144px] max-h-[46px] object-contain shrink-0" onError={()=>setLogoFailed(true)}/>:<div className="w-9 h-9 rounded-2xl bg-[#064E3B] text-white font-black text-sm flex items-center justify-center shadow-sm shrink-0">QT</div>}
+            {!logoFailed&&publicImage(appearance.logoUrl)?<img src={publicImage(appearance.logoUrl)} decoding="async" alt={appearance.siteName||BRAND.name} className="w-[104px] sm:w-[144px] max-h-[46px] object-contain shrink-0" onError={()=>setLogoFailed(true)}/>:<div className="w-9 h-9 rounded-2xl bg-[#064E3B] text-white font-black text-sm flex items-center justify-center shadow-sm shrink-0">QT</div>}
             <div className="leading-tight min-w-0 hidden lg:block"><p className="font-black text-xs text-[#064E3B]">{appearance.siteName||BRAND.name}</p><p className="text-[10px] text-stone-500 font-semibold line-clamp-1">{appearance.tagline||BRAND.domain}</p></div>
           </button>
 
@@ -2010,7 +2010,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             </div>
           )}
 
-          {exploreSubTab==="services"&&serviceCat==="Điểm check-in"&&<section className="space-y-2"><h2 className="font-black text-base text-emerald-900">Điểm đến Mộc Châu</h2><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{managedDestinations.map(d=><article key={d.id} className="bg-white border rounded-2xl overflow-hidden">{d.image&&<img src={d.image} loading="lazy" alt={d.name} className="w-full aspect-video object-cover"/>}<div className="p-3 space-y-1"><h3 className="font-black text-sm">{d.name}</h3><p className="text-xs text-stone-600">{d.description}</p><p>{d.bestTime}</p><p>{d.tips}</p></div></article>)}</div></section>}
+          {exploreSubTab==="services"&&serviceCat==="Điểm check-in"&&<section className="space-y-2"><h2 className="font-black text-base text-emerald-900">Điểm đến Mộc Châu</h2><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{managedDestinations.map(d=><article key={d.id} className="bg-white border rounded-2xl overflow-hidden">{d.image&&<img src={d.image} loading="lazy" decoding="async" alt={d.name} className="w-full aspect-video object-cover"/>}<div className="p-3 space-y-1"><h3 className="font-black text-sm">{d.name}</h3><p className="text-xs text-stone-600">{d.description}</p><p>{d.bestTime}</p><p>{d.tips}</p></div></article>)}</div></section>}
           {/* 3B: TRAVEL PLAN MỘC CHÂU (PASTEL MOBILE APP • THÊM/SỬA/XÓA • LƯỚI 3×3 • STORY 9:16) */}
           {activeTab === 'travel_plan' && (
             <div className="max-w-3xl mx-auto space-y-3">
@@ -2286,7 +2286,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                         onClick={() => setLightboxImg(ct)}
                         className="aspect-[4/3] bg-stone-200 relative cursor-pointer overflow-hidden"
                       >
-                        <img src={ct.img} alt={ct.title} className="w-full h-full object-cover" />
+                        <img src={ct.img} loading="lazy" decoding="async" alt={ct.title} className="w-full h-full object-cover" />
                         <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-black/60 text-white text-[10px] font-black">
                           {ct.type === 'trend' ? '🔥 Trend' : '📸 Pose dáng'} • {ct.spot}
                         </span>
@@ -2998,7 +2998,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {readingArticle && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3">
           <div className="bg-white rounded-3xl max-w-lg w-full overflow-hidden shadow-2xl">
-            <img src={readingArticle.cover} alt={readingArticle.title} className="w-full aspect-video object-cover" />
+            <img src={readingArticle.cover} decoding="async" alt={readingArticle.title} className="w-full aspect-video object-cover" />
             <div className="p-5 space-y-3 text-xs">
               <div className="flex justify-between items-start gap-2">
                 <h3 className="text-base font-black text-[#064E3B]">{readingArticle.title}</h3>
