@@ -83,3 +83,14 @@ test("managed draft content is admin-only; public masks still hide inherited row
  const admin=await fetch(base+"/admin/travel-content?kind=articles",{headers:{Cookie:cookie,"X-Admin-Session":"1"}});assert.equal(admin.status,200);assert.match(admin.headers.get("cache-control"),/no-store/);
  const full=(await admin.json()).items;assert.deepEqual(full.find(x=>x.id===draft.id),draft);assert.deepEqual(full.find(x=>x.id===deleted.id),deleted);
 });
+
+test("article SEO renders published editorial gallery without fabricating media or fetching it server-side",async()=>{
+ resetStoreForTest();
+ const row={id:"gallery-local",slug:"gallery-local",title:"Bài ảnh kiểm thử",excerpt:"Mô tả",content:["## Mục một\nNội dung.","## Mục hai\nThông tin."],imageUrl:"/cover.jpg",imageAlt:"Ảnh bìa",albumImages:["/cover.jpg","/photo.jpg","/api/admin/private"],albumAlts:["Trùng","Ảnh phụ","Không công khai"],isPublished:true};
+ await withStoreLock(s=>{s.managedTravel={articles:{[row.id]:row,empty:{id:"empty",slug:"empty",title:"Bài không ảnh",excerpt:"Mô tả",content:["Nội dung"],isPublished:true}}};});
+ const res=await get("/map/seo-article/gallery-local");assert.equal(res.status,200);const html=await res.text();
+ assert.match(html,/class="article-cover"/);assert.match(html,/alt="Ảnh bìa"/);assert.match(html,/alt="Ảnh phụ" loading="lazy"/);assert.doesNotMatch(html,/api\/admin\/private/);
+ assert.match(html,/class="article-toc"/);
+ const empty=await get("/map/seo-article/empty");assert.equal(empty.status,200);const page=await empty.text();assert.doesNotMatch(page,/<img class="article-cover"/);assert.match(page,/og-mocchau-1200x630.jpg/);
+ const graph=JSON.parse(page.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);assert.equal(graph["@graph"][0].image,undefined);
+});
