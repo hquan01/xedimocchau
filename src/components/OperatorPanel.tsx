@@ -6,7 +6,7 @@ import { getOfficialSchedulesForRoute } from "./LimousineBooking";
 import { getSharedCarSchedules } from "./SharedCarBooking";
 import { INITIAL_DRIVERS } from "../data/drivers";
 import { INITIAL_VEHICLES } from "../data/config";
-import { CustomerProfileNoteRecord, buildCustomerDossiers } from "../lib/customerProfiles";
+import { CustomerProfileNoteRecord, buildCustomerDossiers,filterCustomerDossiers,type CustomerSegment } from "../lib/customerProfiles";
 import { countsAsCompletedTrip, countsTowardRealizedRevenue, getBookingStatusMeta, isConfirmedOrCompleted, isHoldingSeats, normalizeBookingStatus, normalizeCharterVehicleLabel } from "../lib/bookingStatus";
 import { adminSaveCustomerNoteApi, adminSetBookingStatusApi, adminConfirmPaymentApi, adminProcessCancelApi, adminArchiveBookingsApi, adminManageCharterApi, adminUpdateBookingOperationsApi, adminAdjustConfirmedDepositApi, bootstrapSyncAdminApi, fetchAdminStateApi } from "../lib/bookingApi";
 import AdminManualBookingForm from "./AdminManualBookingForm";
@@ -244,6 +244,8 @@ export default function OperatorPanel({
   const [bookingsSubView, setBookingsSubView] = useState<"daily" | "operations" | "legacy_list">("daily");
   const [paymentRequestBookingId, setPaymentRequestBookingId] = useState<string | null>(null);
   const [customerSearch, setCustomerSearch] = useState("");
+  const [customerSegment,setCustomerSegment]=useState<CustomerSegment>("all");
+  const [customerLimit,setCustomerLimit]=useState(30);
   const [showConflictsOnly, setShowConflictsOnly] = useState(false);
   const [expandedCustomerPhone, setExpandedCustomerPhone] = useState<string | null>(null);
   const [customerNoteDrafts, setCustomerNoteDrafts] = useState<Record<string, string>>({});
@@ -589,6 +591,8 @@ export default function OperatorPanel({
     () => buildCustomerDossiers({ bookings, users, profileNotes: customerNotes }),
     [bookings, users, customerNotes]
   );
+  const filteredCustomers=useMemo(()=>filterCustomerDossiers(customerDossiers,customerSearch,customerSegment,showConflictsOnly),[customerDossiers,customerSearch,customerSegment,showConflictsOnly]);
+  useEffect(()=>setCustomerLimit(30),[customerSearch,customerSegment,showConflictsOnly]);
 
   // Keep history intact; the daily operating list contains only actionable upcoming tickets.
   const isQuoteRequest=(bk:Booking)=>bk.type==="private_charter"&&!bk.ticketCode;
@@ -3200,7 +3204,7 @@ export default function OperatorPanel({
               <div>
                 <h3 className="text-xl font-black text-stone-900">Hồ Sơ Khách Hàng (Theo Số Điện Thoại)</h3>
                 <p className="text-xs text-stone-500 mt-1">
-                  Tổng hợp lịch sử chuyến đi, tổng thực thu, hạng thành viên, voucher đã dùng, xung đột trùng SĐT và ghi chú nội bộ nhà xe.
+                  Tổng hợp lịch sử chuyến đi, giá trị thanh toán theo trạng thái vé, hạng thành viên, voucher và ghi chú nội bộ. Không phải báo cáo đối soát tiền thực thu.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
@@ -3210,7 +3214,7 @@ export default function OperatorPanel({
                     type="text"
                     value={customerSearch}
                     onChange={(e) => setCustomerSearch(e.target.value)}
-                    placeholder="Tìm tên, SĐT khách..."
+                    placeholder="Tìm tên, SĐT, email, mã vé..."
                     className="w-full pl-9 pr-3 py-2 rounded-xl border border-stone-200 text-xs font-semibold focus:outline-none focus:border-emerald-600"
                   />
                 </div>
@@ -3254,19 +3258,9 @@ export default function OperatorPanel({
             </div>
 
             <div className="space-y-3">
-              {customerDossiers
-                .filter((d) => {
-                  if (showConflictsOnly && !d.hasCollisionConflict) return false;
-                  const q = customerSearch.trim().toLowerCase();
-                  if (!q) return true;
-                  return (
-                    d.phoneKey.includes(q) ||
-                    d.displayPhone.toLowerCase().includes(q) ||
-                    d.primaryName.toLowerCase().includes(q) ||
-                    d.allNamesFound.some((n) => n.toLowerCase().includes(q)) ||
-                    d.linkedUsers.some((u) => (u.email || "").toLowerCase().includes(q))
-                  );
-                })
+              <div className="flex flex-wrap gap-2 items-center"><label className="text-xs font-bold">Nhóm khách hàng <select aria-label="Nhóm khách hàng" value={customerSegment} onChange={e=>setCustomerSegment(e.target.value as CustomerSegment)} className="ml-2 min-h-[44px] rounded-xl border px-3 bg-white">{[["all","Tất cả"],["repeat","Khách quay lại (≥2 chuyến hoàn thành)"],["first","Khách đã đi 1 chuyến"],["no_completed","Chưa hoàn thành chuyến"],["members","Có tài khoản"],["guest","Chưa có tài khoản"],["conflict","Cần rà soát SĐT"]].map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label><span role="status" className="text-xs text-stone-600">{Math.min(customerLimit,filteredCustomers.length)}/{filteredCustomers.length} hồ sơ</span></div>
+              {!filteredCustomers.length&&<p className="p-4 rounded-xl bg-stone-50 text-sm text-stone-600">Không có hồ sơ phù hợp.</p>}
+              {filteredCustomers.slice(0,customerLimit)
                 .map((dossier) => {
                   const isExpanded = expandedCustomerPhone === dossier.phoneKey;
                   const draftNote =
@@ -3275,6 +3269,7 @@ export default function OperatorPanel({
                       : dossier.adminNote;
 
                   const handleSaveDossierNote = async (resolveConflict = false) => {
+                    if(resolveConflict&&!window.confirm("Xác nhận đã kiểm tra hồ sơ dùng chung số điện thoại? Thao tác chỉ ghi nhận đã rà soát, không gộp tài khoản, điểm thưởng hay chuyển quyền sở hữu vé."))return;
                     setSavingCustomerNotePhone(dossier.phoneKey);
                     setCustomerDossierNotice("");
                     try {
@@ -3287,7 +3282,7 @@ export default function OperatorPanel({
                       await onRefreshServerState();
                       setCustomerDossierNotice(
                         resolveConflict
-                          ? `Đã xác nhận gộp hồ sơ SĐT ${dossier.displayPhone}.`
+                          ? `Đã ghi nhận rà soát hồ sơ SĐT ${dossier.displayPhone}.`
                           : `Đã lưu ghi chú cho khách ${dossier.displayPhone}.`
                       );
                     } catch (err) {
@@ -3328,7 +3323,7 @@ export default function OperatorPanel({
                             <span>Đã XN: <strong className="text-emerald-700">{dossier.confirmedCount}</strong></span>
                             <span>Hủy: <strong className="text-red-600">{dossier.cancelledCount}</strong></span>
                             <span>Không đến: <strong className="text-stone-800">{dossier.noShowCount}</strong></span>
-                            <span>Thực thu: <strong className="font-mono text-stone-900">{dossier.totalPaidAmount.toLocaleString("vi-VN")}đ</strong></span>
+                            <span>Giá trị theo vé: <strong className="font-mono text-stone-900">{dossier.totalPaidAmount.toLocaleString("vi-VN")}đ</strong></span>
                           </div>
                           {dossier.adminNote && (
                             <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 px-2 py-1 rounded-lg inline-block">
@@ -3379,7 +3374,7 @@ export default function OperatorPanel({
                                 onClick={() => handleSaveDossierNote(true)}
                                 className="px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white rounded-xl text-xs font-black shrink-0 cursor-pointer"
                               >
-                                Xác nhận gộp hồ sơ
+                                Xác nhận đã rà soát
                               </button>
                             </div>
                           )}
@@ -3456,7 +3451,7 @@ export default function OperatorPanel({
                                       <span className="font-bold text-stone-800">
                                         {bk.travelDate} {bk.departureTime} · {bk.routeSelection || bk.accommodationName}
                                       </span>
-                                      <span className="text-stone-500 ml-2">({bk.seatCount || bk.seatNumbers?.length || 1} ghế)</span>
+                                      <span className="text-stone-500 ml-2">({bk.seatCount || bk.seatNumbers?.filter(Boolean).length || "Chưa rõ số"} ghế)</span>
                                     </div>
                                     <div className="flex items-center gap-2">
                                       <span className="font-mono font-bold text-stone-900">
@@ -3476,6 +3471,7 @@ export default function OperatorPanel({
                     </div>
                   );
                 })}
+              {customerLimit<filteredCustomers.length&&<button type="button" onClick={()=>setCustomerLimit(n=>n+30)} className="min-h-[44px] w-full rounded-xl border font-bold text-emerald-900 text-sm">Xem thêm hồ sơ ({filteredCustomers.length-customerLimit})</button>}
             </div>
           </div>
         </div>
