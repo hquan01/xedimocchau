@@ -3,3 +3,17 @@ const entry={kind:"article",id:"a",path:"/cam-nang/a",title:"Bài viết",descri
 test("sitemap inventory deduplicates and rejects external and malformed paths",()=>{assert.deepEqual(uniqueSitemapEntries([{path:"/"},{path:"/a"},{path:"/a"},{path:"//evil.com"},{path:"https://evil.com"},{path:"/a?x=1"}]).map(e=>e.path),["/","/a"]);});
 test("audit identifies duplicate URLs and missing sitemap entries",()=>{const rows=auditSeoEntries([entry,{...entry,id:"b"},{...entry,id:"c",path:"/cam-nang/c",description:""}],[entry.path]);assert.ok(rows[0].issues.some(i=>i.code==="duplicate_path"&&i.level==="error"));assert.ok(rows[2].issues.some(i=>i.code==="missing_sitemap"));assert.ok(rows[2].issues.some(i=>i.code==="missing_description"));assert.equal(rows[0].body,undefined);});
 test("a strong article need not generate any editorial suggestions",()=>{const rows=auditSeoEntries([{...entry,description:"Thông tin du lịch Mộc Châu được tổng hợp nhằm hỗ trợ khách tham quan và chuẩn bị hành trình.",body:Array(130).fill("thông tin").join(" "),image:"/a.jpg",imageAlt:"Ảnh thật",relatedCount:2}],[entry.path]);assert.deepEqual(rows[0].issues,[]);});
+
+import {isPublicSeoPath,campaignLink} from "../src/lib/seoAudit.ts";
+test("marketing links use only public same-site paths and explicit campaign labels",()=>{
+ for(const path of ["/admin","/member/profile","/api/secret","/legacy","/%61dmin","/cam-nang/../admin","/%252e%252e/admin","//evil.com","/a?x=1","/a#token","/%2f%2fevil.com"]){
+  assert.equal(isPublicSeoPath(path),false,path);assert.equal(campaignLink(path,"facebook","hoa-man"),null,path);
+ }
+ const link=new URL(campaignLink("/cam-nang/mua-hoa-man","facebook","Hoa-Man"));
+ assert.equal(link.origin,"https://xedimocchau.com");assert.equal(link.pathname,"/cam-nang/mua-hoa-man");assert.equal(link.searchParams.get("utm_source"),"facebook");assert.equal(link.searchParams.get("utm_medium"),"social");assert.equal(link.searchParams.get("utm_campaign"),"hoa-man");
+ assert.equal(campaignLink("/","facebook","khach-0901234567"),null);
+ assert.equal(campaignLink("/","facebook","name@example.com"),null);
+ assert.equal(campaignLink("/","unknown","hoa-man"),null);
+ assert.deepEqual(uniqueSitemapEntries([{path:"/"},{path:"/admin"},{path:"/%61pi/x"},{path:"/cam-nang/a"}]).map(x=>x.path),["/","/cam-nang/a"]);
+ assert.ok(auditSeoEntries([{...entry,path:"/admin"}],["/admin"])[0].issues.some(i=>i.code==="unsafe_path"));
+});
