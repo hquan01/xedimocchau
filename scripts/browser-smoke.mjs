@@ -165,6 +165,39 @@ try{
    }
   }finally{await vite.close();}
  });
+ await scenario("Travel Plan mobile edits, IndexedDB photo persistence and booking handoff without writes",async()=>{
+  const {ctx,page,errors,requests}=await newPage({width:390,height:844},true);
+  try{
+   await page.goto(origin+"/#travel_plan",{waitUntil:"domcontentloaded"});
+   await page.getByRole("button",{name:"Content & Pose",exact:true}).waitFor({timeout:20000});
+   await page.getByRole("button",{name:"Lịch trình",exact:true}).last().click();
+   await page.getByRole("button",{name:"+ Thêm ngày",exact:true}).click();
+   await page.getByPlaceholder("Tên hoạt động...").fill("Hoạt động kiểm thử");
+   await page.getByRole("button",{name:"Thêm vào ngày 1",exact:true}).click();
+   await page.getByText("Hoạt động kiểm thử",{exact:true}).waitFor();
+   await page.getByRole("button",{name:"Điểm muốn đến",exact:true}).click();
+   await page.getByRole("textbox",{name:"Tên điểm đến"}).fill("Điểm kiểm thử");
+   await page.getByRole("button",{name:"Thêm điểm",exact:true}).click();
+   await page.getByText("Điểm kiểm thử",{exact:true}).waitFor();
+   await page.getByRole("button",{name:"Content & Pose",exact:true}).click();
+   await page.getByRole("textbox",{name:"Tên ý tưởng"}).fill("Ảnh kiểm thử");
+   const data=await page.evaluate(()=>{const c=document.createElement("canvas");c.width=20;c.height=20;const ctx=c.getContext("2d");ctx.fillRect(0,0,20,20);return c.toDataURL("image/png").split(",")[1]});
+   await page.locator("#plan-photo-input").setInputFiles({name:"fixture.png",mimeType:"image/png",buffer:Buffer.from(data,"base64")});
+   await page.getByRole("button",{name:"Thêm ý tưởng",exact:true}).click();
+   await page.getByRole("img",{name:"Ảnh kiểm thử"}).waitFor();
+   await page.waitForFunction(()=>{const img=document.querySelector('img[alt="Ảnh kiểm thử"]');return img?.complete&&img.naturalWidth>0});
+   await page.reload({waitUntil:"domcontentloaded"});
+   await page.getByRole("button",{name:"Content & Pose",exact:true}).click();
+   await page.waitForFunction(()=>{const img=document.querySelector('img[alt="Ảnh kiểm thử"]');return img?.complete&&img.naturalWidth>0});
+   const plan=await page.evaluate(()=>JSON.parse(localStorage.getItem("qt_moc_chau_demo_v3")).plan);
+   assert.equal(plan.days.length,3);assert.equal(plan.days[0].items[0].title,"Hoạt động kiểm thử");assert.equal(plan.spots[0].name,"Điểm kiểm thử");assert.ok(plan.contentIdeas[0].photoId);assert.ok(!JSON.stringify(plan).includes("data:image"));
+   await page.getByRole("button",{name:"Hôm nay",exact:true}).last().click();
+   await page.getByRole("button",{name:/Vé xe QT Limousine/}).click();
+   await page.locator("#booking-form").waitFor();
+   assert.ok(!requests.some(r=>r.method==="POST"&&r.path.startsWith("/api/bookings/")));
+   assert.deepEqual(errors,[]);
+  }finally{await ctx.close()}
+ });
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 console.log(JSON.stringify(results));
 if(results.some(r=>!r.ok))process.exitCode=1;
