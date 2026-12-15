@@ -135,6 +135,36 @@ try{
    assert.ok(chunks.some(url=>/ExistingApp-/.test(url)));assert.ok(!chunks.some(url=>/OperatorPanel-/.test(url)));assert.deepEqual(errors,[]);
   }finally{await ctx.close()}
  });
+ await scenario("Admin manifest PNG download on mobile and desktop using isolated fixture",async()=>{
+  const {createServer}=await import("vite");
+  const vite=await createServer({configFile:false,server:{host:"127.0.0.1",port:0},logLevel:"error"});
+  await vite.listen();
+  const local="http://127.0.0.1:"+vite.httpServer.address().port;
+  try{
+   for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+    const ctx=await browser.newContext({viewport,acceptDownloads:true});
+    try{
+     await ctx.route("**/*",route=>new URL(route.request().url()).origin===local?route.continue():route.abort());
+     const page=await ctx.newPage();await page.goto(local+"/");
+     const result=await page.evaluate(async()=>{
+      const {renderDispatchManifest}=await import("/src/lib/dispatchManifest.ts");
+      const group={type:"limousine",route:"Hà Nội → Mộc Châu",date:"2026-12-15",time:"09:00",rows:[]};
+      const fixture={type:"limousine",status:"confirmed",passengerName:"Khách kiểm thử",passengerPhone:"0000000000",pickupPoint:"Điểm đón kiểm thử ".repeat(12),dropoffPoint:"Điểm trả kiểm thử",seatCount:2};
+      const empty=await renderDispatchManifest({...group,rows:[{...fixture,status:"cancelled"}]});
+      const rows=Array.from({length:24},(_,i)=>({...fixture,id:"test"+i,ticketCode:"TEST"+i}));
+      rows.push({...fixture,id:"archived",adminArchivedAt:"2026-12-14"});
+      const images=await renderDispatchManifest({...group,rows});
+      const info=[];for(const image of images){const bitmap=await createImageBitmap(image.blob);const bytes=new Uint8Array(await image.blob.arrayBuffer());info.push({width:bitmap.width,height:bitmap.height,type:image.blob.type,signature:Array.from(bytes.slice(0,8)),name:image.name});bitmap.close();}
+      const first=images[0];const url=URL.createObjectURL(first.blob);const a=document.createElement("a");a.href=url;a.download=first.name;a.textContent="Download PNG";document.body.append(a);
+      return {empty:empty.length,info};
+     });
+     assert.equal(result.empty,0);assert.ok(result.info.length>1);
+     for(const img of result.info){assert.equal(img.width,1080);assert.ok(img.height<=3800);assert.equal(img.type,"image/png");assert.deepEqual(img.signature,[137,80,78,71,13,10,26,10]);assert.match(img.name,/\.png$/);}
+     const downloaded=page.waitForEvent("download");await page.getByText("Download PNG",{exact:true}).click();const download=await downloaded;assert.equal(await download.failure(),null);assert.match(download.suggestedFilename(),/danh-sach-chuyen.*\.png$/);
+    }finally{await ctx.close();}
+   }
+  }finally{await vite.close();}
+ });
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 console.log(JSON.stringify(results));
 if(results.some(r=>!r.ok))process.exitCode=1;
