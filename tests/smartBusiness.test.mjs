@@ -6,3 +6,25 @@ test("dashboard separates confirmed passenger tickets, orders, charter and payme
 test("CSV escapes quotes and spreadsheet formulas; SEO checks stay on public paths",()=>{assert.equal(csvCell('a"b'),'"a""b"');assert.equal(csvCell("=1+1"),'"\'=1+1"');assert.equal(safeSeoPath("//evil.test"),false);assert.equal(safeSeoPath("/admin"),false);assert.equal(safeSeoPath("/cam-nang/test"),true);});
 
 test("SEO checks reject normalized private paths",()=>{assert.equal(safeSeoPath("/cam-nang/../admin"),false);assert.equal(safeSeoPath("/%2e%2e/admin"),false);});
+
+import {buildCustomerDossiers,filterCustomerDossiers} from "../src/lib/customerProfiles.ts";
+test("customer dossier deduplication, Vietnamese search and actual completed-trip segments",()=>{
+ const b={id:"a",type:"limousine",ticketCode:"TEST-A",passengerName:"Đỗ Ánh",passengerPhone:"0900000000",travelDate:"14/12/2026",status:"completed",seatCount:3,totalPrice:900000};
+ const dossiers=buildCustomerDossiers({bookings:[b,b,{...b,id:"b",ticketCode:"TEST-B",travelDate:"2026-12-15",seatCount:undefined,seatNumbers:[]},{...b,id:"c",passengerName:"Nguyễn B",passengerPhone:"0910000000",status:"cancelled"}],users:[]});
+ assert.equal(dossiers.length,2);
+ const a=dossiers.find(d=>d.phoneKey==="0900000000");
+ assert.equal(a.totalBookings,2);assert.equal(a.completedCount,2);assert.equal(a.totalSeatsBooked,3);assert.equal(a.lastTravelDate,"2026-12-15");
+ assert.equal(filterCustomerDossiers(dossiers,"do anh","repeat").length,1);
+ assert.equal(filterCustomerDossiers(dossiers,"+84 900 000 000").length,1);
+ assert.equal(filterCustomerDossiers(dossiers,"TEST-B").length,1);
+ assert.equal(filterCustomerDossiers(dossiers,"","no_completed").length,1);
+ assert.equal(filterCustomerDossiers(dossiers,"","members").length,0);
+ assert.equal(filterCustomerDossiers(dossiers,"","guest").length,2);
+});
+test("same phone with conflicting names remains a review flag; no automatic account merge",()=>{
+ const b={id:"a",type:"limousine",passengerName:"A",passengerPhone:"0900000000",status:"confirmed"};
+ const dossiers=buildCustomerDossiers({bookings:[b,{...b,id:"b",passengerName:"B",passengerPhone:"+84900000000"}],users:[]});
+ assert.equal(dossiers.length,1);assert.equal(dossiers[0].hasCollisionConflict,true);
+ assert.equal(filterCustomerDossiers(dossiers,"","conflict").length,1);
+ assert.equal(dossiers[0].bookings.length,2);
+});
