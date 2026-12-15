@@ -634,51 +634,16 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   // Travel Plan state (persisted)
   const [plan, setPlan] = useState(
     saved?.plan || {
-      tripTitle: 'Mộc Châu 2N1Đ Chill Săn Mây',
-      startDate: addDays(TODAY, 4),
-      peopleCount: 2,
+      tripTitle: 'Lịch trình Mộc Châu của tôi',
+      startDate: TODAY,
+      peopleCount: 1,
       mode: 'self',
-      days: [
-        {
-          day: 1,
-          title: 'Ngày 1: Hà Nội → Mộc Châu • Đồi chè & Bản Áng',
-          items: [
-            { id: 'it1', time: '07:00', title: 'Lên xe QT Limousine tại Ngõ 90 Nguyễn Tuân', note: 'Có mặt trước 30 phút' },
-            { id: 'it2', time: '11:30', title: 'Ăn trưa Bê chao & Cá hồi Chiềng Đi', note: 'Đặc sản nóng hổi trung tâm thị trấn' },
-            { id: 'it3', time: '15:00', title: 'Check-in Đồi chè Trái Tim & Rừng thông Bản Áng', note: 'Nắng xiên 15:30–17:00 rất đẹp' },
-            { id: 'it4', time: '19:00', title: 'Tiệc nướng BBQ / Lẩu cá hồi buổi tối', note: 'Mặc áo khoác ấm' },
-          ],
-        },
-        {
-          day: 2,
-          title: 'Ngày 2: Thung lũng mận Nà Ka • Thác Dải Yếm → Hà Nội',
-          items: [
-            { id: 'it5', time: '07:30', title: 'Đi Thung lũng mận Nà Ka chụp ảnh sáng', note: 'Ít đông, nắng trong' },
-            { id: 'it6', time: '10:00', title: 'Tham quan Thác Dải Yếm / Cầu Kính Bạch Long', note: 'Cùng tuyến đường Mường Sang' },
-            { id: 'it7', time: '14:30', title: 'Xe QT Limousine đón về Hà Nội', note: '19:00 có mặt tại Hà Nội' },
-          ],
-        },
-      ],
-      spots: REAL_SPOTS,
-      contentIdeas: [
-        { id: 'ct1', type: 'trend', spot: 'Đồi chè Trái Tim', title: 'Chuyển cảnh outfit váy trắng giữa đồi chè xanh', done: false, img: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=80' },
-        { id: 'ct2', type: 'pose', spot: 'Rừng thông Bản Áng', title: 'Quay lưng đi dọc bờ hồ thông, bật lưới 3×3 căn tỷ lệ 1/3', done: false, img: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=800&q=80' },
-      ],
-      checklist: [
-        { id: 'ck1', group: 'Giấy tờ', text: 'CCCD & Bằng lái xe máy (thuê xe tại Mộc Châu)', done: true },
-        { id: 'ck2', group: 'Trang phục', text: 'Áo khoác ấm & giày thể thao bám đường', done: false },
-        { id: 'ck3', group: 'Đặt chỗ', text: 'Lưu ảnh thẻ vé QT Limousine 2 chiều', done: false },
-      ],
-      outfits: [
-        { id: 'of1', day: 'Ngày 1 (Chiều Đồi chè)', desc: 'Váy trắng/be kem + cardigan mỏng nổi bật trên nền xanh' },
-        { id: 'of2', day: 'Ngày 2 (Bản Áng / Nà Ka)', desc: 'Tone nâu đất / xanh pastel + mũ beret' },
-      ],
-      budget: [
-        { id: 'bg1', name: 'Vé xe QT Limousine khứ hồi (2 người)', amount: 1160000 },
-        { id: 'bg2', name: 'Homestay 1 đêm trung tâm', amount: 650000 },
-        { id: 'bg3', name: 'Thuê xe máy 2 ngày + xăng', amount: 300000 },
-        { id: 'bg4', name: 'Ăn uống đặc sản & cà phê', amount: 950000 },
-      ],
+      days: [{day:1,title:'Ngày 1',items:[]},{day:2,title:'Ngày 2',items:[]}],
+      spots: [],
+      contentIdeas: [],
+      checklist: [],
+      outfits: [],
+      budget: [],
     }
   );
   const [planTab, setPlanTab] = useState('today'); // today | schedule | content | prep
@@ -2127,7 +2092,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {[
-                      { title: 'Vé xe QT Limousine', sub: 'Đặt khứ hồi 1 chạm', cls: 'bg-emerald-50 border-emerald-200', onClick: () => { setIsRoundTrip(true); setOutDate(plan.startDate); setOutSeats(plan.peopleCount); switchTab('booking'); } },
+                      { title: 'Vé xe QT Limousine', sub: 'Kiểm tra lịch và chỗ trống', cls: 'bg-emerald-50 border-emerald-200', onClick: () => { const today=getTodayStr(); const day=plan.startDate>=today?plan.startDate:today; const count=Number(plan.peopleCount); if(!Number.isInteger(count)||count<1||count>9){showToast('error','Nhóm trên 9 người vui lòng chọn bao xe hoặc liên hệ nhà xe.');handleSelectService('charter');switchTab('booking');return;} handleSelectService('limousine');setIsRoundTrip(true);setOutDate(day);setRetDate(addDays(day,Math.max(1,plan.days.length-1)));setOutSeats(count);setRetSeats(count);setOutTime('');setRetTime('');setTripRefresh(n=>n+1);switchTab('booking'); } },
                       { title: 'Checklist Hành lý', sub: `${plan.checklist.filter((c) => c.done).length}/${plan.checklist.length} món xong`, cls: 'bg-amber-50 border-amber-200', onClick: () => { setPlanTab('prep'); setPlanPrepSub('checklist'); } },
                       { title: 'Lên Outfit từng ngày', sub: `${plan.outfits.length} bộ trang phục`, cls: 'bg-rose-50 border-rose-200', onClick: () => { setPlanTab('prep'); setPlanPrepSub('outfit'); } },
                       { title: 'Content & Pose dáng', sub: `${plan.contentIdeas.length} ý tưởng + lưới 3×3`, cls: 'bg-purple-50 border-purple-200', onClick: () => setPlanTab('content') },
@@ -2145,6 +2110,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                       <p className="font-black text-[#064E3B]">Xem trước {plan.days[0]?.title}</p>
                       <button type="button" onClick={() => setPlanTab('schedule')} className="text-[11px] font-bold text-[#064E3B] underline">Sửa lịch →</button>
                     </div>
+                    {!plan.days[0]?.items?.length&&<p className="text-xs text-stone-600">Chưa có hoạt động. Chọn Sửa lịch để thêm kế hoạch của bạn.</p>}
                     {(plan.days[0]?.items || []).map((it) => (
                       <div key={it.id} className="flex gap-2.5 items-start py-1 border-b border-stone-100 last:border-0">
                         <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-[#064E3B] font-black shrink-0">{it.time}</span>
