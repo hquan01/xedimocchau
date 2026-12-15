@@ -40,3 +40,10 @@ export function exploreBannerDestination(target:string):ExploreId|"all"|null{
  return Object.hasOwn(map,target)?map[target]:null;
 }
 export function exploreMatches(item:{name?:string;description?:string;category?:string},query:string){return norm([item.name,item.description,item.category].join(" ")).includes(norm(query));}
+
+// Legacy home banners often shared a generic services target; use explicit titles only.
+export function resolveExploreBannerTarget(target:string,title:string){
+ if(target!=="services"&&target!=="explore_legacy")return target;
+ const t=norm(title);const rules:[RegExp,string][]=[[/^(an gi|an uong|nha hang|ca phe)(?:\b|$)/,"explore_food"],[/^(choi gi|diem den|dia diem|check-in)(?:\b|$)/,"explore_play"],[/^(o dau|luu tru|homestay|khach san|resort)(?:\b|$)/,"explore_stay"],[/^(di bang gi|thue xe|taxi)(?:\b|$)/,"explore_transport"],[/^combo(?:\b|$)/,"explore_combo"],[/^(mua gi|dac san|qua luu niem)(?:\b|$)/,"explore_shopping"]];
+ return rules.find(([rule])=>rule.test(t))?.[1]||target;
+}

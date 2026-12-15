@@ -1,3 +1,4 @@
+import {resolveExploreBannerTarget} from "../lib/exploreCategories";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {ArrowRight,ChevronLeft,ChevronRight,Pause,Play,Image as ImageIcon} from "lucide-react";
 import {useSiteContent} from "../lib/siteContent";
@@ -23,7 +24,7 @@ export default function HomeBanner({onTarget}:{onTarget:(target:string)=>void}){
  return <section aria-label="Banner quảng bá" aria-roledescription="carousel" className="overflow-hidden rounded-[22px] bg-white border border-emerald-900/10 shadow-sm" onFocus={e=>{if(e.target.matches(":focus-visible"))setInteracting(true)}} onBlur={()=>setInteracting(false)}>
  {error&&<p className="text-xs px-3 py-2 text-stone-600">Nội dung tạm thời · Đang sử dụng hình ảnh dự phòng.</p>}
  <div className="relative bg-emerald-950">
-  <button type="button" aria-label={s.title+" – "+(s.ctaLabel||"Xem chi tiết")} onTouchStart={e=>{start.current={x:e.touches[0].clientX,y:e.touches[0].clientY};swiped.current=false}} onTouchEnd={e=>{const a=start.current;if(!a)return;const b=e.changedTouches[0],dx=b.clientX-a.x,dy=b.clientY-a.y;start.current=null;if(total>1&&Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5){swiped.current=true;move(dx<0?1:-1)}}} onClick={()=>{if(swiped.current){swiped.current=false;return}onTarget(s.target)}} className="relative block w-full aspect-[16/9] sm:aspect-[16/9] overflow-hidden touch-pan-y">
+  <button type="button" aria-label={s.title+" – "+(s.ctaLabel||"Xem chi tiết")} onTouchStart={e=>{start.current={x:e.touches[0].clientX,y:e.touches[0].clientY};swiped.current=false}} onTouchEnd={e=>{const a=start.current;if(!a)return;const b=e.changedTouches[0],dx=b.clientX-a.x,dy=b.clientY-a.y;start.current=null;if(total>1&&Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5){swiped.current=true;move(dx<0?1:-1)}}} onClick={()=>{if(swiped.current){swiped.current=false;return}onTarget(resolveExploreBannerTarget(s.target,s.title))}} className="relative block w-full aspect-[16/9] sm:aspect-[16/9] overflow-hidden touch-pan-y">
    <img key={s.imageUrl} src={publicImage(s.imageUrl)} alt={s.title} width={1280} height={720} className="w-full h-full object-contain" fetchPriority={index===0?"high":"auto"} decoding="async" onError={()=>setFailed(v=>[...v,s.imageUrl])}/>
   </button>
   {s.advertising&&<span className="absolute top-2 left-2 rounded-md px-2 py-1 text-[10px] font-bold bg-black/70 text-white pointer-events-none">Quảng cáo</span>}
@@ -31,7 +32,7 @@ export default function HomeBanner({onTarget}:{onTarget:(target:string)=>void}){
  </div>
  <div className="px-3.5 py-3 sm:px-5 sm:py-4 flex items-center gap-3">
   <div className="flex-1 min-w-0"><h2 className="text-base sm:text-xl leading-tight font-black text-emerald-950 line-clamp-2">{s.title}</h2>{s.description&&<p className="text-xs sm:text-sm leading-relaxed text-stone-600 line-clamp-2 mt-1">{s.description}</p>}</div>
-  <button type="button" onClick={()=>onTarget(s.target)} className="shrink-0 flex items-center justify-center gap-1 rounded-xl bg-[#064E3B] text-white font-bold text-xs min-h-[44px] px-3 max-w-[44%]"><span className="line-clamp-2">{s.ctaLabel||"Xem ngay"}</span><ArrowRight size={14} className="shrink-0"/></button>
+  <button type="button" onClick={()=>onTarget(resolveExploreBannerTarget(s.target,s.title))} className="shrink-0 flex items-center justify-center gap-1 rounded-xl bg-[#064E3B] text-white font-bold text-xs min-h-[44px] px-3 max-w-[44%]"><span className="line-clamp-2">{s.ctaLabel||"Xem ngay"}</span><ArrowRight size={14} className="shrink-0"/></button>
  </div>
  {total>1&&<div className="flex items-center justify-center gap-1 px-2 pb-2">
   {available.map((slide,i)=><button type="button" key={slide.id} aria-label={"Banner "+(i+1)+": "+slide.title} aria-current={i===index%total?"true":undefined} onClick={()=>{setIndex(i)}} className="w-8 h-7 flex items-center justify-center"><span className={"block rounded-full h-1.5 "+(i===index%total?"w-5 bg-emerald-800":"w-2 bg-stone-300")}/></button>)}
