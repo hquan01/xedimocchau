@@ -14,3 +14,5 @@ test("legacy Vercel rewrites agree with the Express adapter",async()=>{const {re
 import "./articleMedia.test.mjs";
 
 import "./travelBudget.test.mjs";
+
+import "./travelToday.test.mjs";

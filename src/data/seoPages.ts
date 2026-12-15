@@ -255,6 +255,38 @@ export const SEO_SERVICE_PAGES: SeoServicePage[] = [
 ];
 
 export const SEO_EXTRA_PAGES = [
+{
+  "path": "/moc-chau-hom-nay",
+  "name": "Mộc Châu hôm nay",
+  "title": "Mộc Châu hôm nay | Thời tiết, săn mây và chuẩn bị chuyến đi",
+  "description": "Tra cứu dự báo Mộc Châu, Pa Phách, Mu Náu theo giờ Việt Nam; kiểm tra tình trạng mùa hoa và lựa chọn phương án tham quan trước khi đi.",
+  "sections": [
+    {
+      "heading": "Thời tiết và điều kiện săn mây",
+      "paragraphs": [
+        "Dự báo là thông tin mô hình tại điểm tham chiếu, không phải ảnh quan sát tại chỗ. Xem thời điểm cập nhật, mốc dự báo, mây thấp, sương mù, mưa và gió trong phần thời tiết chi tiết trước khi lên núi."
+      ]
+    },
+    {
+      "heading": "Hôm nay hoa mận, hoa cải và mai anh đào thế nào?",
+      "paragraphs": [
+        "Chưa có báo cáo quan sát tại chỗ được xác minh trên trang này. Hỏi địa điểm về ảnh hoặc video có ngày chụp, thời điểm mở cửa và đường vào trước khi quyết định. Không dùng ảnh mùa trước để khẳng định hoa đang nở."
+      ]
+    },
+    {
+      "heading": "Chọn phương án đi phù hợp",
+      "paragraphs": [
+        "Nếu thời tiết xấu, ưu tiên những điểm dễ tiếp cận và hoạt động gần nơi nghỉ. Kiểm tra lịch xe, thời gian đón trả và điều kiện đường đi trước khi khởi hành."
+      ]
+    }
+  ],
+  "links": [
+    "/cam-nang",
+    "/dia-diem-du-lich",
+    "/lap-lich-trinh-moc-chau",
+    "/dich-vu/xe-limousine-ha-noi-moc-chau"
+  ]
+},
   {
     "path": "/gioi-thieu",
     "name": "Giới thiệu Xe Đi Mộc Châu – QT Limousine",

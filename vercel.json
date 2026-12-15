@@ -1,6 +1,16 @@
 {
   "redirects": [
     {
+      "source": "/moc-chau-hom-nay/",
+      "destination": "/moc-chau-hom-nay",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/moc-chau-hom-nay.html",
+      "destination": "/moc-chau-hom-nay",
+      "permanent": true
+    },
+    {
       "source": "/kham-pha/mua-gi/",
       "destination": "/kham-pha/mua-gi",
       "permanent": true
@@ -278,6 +288,10 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/moc-chau-hom-nay",
+      "destination": "/seo-info/moc-chau-hom-nay.html"
+    },
     {
       "source": "/wp-content/themes/blocksy/static/bundle",
       "destination": "/api/map/seo-not-found"
