@@ -1,3 +1,4 @@
+import {normalizeExploreBanners,type ExploreBanner} from './exploreCategories';
 import {useEffect,useState} from 'react';
 import {validSocialJpeg} from './siteAppearance';
 import {cachedPublic,loadPublic,rememberPublic} from './publicContentCache';
@@ -9,6 +10,7 @@ export interface FeaturedStory {id:string; title:string; description:string; ima
 export interface AttractionTicket {id:string; name:string; adultPrice:string; childPrice:string; note:string; sourceUrl:string; visible:boolean}
 export interface SiteContent {
   socialImageUrl?:string;
+  exploreBanners?:ExploreBanner[];
   siteName:string; tagline:string; logoUrl:string; heroImageUrl:string; heroTitle:string; heroDescription:string; heroTarget?:string; heroVisible?:boolean; heroCtaLabel?:string; heroAdvertising?:boolean; linkVersion?:number;
   hotline:string; zaloUrl:string; messengerUrl:string;
   tiles:HomeTile[]; stories:FeaturedStory[]; heroSlides?:HeroSlide[]; attractionTickets?:AttractionTicket[];
@@ -69,6 +71,7 @@ export const defaultSiteContent: SiteContent = {
 };
 function mergePublicSite(raw:Partial<SiteContent>):SiteContent{
  return {...defaultSiteContent,...raw,
+      exploreBanners:normalizeExploreBanners(raw.exploreBanners),
       logoUrl:raw.logoUrl === '/mocchau-logo-v4.png'
         ? '/brand-xedimocchau-header.png'
         : (raw.logoUrl || defaultSiteContent.logoUrl),
@@ -119,7 +122,7 @@ export async function publishSiteContent(content:SiteContent,revision:string){
   if(!revision)throw Error("Chưa tải được phiên bản dữ liệu.");
   const allImages=[content.logoUrl,content.heroImageUrl,
     ...(content.socialImageUrl?[content.socialImageUrl]:[]),...content.stories.map(x=>x.imageUrl),
-    ...(content.heroSlides||[]).map(x=>x.imageUrl)];
+    ...(content.heroSlides||[]).map(x=>x.imageUrl),...(content.exploreBanners||[]).map(x=>x.image)];
   if(allImages.some(src=>src && !safeImageSource(src)) ||
     content.attractionTickets?.some(x=>x.sourceUrl&&!/^https:\/\//i.test(x.sourceUrl))){
     throw new Error('Ảnh phải là đường dẫn nội bộ, HTTPS hoặc ảnh đã tải từ thiết bị.');
@@ -137,6 +140,7 @@ export async function publishSiteContent(content:SiteContent,revision:string){
   if(content.socialImageUrl)next.socialImageUrl=await externalize(content.socialImageUrl);
   for(const story of content.stories)next.stories.push({...story,imageUrl:await externalize(story.imageUrl)});
   for(const slide of content.heroSlides||[])next.heroSlides!.push({...slide,imageUrl:await externalize(slide.imageUrl)});
+  if(content.exploreBanners)next.exploreBanners=await Promise.all(normalizeExploreBanners(content.exploreBanners).map(async b=>({...b,image:await externalize(b.image)})));
   const bytes=new TextEncoder().encode(JSON.stringify(next)).byteLength;
   if(bytes>PUBLISHED_CONFIG_MAX_BYTES)throw new Error('Nội dung văn bản vượt giới hạn lưu trữ. Vui lòng rút gọn nội dung.');
   const saved=await deadline(saveAdminCmsApi('site',{content:{...next,linkVersion:2},revision}),30000,'Chưa xác nhận lưu thành công.');

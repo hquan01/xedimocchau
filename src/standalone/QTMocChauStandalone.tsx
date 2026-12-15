@@ -17,6 +17,8 @@ const NotificationCenter = lazy(() => import('../components/NotificationCenter')
 const CommunityReview = lazy(() => import('../components/CommunityReview'));
 import GuideLibrary from '../components/GuideLibrary';
 import HomeBanner from '../components/HomeBanner';
+import {EXPLORE_CATEGORIES,exploreGroup,exploreMatches,exploreBannerDestination,type ExploreId} from '../lib/exploreCategories';
+const ExploreBannerGrid=lazy(()=>import('../components/ExploreBannerGrid'));
 import {INITIAL_ECOSYSTEM,type ExploreItem} from '../data/ecosystem';
 import {INITIAL_DESTINATIONS} from '../data/destinations';
 import {useManagedContent} from '../lib/managedContent';
@@ -550,7 +552,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   }, [activeTab, guideArticleId, role]);
 
   const [exploreSubTab, setExploreSubTab] = useState(()=>tabFromPath()==='travel_plan'?'plan':tabFromPath()==='trust_check'?'trust':'services'); // services | plan | trust
-  const [serviceCat, setServiceCat] = useState('Nổi bật');
+  const [serviceCat, setServiceCat] = useState<ExploreId|'all'|'featured'|'other'>('all');
+  const [exploreQuery,setExploreQuery]=useState('');
   const [serviceRequest,setServiceRequest]=useState<{name:string;kind:ServiceKind}|null>(null);
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const [adminSection, setAdminSection] = useState('overview');
@@ -799,7 +802,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     if(target==='travel_plan'||target==='ai'||target==='trip'){switchTab('travel_plan');return;}
     if(target==='trust_check'){switchTab('trust_check');return;}
     if(target==='hot'){switchTab('guide');return;}
-    setExploreSubTab('services');switchTab('explore');
+    const category=exploreBannerDestination(target);setServiceCat(category||'all');setExploreQuery('');setExploreSubTab('services');switchTab('explore');
   };
 
   const activeCustomer = useMemo(
@@ -1904,9 +1907,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
         <main className="max-w-7xl mx-auto px-3 sm:px-5 pt-3 space-y-4 text-xs">
           <div className="grid grid-cols-3 gap-2">
             {[
-              { id: 'services', title: 'Dịch vụ & Lưu trú', sub: 'Thuê xe • Homestay • Combo' },
-              { id: 'plan', title: 'Travel Plan Mộc Châu', sub: 'Lịch trình • Outfit • Story 9:16' },
-              { id: 'trust', title: 'Check Uy Tín', sub: 'Đối tác Admin xác nhận' },
+              { id: 'services', title: 'Khám phá Mộc Châu', sub: 'Ăn gì · Chơi gì · Ở đâu' },
+              { id: 'plan', title: 'Lịch trình của tôi', sub: 'Travel Plan · Kế hoạch chuyến đi' },
+              { id: 'trust', title: 'Đối tác uy tín', sub: 'Tra cứu thông tin xác nhận' },
             ].map((s) => (
               <button
                 key={s.id}
@@ -1923,56 +1926,25 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           </div>
 
           {/* 3A: DỊCH VỤ & LƯU TRÚ (KHÔNG CÓ STK TỰ BỊA) */}
-          {activeTab === 'explore' && (
-            <div className="space-y-3">{exploreError&&<p className="text-xs text-amber-800">{exploreError}</p>}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" aria-label="Công cụ khám phá">{[{id:"guide",label:"Cẩm nang",icon:Compass},{id:"travel_plan",label:"Travel Plan",icon:Calendar},{id:"trust_check",label:"Check uy tín",icon:ShieldCheck},{id:"review",label:"Review & cộng đồng",icon:MessageCircle}].map(item=><button type="button" key={item.id} onClick={()=>switchTab(item.id)} className="min-h-[48px] flex items-center justify-center gap-2 p-2 rounded-xl border border-emerald-100 bg-white font-bold text-emerald-900"><item.icon size={17} className="shrink-0"/>{item.label}</button>)}</div>
-              <div className="flex flex-wrap gap-1.5">
-                {['Nổi bật', 'Dịch vụ Mộc Châu', 'Homestay & Khách sạn', 'Combo trọn gói', 'Nhà hàng đặc sản', 'Điểm check-in', 'Cộng đồng Zalo'].map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setServiceCat(cat)}
-                    className={`min-h-[34px] px-3 rounded-xl font-extrabold border ${
-                      serviceCat === cat ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-white text-stone-700 border-stone-200'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
-
-              {serviceCat === 'Cộng đồng Zalo' ? (
-                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-2"><h3 className="font-black text-emerald-900">Review & Cộng đồng Mộc Châu</h3><p className="text-xs text-stone-600">Xem các nhóm cộng đồng đang hoạt động do nhà xe quản lý.</p><button type="button" className="rounded-xl bg-[#064E3B] text-white px-4 min-h-[44px] font-bold" onClick={()=>switchTab("review")}>Mở tab Review</button></div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {ecosystem
-                    .filter((ec) => (serviceCat === 'Nổi bật' ? ec.featured : ec.category === serviceCat))
-                    .map((ec) => (
-                      <div key={ec.id} className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm flex flex-col justify-between space-y-3">
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="px-2 py-0.5 rounded-lg bg-emerald-50 text-[#064E3B] text-[10px] font-black">{ec.category}</span>
-                            <span className="font-black text-amber-800">{ec.priceText}</span>
-                          </div>
-                          {ec.imageUrl&&<img src={ec.imageUrl} loading="lazy" decoding="async" alt={ec.name} className="w-full aspect-video rounded-xl object-cover"/>}<h3 className="text-sm font-black text-stone-900">{ec.name}</h3>
-                          <p className="text-stone-600">{ec.description}</p>
-                        </div>
-                        <div className="flex gap-2">
-                          <a href={customerContact.zalo} target="_blank" rel="noreferrer" className="flex-1 min-h-[36px] rounded-xl bg-[#064E3B] text-white font-extrabold inline-flex items-center justify-center">
-                            Tư vấn Zalo
-                          </a>
-                          <button type="button" onClick={()=>setServiceRequest({name:ec.name,kind:/xe máy/i.test(ec.name)?'motorbike':/thuê xe du lịch/i.test(ec.name)?'taxi':'other'})} className="min-h-[36px] px-3 rounded-xl border border-stone-300 font-bold">
-                            Đặt dịch vụ
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {exploreSubTab==="services"&&serviceCat==="Điểm check-in"&&<section className="space-y-2"><h2 className="font-black text-base text-emerald-900">Điểm đến Mộc Châu</h2><div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{managedDestinations.map(d=><article key={d.id} className="bg-white border rounded-2xl overflow-hidden">{d.image&&<img src={d.image} loading="lazy" decoding="async" alt={d.name} className="w-full aspect-video object-cover"/>}<div className="p-3 space-y-1"><h3 className="font-black text-sm">{d.name}</h3><p className="text-xs text-stone-600">{d.description}</p><p>{d.bestTime}</p><p>{d.tips}</p></div></article>)}</div></section>}
+          {activeTab === 'explore' && (()=>{
+            const category=EXPLORE_CATEGORIES.find(x=>x.id===serviceCat);
+            const cards=ecosystem.filter(ec=>(serviceCat==='all'||serviceCat==='featured'&&ec.featured||exploreGroup(ec)===serviceCat)&&exploreMatches(ec,exploreQuery));
+            const destinations=serviceCat==='all'||serviceCat==='play'?managedDestinations.filter(d=>exploreMatches(d,exploreQuery)):[];
+            const select=(id:ExploreId)=>{if(id==='guide'){switchTab('guide');return}if(id==='trust'){switchTab('trust_check');return}setServiceCat(id);setExploreQuery('');requestAnimationFrame(()=>document.getElementById('explore-results')?.scrollIntoView({block:'start',behavior:'smooth'}));};
+            return <div className="space-y-4">
+              <div className="space-y-1"><h1 className="text-lg sm:text-2xl font-black text-emerald-950">Khám phá Mộc Châu – Vân Hồ</h1><p className="text-xs sm:text-sm text-stone-600">Chọn điều bạn muốn trải nghiệm và tìm thông tin cho chuyến đi.</p></div>
+              <label className="flex items-center gap-2 rounded-2xl border bg-white px-3"><Search size={19} className="text-emerald-800"/><input type="search" value={exploreQuery} onChange={e=>setExploreQuery(e.target.value)} placeholder="Tìm địa điểm, món ăn, dịch vụ..." aria-label="Tìm trong danh mục khám phá" className="w-full min-h-[48px] bg-transparent text-sm outline-none"/></label>
+              <Suspense fallback={<p className="text-xs">Đang mở danh mục…</p>}><ExploreBannerGrid banners={appearance.exploreBanners} onSelect={select} active={serviceCat}/></Suspense>
+              <div className="flex gap-2 overflow-x-auto pb-1" aria-label="Bộ lọc danh mục">{([{id:'all',title:'Tất cả'},{id:'featured',title:'Nổi bật'},{id:'other',title:'Dịch vụ khác'}] as const).map(c=><button key={c.id} type="button" aria-pressed={serviceCat===c.id} onClick={()=>setServiceCat(c.id)} className={"shrink-0 min-h-[44px] rounded-xl border px-3 font-bold "+(serviceCat===c.id?"bg-emerald-900 text-white":"bg-white text-stone-800")}>{c.title}</button>)}</div>
+              {exploreError&&<p role="status" className="text-xs text-amber-800">{exploreError}</p>}
+              <section id="explore-results" className="scroll-mt-24 space-y-3"><div className="flex flex-wrap justify-between gap-2 items-center"><h2 className="font-black text-base text-emerald-950">{category?.title||(serviceCat==='featured'?'Đang nổi bật':serviceCat==='other'?'Dịch vụ khác':'Địa điểm & dịch vụ')} · {cards.length+destinations.length} kết quả</h2><button type="button" onClick={()=>switchTab('map')} className="min-h-[44px] text-emerald-800 font-bold flex gap-1 items-center"><MapPin size={16}/> Xem bản đồ</button></div>
+              {serviceCat==='transport'&&<div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{[{label:'Limousine',id:'limousine'},{label:'Xe ghép',id:'shared'},{label:'Bao xe riêng',id:'charter'}].map(x=><button type="button" key={x.id} onClick={()=>{handleSelectService(x.id);switchTab('booking')}} className="min-h-[44px] rounded-xl border border-emerald-200 bg-emerald-50 font-bold text-emerald-900">{x.label}</button>)}</div>}
+              {!cards.length&&!destinations.length&&<p className="rounded-2xl border bg-white p-4 text-stone-600">{exploreQuery?'Không tìm thấy kết quả phù hợp. Thử từ khóa khác.':'Danh mục chưa có nội dung được đăng. Không có giá hay địa điểm tự tạo.'}</p>}
+              {!!cards.length&&<div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">{cards.map(ec=><article key={ec.id} className="bg-white rounded-2xl border border-stone-200 overflow-hidden flex flex-col">{publicImage(ec.imageUrl)&&<img src={publicImage(ec.imageUrl)} loading="lazy" decoding="async" alt={ec.name} className="w-full aspect-video object-cover"/>}<div className="p-3 flex-1 space-y-2"><span className="inline-block rounded-lg px-2 py-1 bg-emerald-50 text-emerald-900 font-bold text-[10px]">{EXPLORE_CATEGORIES.find(x=>x.id===exploreGroup(ec))?.title||ec.category}</span><h3 className="text-sm font-black">{ec.name}</h3><p className="text-stone-600">{ec.description}</p>{ec.priceText&&<p className="font-bold text-amber-800">{ec.priceText} <span className="font-normal text-stone-500">· Tham khảo, cần xác nhận</span></p>}</div><div className="p-3 pt-0 grid grid-cols-2 gap-2"><a href={customerContact.zalo} target="_blank" rel="noreferrer" className="min-h-[44px] flex items-center justify-center bg-emerald-900 rounded-xl text-white font-bold">Tư vấn Zalo</a><button type="button" onClick={()=>setServiceRequest({name:ec.name,kind:/xe máy/i.test(ec.name)?'motorbike':/thuê xe du lịch/i.test(ec.name)?'taxi':'other'})} className="min-h-[44px] rounded-xl border font-bold">Hỏi đặt dịch vụ</button></div></article>)}</div>}
+              {!!destinations.length&&<div className="space-y-2"><h3 className="font-black text-sm text-emerald-950">Điểm tham quan & check-in</h3><div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">{destinations.map(d=><article key={d.id} className="rounded-2xl bg-white border overflow-hidden">{publicImage(d.image)&&<img src={publicImage(d.image)} loading="lazy" decoding="async" alt={d.name} className="w-full aspect-video object-cover"/>}<div className="p-3 space-y-1"><h4 className="font-black text-sm">{d.name}</h4><p className="text-stone-600">{d.description}</p>{d.bestTime&&<p>{d.bestTime}</p>}{d.tips&&<p>{d.tips}</p>}</div></article>)}</div></div>}</section>
+              <div className="rounded-2xl border bg-emerald-50 p-4 space-y-2"><h3 className="font-black text-sm text-emerald-950">Chuẩn bị chuyến đi</h3><div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{[{title:'Lịch trình của tôi',id:'travel_plan'},{title:'Cẩm nang',id:'guide'},{title:'Review & cộng đồng',id:'review'}].map(x=><button type="button" key={x.id} onClick={()=>switchTab(x.id)} className="min-h-[44px] rounded-xl bg-white border font-bold text-emerald-900">{x.title}</button>)}</div></div>
+            </div>;
+          })()}
           {/* 3B: TRAVEL PLAN MỘC CHÂU (PASTEL MOBILE APP • THÊM/SỬA/XÓA • LƯỚI 3×3 • STORY 9:16) */}
           {activeTab === 'travel_plan' && (
             <div className="max-w-3xl mx-auto space-y-3">
