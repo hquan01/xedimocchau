@@ -8,7 +8,8 @@ import {PUBLIC_NAV,publicNavGroup,standaloneTabFromLocation,standaloneTabUrl} fr
 import { auth } from '../firebase';
 import { trackSitePageView } from '../lib/siteAnalytics';
 import {tripChoice,suggestTrips} from '../lib/smartBusiness';
-import {ServiceTicket,ServiceRequestForm} from '../components/ServiceOrderPanel';
+const ServiceTicket=lazy(()=>import('../components/ServiceOrderPanel').then(m=>({default:m.ServiceTicket})));
+const ServiceRequestForm=lazy(()=>import('../components/ServiceOrderPanel').then(m=>({default:m.ServiceRequestForm})));
 import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
 const NotificationCenter = lazy(() => import('../components/NotificationCenter'));
 const CommunityReview = lazy(() => import('../components/CommunityReview'));
@@ -2470,7 +2471,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {/* =============================================================== */}
       {/* TAB 4: VÉ & TÀI KHOẢN (ĐĂNG NHẬP CHUNG ADMIN/HỘI VIÊN + TRA 1/2)*/}
       {/* =============================================================== */}
-      {serviceRequest&&<ServiceRequestForm name={serviceRequest.name} kind={serviceRequest.kind} onClose={()=>setServiceRequest(null)}/>}
+      {serviceRequest&&<Suspense fallback={<div role="status" className="p-3 text-xs">Đang tải biểu mẫu dịch vụ…</div>}><ServiceRequestForm name={serviceRequest.name} kind={serviceRequest.kind} onClose={()=>setServiceRequest(null)}/></Suspense>}
       {activeTab === 'account' && (
         <main className="max-w-5xl mx-auto px-3 sm:px-5 pt-3 space-y-4 text-xs">
 
@@ -2505,7 +2506,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                     {guestLookupResult.list.map((t) => renderTicketCard(t, { hideAddress: guestLookupResult.phoneOnly }))}
                   </div>
                 )}
-                {guestServiceOrders.length>0&&<div className="space-y-2"><h3 className="font-black text-emerald-900">Đơn và vé dịch vụ</h3>{guestServiceOrders.map((o,i)=><ServiceTicket key={o.id+":"+i} order={o}/>)}</div>}
+                {guestServiceOrders.length>0&&<div className="space-y-2"><h3 className="font-black text-emerald-900">Đơn và vé dịch vụ</h3><Suspense fallback={<div role="status" className="text-xs">Đang tải vé dịch vụ…</div>}>{guestServiceOrders.map((o,i)=><ServiceTicket key={o.id+":"+i} order={o}/>)}</Suspense></div>}
               </div>
               {tickets.length>0&&<section className="lg:col-span-12 space-y-3"><div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-base font-black text-[#064E3B]">Vé & yêu cầu của bạn</h2><button type="button" disabled={ticketSyncBusy} onClick={()=>setTicketRefresh(n=>n+1)} className="min-h-[44px] rounded-xl border bg-white px-3 text-xs font-bold text-emerald-900">{ticketSyncBusy?"Đang đồng bộ…":"Cập nhật trạng thái"}</button></div>{ticketSyncAt&&<p className="text-[11px] text-stone-500">Đồng bộ lúc {ticketSyncAt}</p>}{ticketSyncError&&<p role="alert" className="text-xs text-red-800 bg-red-50 rounded-xl p-2">{ticketSyncError}</p>}<div className="space-y-2">{tickets.filter(t=>!isClosedTicket(t)).map(t=>renderTicketCard(t))}</div><details className="rounded-2xl border bg-white p-3"><summary className="cursor-pointer font-black text-emerald-900 py-2">Lịch sử vé cũ ({tickets.filter(t=>isClosedTicket(t)&&!hiddenHistory.includes(t.id)).length})</summary><div className="space-y-2 mt-2">{tickets.filter(t=>isClosedTicket(t)&&(showHiddenHistory||!hiddenHistory.includes(t.id))).map(t=><details key={t.id} className="border rounded-xl p-2"><summary className="cursor-pointer text-sm font-bold py-2">{t.ticketCode} · {t.status} · {t.date}</summary>{renderTicketCard(t)}<button type="button" onClick={()=>hiddenHistory.includes(t.id)?restoreHistory(t):hideHistory(t)} className="min-h-[44px] px-3 text-xs font-bold text-stone-700 underline">{hiddenHistory.includes(t.id)?"Khôi phục hiển thị":"Ẩn vé khỏi lịch sử thiết bị"}</button></details>)}<button type="button" onClick={()=>setShowHiddenHistory(v=>!v)} className="min-h-[44px] text-xs font-bold underline text-emerald-900">{showHiddenHistory?"Ẩn các vé đã ẩn":"Xem vé đã ẩn"}</button></div></details></section>}
             </div>
