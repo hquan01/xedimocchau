@@ -210,10 +210,10 @@ try{
    const results=page.locator("#explore-results");
    await results.getByRole("heading",{name:/Ăn gì/}).waitFor({timeout:20000});
    const card=results.locator("article").first();await card.waitFor();
-   await card.getByRole("button",{name:"Lưu yêu thích",exact:false}).click();
+   await card.getByRole("button",{name:/Lưu yêu thích/}).click();
    assert.equal(await card.getByRole("button",{name:/Đã lưu/}).count(),1);
    await card.getByRole("button",{name:"+ Thêm lịch trình",exact:true}).click();
-   await page.getByRole("button",{name:"Lịch trình của tôi",exact:false}).first().click();
+   await page.getByRole("button",{name:/Lịch trình của tôi/}).first().click();
    await page.getByRole("button",{name:"Lịch trình",exact:true}).last().click();
    await page.getByRole("button",{name:"Điểm muốn đến",exact:true}).click();
    await page.waitForFunction(()=>JSON.parse(localStorage.getItem("qt_moc_chau_demo_v3")||"{}").plan?.spots?.some(p=>p.sourceKey==="service:ec8"));
