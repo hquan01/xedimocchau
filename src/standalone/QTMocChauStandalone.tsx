@@ -1235,7 +1235,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     if (activeTab === 'admin') return;
     let live = true, busy=false, cursor=0;
     const refresh = async () => {
-      if(busy||!live)return;
+      if(busy||!live||document.hidden)return;
       const eligible=tickets.filter(t=>t.serverBookingId&&(t.charterRequestCode||t.ticketCode)&&t.passengerPhone&&![TICKET_STATUSES.COMPLETED,TICKET_STATUSES.CANCELLED,TICKET_STATUSES.NO_SHOW].includes(t.status));
       const ordered=[...eligible.slice(cursor),...eligible.slice(0,cursor)];const candidates=ordered.slice(0,10);cursor=eligible.length?(cursor+10)%eligible.length:0;
       if(!candidates.length)return;
@@ -1258,7 +1258,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     void refresh();
     const timer = window.setInterval(refresh, 15000);
     window.addEventListener("focus",refresh);
-    return () => { live = false; window.clearInterval(timer);window.removeEventListener("focus",refresh); };
+    document.addEventListener("visibilitychange",refresh);
+    return () => { live = false; window.clearInterval(timer);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",refresh); };
   }, [activeTab,role,ticketRefresh,tickets.map(t=>t.id+':'+t.status+':'+(t.charterQuoteStatus||'')+':'+(t.charterQuoteSentAt||'')+':'+t.ticketCode).join('|')]);
 
   // Members may have booked from a different phone. Check their authenticated
@@ -1266,7 +1267,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   useEffect(()=>{
     if(role!=="member"||!auth.currentUser)return;
     const uid=auth.currentUser.uid;let live=true,busy=false;const seen=new Map<string,string>();let first=true;
-    const check=async()=>{if(busy||!live||auth.currentUser?.uid!==uid)return;busy=true;try{
+    const check=async()=>{if(busy||!live||document.hidden||auth.currentUser?.uid!==uid)return;busy=true;try{
       const result=await fetchMyBookingsApi();if(!live||auth.currentUser?.uid!==uid)return;
       for(const b of result.bookings||[]){
         const confirmed=b.status==="confirmed";
@@ -1280,8 +1281,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
         seen.set(b.id,b.status);
       }first=false;
     }catch{/* the member dashboard separately displays synchronization failures */}finally{busy=false}};
-    void check();const timer=window.setInterval(check,20000);window.addEventListener("focus",check);
-    return()=>{live=false;window.clearInterval(timer);window.removeEventListener("focus",check);};
+    void check();const timer=window.setInterval(check,20000);window.addEventListener("focus",check);document.addEventListener("visibilitychange",check);
+    return()=>{live=false;window.clearInterval(timer);window.removeEventListener("focus",check);document.removeEventListener("visibilitychange",check);};
   },[role,auth.currentUser?.uid]);
   useEffect(()=>{setConfirmationNotice(null);},[role,auth.currentUser?.uid]);
 
