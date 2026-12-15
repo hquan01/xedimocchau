@@ -45,3 +45,14 @@ test("Google referral is recorded only from allowed Google hosts and not claimed
  assert.deepEqual(googleReferral("https://www.google.com.vn/search?q=test"),{source:"google",campaign:"google-referral"});
  assert.equal(googleReferral("https://google.com.fake.example/search"),null);assert.equal(googleReferral("https://xedimocchau.com/"),null);assert.equal(googleReferral(""),null);
 });
+
+test("both dynamic SEO document shells and static SEO generator load traffic attribution",async()=>{
+ const {readFile}=await import("node:fs/promises");
+ const routes=await readFile(new URL("../src/server/bookingRoutes.ts",import.meta.url),"utf8");
+ const article=routes.slice(routes.indexOf('bookingRouter.get("/map/seo-article/:slug"'),routes.indexOf("// Durable lightweight article counters"));
+ assert.ok(article.includes('<script defer src="/seo-traffic.js"></script>'));
+ const category=routes.slice(routes.indexOf("function seoCategoryShell"),routes.indexOf("// Public CMS SEO:"));
+ assert.ok(category.includes('<script defer src="/seo-traffic.js"></script>'));
+ const generated=await readFile(new URL("../scripts/generate-seo-pages.mjs",import.meta.url),"utf8");
+ assert.ok(generated.includes('<script defer src="/seo-traffic.js"></script>'));
+});
