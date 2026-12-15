@@ -817,7 +817,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
   const handleSelectService = (svc) => {
     setServiceType(svc);
-    if (svc === 'shared') { setIsRoundTrip(false); setOutSeats(n => Math.min(n, 6)); }
+    if (svc !== 'limousine') setIsRoundTrip(false);
+    if (svc === 'shared') setOutSeats(n => Math.min(n, 6));
+    setBookingError('');
     setOutHnMode(svc === 'shared' ? 'HN_DOOR' : 'FIXED');
     setRetHnMode(svc === 'shared' ? 'HN_DOOR' : 'FIXED');
     setOutTime(svc === 'shared' ? '09:00' : '09:00');
@@ -1031,7 +1033,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     }
     if (serviceType === 'shared') {
       const trip = outTrips.find(t => t.time === outTime);
-      if (!trip || trip.locked || trip.remaining < outSeats || isPastSlot(outDate,outTime)) { setBookingError('Chọn lại khung giờ xe ghép còn chỗ và chưa khởi hành.'); return; }
+      if (tripLoadError || !trip || !tripChoice(trip,outDate,outSeats).available) { setBookingError('Chọn lại khung giờ xe ghép còn chỗ và chưa khởi hành.'); return; }
       if (isRoundTrip) { showToast('error', 'Vui lòng đặt từng chiều xe ghép riêng.'); return; }
       if (!outHnAddress.trim() || !outMcAddress.trim()) { showToast('error', 'Vui lòng nhập địa chỉ đón/trả tại Hà Nội và Mộc Châu.'); return; }
       submitLock.current = true; setBookingBusy(true);
@@ -1055,7 +1057,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     }
     if (selectedVoucher && (!voucherObj || appliedPromo.trim())) {showToast('error','Chọn một voucher hợp lệ hoặc một mã ưu đãi, không dùng đồng thời.');return;}
     const selOut = outTrips.find((t) => t.time === outTime);
-    if (!selOut || selOut.locked || selOut.remaining < outSeats || isPastSlot(outDate, selOut.time)) {
+    if (tripLoadError || !selOut || !tripChoice(selOut,outDate,outSeats).available) {
       showToast('error', 'Khung giờ chiều đi đã qua, bị khóa hoặc không đủ ghế trống.');
       return;
     }
@@ -1064,7 +1066,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       return;
     }
     const selRet = isRoundTrip ? (retTrips.find((t) => t.time === retTime)) : null;
-    if (isRoundTrip && (!selRet || selRet.locked || selRet.remaining < retSeats || isPastSlot(retDate, selRet.time))) {
+    if (isRoundTrip && (!selRet || !tripChoice(selRet,retDate,retSeats,Date.now(),Date.parse(outDate+'T'+outTime+':00+07:00')).available)) {
       showToast('error', 'Khung giờ chiều về không khả dụng.');
       return;
     }
@@ -1104,7 +1106,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       setTripRefresh(n => n + 1);setWalletRefresh(n=>n+1);
       const created = (response.bookings || []).map(toServerTicket);
       if (!created.length) throw new Error('Máy chủ chưa trả về mã vé.');
-      setTickets((prev) => [...created, ...prev]);
+      setTickets((prev) => [...created, ...prev.filter(t => !created.some(b => b.id === t.id))]);
       clearItinerary();resetTransientInputs(false);
       const codes = created.map((ticket) => ticket.ticketCode);
       setRecentTicketCodes(codes);
@@ -1608,7 +1610,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                 </section>
                 {tripLoadError && serviceType !== "charter" && <div role="alert" className="lg:col-span-12 bg-amber-50 border border-amber-300 p-3 rounded-xl text-sm text-amber-900">{tripLoadError} <button type="button" onClick={() => setTripRefresh(n=>n+1)} className="underline font-bold">Tải lại lịch xe</button></div>}
                 {bookingError && <div id="booking-error" role="alert" tabIndex={-1} className="lg:col-span-12 bg-red-50 border border-red-200 p-3 rounded-xl text-sm text-red-900">{bookingError}</div>}
-                {serviceType !== "charter" && !outTrips.length && !tripLoadError && <div className="lg:col-span-12 p-3 rounded-xl bg-emerald-50 text-emerald-900">Đang tải lịch xe từ máy chủ…</div>}
+                {serviceType !== "charter" && !outTrips.length && !tripLoadError && <div role="status" className="lg:col-span-12 p-3 rounded-xl bg-emerald-50 text-emerald-900">{liveTrips[serviceType+':'+outDate+':'+outDirection] ? 'Không có chuyến trong ngày đã chọn. Hãy đổi ngày đi hoặc liên hệ nhà xe.' : 'Đang tải lịch xe từ máy chủ…'}</div>}
                 <div className="lg:col-span-8 space-y-4">
                   {/* BƯỚC 1 */}
                   <div className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3">
@@ -1617,7 +1619,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                       {serviceType === 'limousine' && (
                         <button
                           type="button"
-                          onClick={() => setIsRoundTrip((v) => !v)}
+                          onClick={() => { if (!isRoundTrip) { setRetSeats(outSeats); setRetDate(retDate < outDate ? outDate : retDate); setRetTime(""); } setIsRoundTrip(v => !v); }}
                           className={`min-h-[34px] px-3 rounded-xl font-extrabold border ${
                             isRoundTrip ? 'bg-[#064E3B] text-white border-[#064E3B]' : 'bg-[#FAFAF7] text-stone-700 border-stone-300'
                           }`}
@@ -1727,7 +1729,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                         <div className="grid grid-cols-2 gap-2">
                           <input type="date" min={outDate} value={retDate} onChange={(e) => setRetDate(e.target.value < outDate ? outDate : e.target.value)} className="min-h-[38px] px-3 rounded-xl border border-stone-300 bg-white font-bold" />
                           <select value={retSeats} onChange={(e) => setRetSeats(Number(e.target.value))} className="min-h-[38px] px-3 rounded-xl border border-stone-300 bg-white font-bold">
-                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => <option key={n} value={n}>{n} ghế</option>)}
+                            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => <option key={n} value={n}>{n} ghế</option>)}
                           </select>
                         </div>
                         <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
