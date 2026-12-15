@@ -55,7 +55,7 @@ jobs:
       - name: Seven day weather and cloud screening tests
         run: npx tsx --test tests/travelWeather.test.mjs
       - name: Smart booking, dispatch and SEO regression tests
-        run: npx tsx --test tests/smartBusiness.test.mjs
+        run: npx tsx --test tests/smartBusiness.test.mjs tests/verifiedBackup.test.mjs
       - name: TypeScript validation
         run: npm run lint
       - name: Production build

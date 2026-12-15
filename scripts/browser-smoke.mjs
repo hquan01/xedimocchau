@@ -18,7 +18,7 @@ async function scenario(name,fn){
  try{await fn();results.push({name,ok:true});console.log("PASS "+name)}
  catch(error){results.push({name,ok:false});console.error("FAIL "+name+": "+error.message)}
 }
-async function newPage(viewport){
+async function newPage(viewport,withTrips=false){
  const ctx=await browser.newContext({viewport,serviceWorkers:"block"});
  const errors=[],requests=[];
  await ctx.route("**/*",async route=>{
@@ -31,7 +31,7 @@ async function newPage(viewport){
   let json={items:[],groups:[],enabled:false};
   if(u.pathname==="/api/admin/auth/status")json={authenticated:false,passwordConfigured:true};
   else if(u.pathname==="/api/map/search-catalog")json={complete:true,items:[{kind:"map",title:"Đồi chè kiểm thử",description:"Dữ liệu giả lập chỉ dùng kiểm thử.",href:"/dia-diem-ban-do/doi-che--test1"}]};
-  else if(u.pathname==="/api/trips/availability")json={date:u.searchParams.get("date"),route:u.searchParams.get("route"),trips:[],unitFare:300000,mocChauZones:{}};
+  else if(u.pathname==="/api/trips/availability")json={date:u.searchParams.get("date"),route:u.searchParams.get("route"),trips:withTrips?[{departureTime:"09:00",capacity:9,remainingSeats:2,tripStatus:"scheduled"},{departureTime:"11:00",capacity:9,remainingSeats:6,tripStatus:"scheduled"},{departureTime:"13:00",capacity:9,remainingSeats:0,tripStatus:"full"}]:[],unitFare:300000,mocChauZones:{}};
   else if(u.pathname==="/api/travel-weather"){
    // Synthetic weather data are used ONLY inside the isolated UI test.
    const now=Date.now(),start=Math.floor(now/3600000)*3600000;
@@ -103,6 +103,25 @@ try{
    }finally{await ctx.close()}
   });
  }
+ await scenario("Booking alternatives and unavailable seats on mobile",async()=>{
+  const {ctx,page,errors,requests}=await newPage({width:390,height:844},true);
+  try{
+   await page.goto(origin+"/",{waitUntil:"domcontentloaded"});
+   await page.getByRole("navigation",{name:"Điều hướng chính"}).getByRole("button",{name:"Đặt xe",exact:true}).click();
+   const form=page.locator("#booking-form");await form.waitFor();
+   const tomorrow=new Date(Date.now()+7*3600000+86400000).toISOString().slice(0,10);
+   await form.locator('input[type="date"]').first().fill(tomorrow);
+   const seatSelect=form.locator("select").filter({has:page.locator('option', {hasText:/^6 ghế$/})}).first();
+   await seatSelect.selectOption("6");
+   const insufficient=form.getByRole("button",{name:/09:00.*Chỉ còn 2 chỗ/});
+   await insufficient.waitFor();assert.equal(await insufficient.isDisabled(),true);
+   await form.getByRole("button",{name:/11:00.*còn 6/i}).first().waitFor();
+   await form.getByRole("button",{name:/11:00.*còn 6/i}).first().click();
+   assert.equal(await form.getByRole("button",{name:/13:00.*(Đóng chuyến|Hết chỗ)/}).isDisabled(),true);
+   assert.ok(!requests.some(r=>r.method==="POST"&&r.path.startsWith("/api/bookings/")));
+   assert.deepEqual(errors,[]);
+  }finally{await ctx.close()}
+ });
  await scenario("Static first paint has local journey icon and usable navigation without JavaScript",async()=>{
   const ctx=await browser.newContext({javaScriptEnabled:false,reducedMotion:"reduce",viewport:{width:320,height:700}});
   try{const page=await ctx.newPage();await page.goto(origin+"/",{waitUntil:"domcontentloaded"});const icon=page.locator(".qt-first-ride");

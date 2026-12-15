@@ -1,3 +1,4 @@
+import {inspectBackupEnvelope} from "./verifiedBackup";
 import {INITIAL_ARTICLES} from "../data/articles";
 import {INITIAL_DESTINATIONS} from "../data/destinations";
 import {INITIAL_ECOSYSTEM} from "../data/ecosystem";
@@ -5289,9 +5290,8 @@ async function verifyDurableBackup(id:string):Promise<DurableBackupInfo|null>{
  const {response,cfg}=await durableBackupRequest("GET",durableBackupFile(id));
  if(response.status===404)return null;if(!response.ok)throw Error("Không đọc được kho sao lưu.");
  const file=await response.json();if(typeof file.content!=="string"||!file.sha)throw Error("Bản sao lưu rỗng.");
- const bytes=Buffer.from(file.content,"base64");const decoded=decryptBookingStore(bytes.toString("utf8"),cfg.key);
- if(!decoded||typeof decoded.bookings!=="object"||!decoded.limousineConfig)throw Error("Bản sao lưu không hợp lệ.");
- return {id,verified:true,bytes:bytes.length,sha256:createHash("sha256").update(bytes).digest("hex"),createdDay:id.slice(id.startsWith("daily-")?6:7,id.startsWith("daily-")?16:17)};
+ const bytes=Buffer.from(file.content,"base64");const inspected=inspectBackupEnvelope(bytes,cfg.key);
+ return {id,verified:true,...inspected,createdDay:id.slice(id.startsWith("daily-")?6:7,id.startsWith("daily-")?16:17)};
 }
 async function createDurableBackup(id:string):Promise<DurableBackupInfo>{
  if(process.env.VERCEL_ENV!=="production")throw Error("Chỉ tạo bản sao lưu trên Production.");
