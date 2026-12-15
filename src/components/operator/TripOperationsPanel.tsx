@@ -238,10 +238,25 @@ export default function TripOperationsPanel({
   }, [tripBookings, dispatchCapacity]);
 
   // Suggest only from configured, visible fleet; no automatic assignment or save.
-  const suggestedVehicles = vehicles.filter(v=>!v.isHidden && Number.isInteger(v.capacity) && v.capacity>0 && v.capacity>=seatStats.confirmedSeats+seatStats.heldSeats && !Object.entries(tripOps).some(([key,op])=>key!==activeTripKey && op.tripStatus!=="cancelled" && bookingDay(op.travelDate)===selectedDate && bookingTime(op.departureTime)===selectedTime && op.vehicleId===v.id)).sort((a,b)=>a.capacity-b.capacity||a.id.localeCompare(b.id));
+  // Conservative planning buffer, not a measured journey duration. Includes midnight crossings.
+  const [dispatchBufferHours,setDispatchBufferHours]=useState(6);
+  const conflictFor=(vehicleId:string,driverId:string)=>{
+    const start=Date.parse(selectedDate+"T"+selectedTime+":00+07:00");
+    if(!Number.isFinite(start))return [];
+    return Object.entries(tripOps).filter(([key,op])=>{
+      if(key===activeTripKey||op.tripStatus==="cancelled"||String(op.tripStatus)==="completed")return false;
+      if(!((vehicleId&&op.vehicleId===vehicleId)||(driverId&&op.driverId===driverId)))return false;
+      const date=bookingDay(op.travelDate),time=bookingTime(op.departureTime);
+      const at=Date.parse(date+"T"+time+":00+07:00");
+      return !Number.isFinite(at)||Math.abs(at-start)<dispatchBufferHours*3600000;
+    }).map(([,op])=>op);
+  };
+  const conflicts=conflictFor(dispatchVehicleId,dispatchDriverId);
+  const suggestedVehicles = vehicles.filter(v=>!v.isHidden && Number.isInteger(v.capacity) && v.capacity>0 && v.capacity>=seatStats.confirmedSeats+seatStats.heldSeats && !conflictFor(v.id,"").length).sort((a,b)=>a.capacity-b.capacity||a.id.localeCompare(b.id));
   const suggestVehicle=()=>{const v=suggestedVehicles[0];if(!v||seatStats.unknownSeats)return;setDispatchVehicleId(v.id);setDispatchCapacity(v.capacity);setDispatchError("");showToast("Đã điền xe gợi ý. Kiểm tra lịch xe và tài xế trước khi lưu.");};
   const handleSaveTripConfig = async () => {
     if (busyAction) return;
+    if (dispatchStatus==="open"||dispatchStatus==="full") {if(conflicts.length){setDispatchError("Xe hoặc tài xế có lịch trong khoảng đệm. Kiểm tra và đổi phân công trước khi lưu.");return;}}
     if (!Number.isInteger(dispatchCapacity)||dispatchCapacity<1||dispatchCapacity>45) {setDispatchError("Sức chứa phải là số nguyên từ 1 đến 45.");return;}
     if (dispatchStatus==="open"&&(seatStats.overCapacity||seatStats.unknownSeats)) {setDispatchError("Kiểm tra số ghế thực tế và vé chưa rõ số ghế trước khi mở chuyến.");return;}
     setBusyAction(true);
@@ -826,7 +841,7 @@ export default function TripOperationsPanel({
           </p>
         </div>
 
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-2"><p className="font-bold text-xs text-emerald-900">Gợi ý xe theo số ghế đã xác nhận và đang giữ</p><p className="text-xs text-stone-700">{seatStats.unknownSeats?"Cần bổ sung số ghế trước khi gợi ý.":suggestedVehicles.length?`${suggestedVehicles[0].model} · ${suggestedVehicles[0].plate} · ${suggestedVehicles[0].capacity} ghế`:"Chưa có xe phù hợp trong danh mục."}</p><p className="text-[11px] text-stone-600">Loại xe ẩn và xe đã phân công cùng giờ. Không xác nhận xe rảnh giữa các giờ khác nhau; điều hành viên phải kiểm tra thời gian di chuyển, tài xế và lưu thủ công.</p><button type="button" disabled={busyAction||!!seatStats.unknownSeats||!suggestedVehicles.length} onClick={suggestVehicle} className="min-h-[44px] px-3 rounded-xl bg-emerald-900 text-white text-xs font-bold disabled:opacity-50">Dùng xe gợi ý</button></div>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 space-y-2"><p className="font-bold text-xs text-emerald-900">Gợi ý xe theo số ghế đã xác nhận và đang giữ</p><p className="text-xs text-stone-700">{seatStats.unknownSeats?"Cần bổ sung số ghế trước khi gợi ý.":suggestedVehicles.length?`${suggestedVehicles[0].model} · ${suggestedVehicles[0].plate} · ${suggestedVehicles[0].capacity} ghế`:"Chưa có xe phù hợp trong danh mục."}</p><p className="text-[11px] text-stone-600">Loại xe ẩn và xe có lịch trong khoảng đệm hai chiều, kể cả qua ngày. Đây là khoảng đệm do điều hành viên chọn, không phải thời gian di chuyển đo thực tế. Chỉ kiểm tra lịch đã lưu trong danh mục chuyến limousine.</p><label className="flex flex-wrap items-center gap-2 text-xs font-bold">Khoảng đệm mỗi phía (giờ)<select value={dispatchBufferHours} onChange={e=>setDispatchBufferHours(Number(e.target.value))} className="min-h-[44px] border rounded-lg px-2 bg-white">{[4,5,6,7,8,10,12].map(h=><option key={h} value={h}>{h} giờ</option>)}</select></label>{conflicts.length>0&&<div role="alert" className="rounded-lg bg-red-50 border border-red-200 p-2 text-xs text-red-900"><b>Trùng lịch xe/tài xế trong khoảng đệm:</b>{conflicts.map(op=><p key={op.tripKey}>{op.travelDate} · {op.departureTime} · {op.routeSelection} · {op.vehiclePlate||op.vehicleId} · {op.driverName||op.driverId}</p>)}</div>}<button type="button" disabled={busyAction||!!seatStats.unknownSeats||!suggestedVehicles.length} onClick={suggestVehicle} className="min-h-[44px] px-3 rounded-xl bg-emerald-900 text-white text-xs font-bold disabled:opacity-50">Dùng xe gợi ý</button></div>
         {/* Passenger Manifest List */}
         {tripBookings.length === 0 ? (
           <div className="p-8 text-center border border-dashed border-stone-200 rounded-2xl text-xs text-stone-500">
