@@ -30,9 +30,12 @@ export default function App() {
     };
     const unsub = onAuthStateChanged(auth, () => { void refresh(); });
     void refresh();
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 20000);
-    window.addEventListener("focus",refresh);
-    return () => {alive=false;unsub();window.clearInterval(timer);window.removeEventListener("focus",refresh);};
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 60000);
+    let lastFocus=0;
+    const onVisible=()=>{if(document.visibilityState==="visible"&&Date.now()-lastFocus>=3000){lastFocus=Date.now();void refresh();}};
+    window.addEventListener("focus",onVisible);
+    document.addEventListener("visibilitychange",onVisible);
+    return () => {alive=false;unsub();window.clearInterval(timer);window.removeEventListener("focus",onVisible);document.removeEventListener("visibilitychange",onVisible);};
   },[]);
   const path = window.location.pathname.replace(/\/+$/, "") || "/";
   if (path === "/legacy") return <Suspense fallback={<PortalLoading/>}><ExistingApp /></Suspense>;
