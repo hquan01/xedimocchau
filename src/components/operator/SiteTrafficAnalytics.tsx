@@ -113,7 +113,7 @@ export default function SiteTrafficAnalytics() {
       {data && !data.enabled && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 space-y-1">
           <p className="font-bold">Máy chủ chưa bật lưu trữ thống kê truy cập.</p>
-          <p>Nguồn thống kê lượt xem hiện chưa sẵn sàng. Không cần nâng cấp Firebase để dùng báo cáo vé bên dưới. Có thể kiểm tra lưu lượng thực tế trong Vercel Analytics nếu dự án đã bật tính năng này. Không có số liệu giả lập.</p>
+          <p>Kho thống kê riêng chưa cấu hình. Website đang dùng Vercel Web Analytics; xem số khách, lượt xem và nguồn truy cập thực tế trong báo cáo Vercel hoặc báo cáo hằng ngày qua ChatGPT. Không cần bật Firebase hay mua dịch vụ bổ sung.</p><a className="inline-block underline font-bold min-h-[44px] py-2" href="https://vercel.com/quans-projects-358de7a3/xedimocchau/analytics" target="_blank" rel="noreferrer">Mở Vercel Web Analytics</a>
         </div>
       )}
       {data?.enabled && <>

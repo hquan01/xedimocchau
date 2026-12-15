@@ -7,6 +7,6 @@ import './index.css';
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
-    <Analytics />
+    <Analytics beforeSend={event=>{try{const u=new URL(event.url);if(/^\/(admin|member|api|legacy|tai-khoan)(\/|$)/i.test(u.pathname)||["#account","#admin"].includes(u.hash))return null;u.search="";u.hash="";return {...event,url:u.href};}catch{return null;}}} />
   </StrictMode>,
 );

@@ -39,3 +39,9 @@ test("public place metadata comes from supplied content; no invented rating, add
  const seo=publicContentSeo("Đồi chè","Nội dung thực tế do quản trị cung cấp.","destination");assert.equal(seo.description,"Nội dung thực tế do quản trị cung cấp.");
  const graph=localSeoGraph("destination","Đồi chè",seo.description,"https://xedimocchau.com/test");assert.equal(graph["@type"],"Place");assert.ok(!Object.hasOwn(graph,"aggregateRating"));assert.ok(!Object.hasOwn(graph,"address"));
 });
+
+import {googleReferral} from "../src/lib/marketingAttribution.ts";
+test("Google referral is recorded only from allowed Google hosts and not claimed to be verified organic",()=>{
+ assert.deepEqual(googleReferral("https://www.google.com.vn/search?q=test"),{source:"google",campaign:"google-referral"});
+ assert.equal(googleReferral("https://google.com.fake.example/search"),null);assert.equal(googleReferral("https://xedimocchau.com/"),null);assert.equal(googleReferral(""),null);
+});
