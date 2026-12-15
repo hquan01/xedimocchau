@@ -26,9 +26,9 @@ export function dispatchOverview(bookings:Booking[],today:string,now:number){
  const unresolved=rows.filter(b=>["pending_admin_confirmation","payment_invalid"].includes(normalizeBookingStatus(b.status,b.paymentReported)));
  const missingDriver=[...current.rows,...tomorrow.rows].filter(b=>confirmed(b)&&!(b.driverId||b.driverName));
  const incomplete=[...current.rows,...tomorrow.rows].filter(b=>confirmed(b)&&(!b.passengerName?.trim()||!b.passengerPhone?.trim()||!b.pickupPoint?.trim()||!b.dropoffPoint?.trim()||!bookingTime(b.departureTime)||b.type!=="private_charter"&&!bookedSeats(b)));
- const unpaid=created.rows.filter(b=>normalizeBookingStatus(b.status,b.paymentReported)==="awaiting_payment"&&!isHoldExpired(b,now));
+ const unpaid=created.rows.filter(b=>normalizeBookingStatus(b.status,b.paymentReported)==="awaiting_payment"&&Number.isFinite(Date.parse(b.holdExpiresAt||""))&&!isHoldExpired(b,now));
  const completed=current.rows.filter(b=>normalizeBookingStatus(b.status,b.paymentReported)==="completed");
  return {today:dispatchTicketCounts(current.rows),tomorrow:dispatchTicketCounts(tomorrow.rows),created:created.rows.length,unresolved,missingDriver,incomplete,unpaid,remaining:current.remaining,completedValue:completed.reduce((n,b)=>n+money(b.totalPrice),0),completedCount:completed.length};
 }
 export const csvCell=(value:unknown)=>{let s=String(value??"");if(/^[\s]*[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
-export function safeSeoPath(path:string){return /^\/(?!\/)[^\\?#\s]*$/.test(path)&&!/^\/(admin|member|api)(\/|$)/i.test(path);}
+export function safeSeoPath(path:string){return /^\/(?!\/)[^\\?#\s]*$/.test(path)&&!/%(?:2e|2f|5c)/i.test(path)&&!path.split("/").some(p=>p==="."||p==="..")&&!/^\/(admin|member|api)(\/|$)/i.test(path);}

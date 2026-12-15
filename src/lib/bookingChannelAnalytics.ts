@@ -23,7 +23,7 @@ export function summarizeBookingChannels(bookings:AnalyticsBooking[],days:number
   if(!b.ticketCode){g.other++;continue;}
   g.tickets++;
   if(["confirmed","completed","success"].includes(b.status))g.confirmed++;
-  if(["completed","success"].includes(b.status))g.completed++;
+  if(b.status==="completed")g.completed++;
   if(b.status==="cancelled")g.cancelled++;
  }
  return {start,end,groups,invalidDates};

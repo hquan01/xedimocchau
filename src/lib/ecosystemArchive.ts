@@ -32,3 +32,20 @@ export function validEcosystemRows(kind:EcosystemKind,rows:unknown):boolean{
   return Array.isArray(r.images);
  });
 }
+
+export function validPrivateTravelEdit(kind:"accommodations"|"tour_combos",previous:unknown,next:unknown):boolean{
+ if(!validEcosystemRows(kind,previous)||!validEcosystemRows(kind,next)||!Array.isArray(previous)||!Array.isArray(next)||previous.length!==next.length)return false;
+ const allowed=kind==="accommodations"?["name","description","location"]:["name","description","pricePerPerson","priceWeekday","priceWeekend"];
+ const old=new Map(previous.map(row=>[row.id,row]));
+ return next.every(row=>{
+  const before=old.get(row.id);if(!before)return false;
+  const keys=new Set([...Object.keys(before),...Object.keys(row)]);
+  for(const k of keys){
+   if(!allowed.includes(k)){if(JSON.stringify(row[k])!==JSON.stringify(before[k]))return false;continue;}
+   if(JSON.stringify(row[k])===JSON.stringify(before[k]))continue;
+   if(k.startsWith("price")){if(typeof row[k]!=="number"||!Number.isInteger(row[k])||row[k]<0||row[k]>1000000000)return false;}
+   else if(typeof row[k]!=="string")return false;
+  }
+  return true;
+ });
+}

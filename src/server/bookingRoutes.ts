@@ -12,7 +12,7 @@ import {SEO_SERVICE_PAGES, SEO_EXTRA_PAGES} from "../data/seoPages";
 import { Router, type Request, type Response, type NextFunction } from "express";
 import fs from "node:fs";
 import {gzipSync,gunzipSync} from "node:zlib";
-import {ECOSYSTEM_KINDS,isEcosystemKind,validEcosystemRows} from "../lib/ecosystemArchive";
+import {ECOSYSTEM_KINDS,isEcosystemKind,validEcosystemRows,validPrivateTravelEdit} from "../lib/ecosystemArchive";
 import path from "node:path";
 import { randomBytes, createHmac, createCipheriv, createDecipheriv, createHash, timingSafeEqual } from "node:crypto";
 import { getApps, initializeApp, applicationDefault, cert, type App } from "firebase-admin/app";
@@ -792,10 +792,7 @@ bookingRouter.post("/admin/ecosystem-archive/:kind",async(req,res)=>{
   const current=await readCmsFile(name);
   if(action==="restore"&&current)return res.json({status:"existing",count:current.data.items.length});
   if(action==="save"&&(!current||current.sha!==revision))return res.status(409).json({error:"Dữ liệu đã thay đổi hoặc chưa khôi phục. Tải lại trước khi lưu."});
-  if(action==="save"&&(kind==="accommodations"||kind==="tour_combos")){
-   const oldRows=current?.data.items||[],allowed=kind==="accommodations"?["name","description","location"]:["name","description","pricePerPerson","priceWeekday","priceWeekend"];
-   if(items.length!==oldRows.length||items.some((row:any)=>{const previous=oldRows.find((x:any)=>x.id===row.id);if(!previous)return true;const keys=new Set([...Object.keys(previous),...Object.keys(row)]);return [...keys].some(k=>!allowed.includes(k)&&JSON.stringify(row[k])!==JSON.stringify(previous[k]))||allowed.some(k=>Object.hasOwn(row,k)&&(k.startsWith("price")?(typeof row[k]!=="number"||!Number.isInteger(row[k])||row[k]<0||row[k]>1000000000):typeof row[k]!=="string");}))return res.status(400).json({error:"Chỉ cho phép sửa thông tin cơ bản; giữ nguyên bản ghi, ảnh, phòng và liên kết."});
-  }
+  if(action==="save"&&(kind==="accommodations"||kind==="tour_combos")&&!validPrivateTravelEdit(kind,current?.data.items,items))return res.status(400).json({error:"Chỉ cho phép sửa thông tin cơ bản; giữ nguyên bản ghi, ảnh, phòng và liên kết."});
   let saved:string;
   try{saved=await writeCmsFile(name,{items},current?.sha);}
   catch(e){if(action==="restore"){const winner=await readCmsFile(name);if(winner)return res.json({status:"existing",count:winner.data.items.length});}throw e;}
@@ -5562,8 +5559,8 @@ bookingRouter.post("/cron/daily-backup", async (req: Request, res: Response) => 
   const hasCronSecret = Boolean(cronSecret && bearer && bearer === cronSecret);
 
   if (!hasCronSecret) {
-    const admin = await requireAdmin(req, res);
-    if (!admin) return;
+    if(process.env.VERCEL){if(!await requireEcosystemOwner(req,res))return;}
+    else {const admin=await requireAdmin(req,res);if(!admin)return;}
   }
 
   try {
