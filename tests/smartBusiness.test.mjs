@@ -47,3 +47,9 @@ test("business analytics separates orders, seats, charters, quotes and ledger by
  const r=businessAnalytics(rows,[tx,tx,{...tx,id:"t2",signedAmount:-50000},{...tx,id:"t3",method:"reserved_credit"},{...tx,id:"t4",status:"reversed"},{...tx,id:"t5",bookingId:"missing"}],7,now);
  assert.equal(r.current.orders,4);assert.equal(r.current.seats,6);assert.equal(r.current.charters,1);assert.equal(r.current.quotes,1);assert.equal(r.current.cancelled,1);assert.equal(r.current.unknownSeatOrders,1);assert.equal(r.previous.completed,0);assert.equal(r.previous.confirmed,1);assert.equal(r.current.cashNet,250000);assert.equal(r.daily.at(-1).cashNet,250000);assert.equal(r.quality.duplicateBookings,1);assert.equal(r.quality.invalidDates,1);assert.equal(r.quality.duplicateTransactions,1);assert.equal(r.quality.unlinkedTransactions,1);
 });
+
+import {planBudgetAmount,nextPlanDay} from "../src/lib/travelPlanLocal.ts";
+test("travel plan budgets reject invalid and negative values; adding days keeps existing day numbers",()=>{
+ assert.equal(planBudgetAmount("250000"),250000);for(const v of ["",-1,Infinity,3.5,1000000001])assert.equal(planBudgetAmount(v),0);
+ assert.equal(nextPlanDay([{day:1},{day:3}]),4);
+});

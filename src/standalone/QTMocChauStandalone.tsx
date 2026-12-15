@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import {planId,planBudgetAmount,nextPlanDay,savePlanPhoto,deletePlanPhoto} from '../lib/travelPlanLocal';
+const PlanLocalPhoto=lazy(()=>import('../components/PlanLocalPhoto'));
 const GlobalTravelSearch = lazy(() => import('../components/GlobalTravelSearch'));
 import {useSiteContent} from '../lib/siteContent';
 import {publicImage} from '../lib/publicMedia';
@@ -216,58 +218,8 @@ const INITIAL_TRUST_PARTNERS = [
   },
 ];
 
-const REAL_SPOTS = [
-  { id: 'sp1', name: 'Đồi chè Trái Tim', area: 'TT Nông trường Mộc Châu', best: '07:00–09:30 / 15:30–17:00', cost: 'Miễn phí', chosen: true },
-  { id: 'sp2', name: 'Rừng thông Bản Áng', area: 'Xã Đông Sang', best: '15:00–17:30', cost: '80.000đ', chosen: true },
-  { id: 'sp3', name: 'Thung lũng mận Nà Ka', area: 'Xã Tân Lập', best: '08:00–10:30', cost: '30.000đ', chosen: true },
-  { id: 'sp4', name: 'Thác Dải Yếm', area: 'Xã Mường Sang', best: '09:00–15:00', cost: '100.000đ', chosen: true },
-  { id: 'sp5', name: 'Cầu Kính Bạch Long – Mộc Châu Island', area: 'Xã Mường Sang', best: '09:00–11:30', cost: '550.000đ–650.000đ', chosen: false },
-  { id: 'sp6', name: 'Đỉnh Mu Náu', area: 'Thị trấn Mộc Châu', best: '05:30–07:30 (Săn mây)', cost: 'Xe ôm/bán tải bản địa', chosen: false },
-  { id: 'sp7', name: 'Hang Táu (Làng Nguyên Thủy)', area: 'Bản Tà Số 1, Chiềng Hắc', best: '08:30–14:00', cost: '30.000đ', chosen: false },
-  { id: 'sp8', name: 'Thác Nàng Tiên', area: 'Xã Chiềng Khoa, Vân Hồ', best: '09:00–15:00', cost: '30.000đ', chosen: false },
-];
-
-const REAL_FOODS = [
-  { id: 'fd1', name: 'Bê chao Mộc Châu', price: '160.000đ – 220.000đ/đĩa', tip: 'Ăn nóng chấm tương bần gừng.' },
-  { id: 'fd2', name: 'Lẩu & Sashimi Cá hồi Chiềng Đi', price: '250.000đ – 350.000đ/người', tip: 'Cá hồi nuôi nước suối lạnh, thịt chắc.' },
-  { id: 'fd3', name: 'Mẹt lợn bản & Gà đồi nướng mắc khén', price: '350.000đ – 550.000đ/mẹt', tip: 'Hợp bữa tối se lạnh hoặc BBQ.' },
-  { id: 'fd4', name: 'Rau cải mèo xào tỏi / luộc chấm trứng', price: '40.000đ – 60.000đ/đĩa', tip: 'Rau bản địa giòn ngọt hậu.' },
-  { id: 'fd5', name: 'Sữa chua nếp cẩm & Sữa tươi nóng', price: '15.000đ – 25.000đ/cốc', tip: 'Mua thêm bánh sữa mang về làm quà.' },
-];
-
-const INITIAL_PROMOS = [
-  { id: 'pr1', code: 'QTNHOM4', title: 'Giảm nhóm từ 4 ghế', type: 'fixed', value: 50000, minSeats: 4, active: true },
-  { id: 'pr2', code: 'MOCCHAU10', title: 'Giảm 10% từ 2 ghế', type: 'percent', value: 10, minSeats: 2, active: true },
-];
-
-const INITIAL_CUSTOMERS = [
-  {
-    name: 'Nguyễn Minh Trang',
-    phone: '0988776655',
-    password: '123456',
-    points: 24,
-    confirmedTicketsCount: 5,
-    completedTripsCount: 4,
-    totalPaid: 1400000,
-    vouchers: [{ code: 'VCH-QT30K', title: 'Giảm 30.000đ vé QT Limousine', discount: 30000, used: false }],
-    pointHistory: [
-      { at: '29/11/2026', reason: 'Hoàn thành chuyến HN → Mộc Châu', delta: 10 },
-      { at: '15/11/2026', reason: 'Quà chào mừng Hội viên', delta: 14 },
-    ],
-  },
-  {
-    name: 'Lê Hoàng Nam',
-    phone: '0976112233',
-    password: '123456',
-    points: 10,
-    confirmedTicketsCount: 1,
-    completedTripsCount: 1,
-    totalPaid: 450000,
-    vouchers: [],
-    pointHistory: [{ at: '26/11/2026', reason: 'Quà chào mừng Hội viên', delta: 10 }],
-  },
-];
-
+// Food suggestions are names only; no unverified prices or stock photos.
+const FOOD_IDEAS=["Bê chao","Cá hồi","Gà đồi","Rau cải mèo","Sữa chua và sữa tươi"];
 function getTodayStr() {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -653,6 +605,15 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [editingPlanItem, setEditingPlanItem] = useState(null);
   const [newPlanItem, setNewPlanItem] = useState({ day: 1, time: '09:00', title: '', note: '' });
   const [newCheckText, setNewCheckText] = useState('');
+  const [newSpot,setNewSpot]=useState({name:'',area:''});
+  const [newContent,setNewContent]=useState({title:'',spot:'',type:'pose'});
+  const [newPhoto,setNewPhoto]=useState<File|null>(null);
+  const [photoBusy,setPhotoBusy]=useState(false);
+  const [newOutfit,setNewOutfit]=useState({day:'Ngày 1',desc:''});
+  const [planSaveError,setPlanSaveError]=useState(false);
+  const addSpotToPlan=(name:string,area:string)=>{if(!name.trim())return;setPlan(p=>({...p,spots:[...p.spots,{id:planId(),name:name.trim(),area:area.trim(),best:'Tự kiểm tra trước khi đi',cost:'Chưa xác minh',chosen:true}]}));setNewSpot({name:'',area:''});};
+  const addContentIdea=async()=>{if(photoBusy||!newContent.title.trim())return;setPhotoBusy(true);try{const photoId=newPhoto?await savePlanPhoto(newPhoto):undefined;setPlan(p=>({...p,contentIdeas:[...p.contentIdeas,{...newContent,title:newContent.title.trim(),id:planId(),photoId,done:false}]}));setNewContent({title:'',spot:'',type:'pose'});setNewPhoto(null);const el=document.getElementById('plan-photo-input') as HTMLInputElement|null;if(el)el.value='';}catch(e){showToast('error',e instanceof Error?e.message:'Không lưu được ảnh.');}finally{setPhotoBusy(false);}};
+
   const [newBudget, setNewBudget] = useState({ name: '', amount: '' });
   const [lightboxImg, setLightboxImg] = useState(null);
   const [showGrid3x3, setShowGrid3x3] = useState(true);
@@ -772,9 +733,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({ pricing, holidays, tripOverrides, offlineLocks, tickets: tickets.filter(t => t.serverBookingId).slice(0, 75), promos, trustPartners, plan })
-      );
+      );setPlanSaveError(false);
     } catch {
-      // ignore
+      setPlanSaveError(true);
     }
   }, [pricing, holidays, tripOverrides, offlineLocks, tickets, customers, promos, trustPartners, plan]);
 
@@ -2015,6 +1976,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           {/* 3B: TRAVEL PLAN MỘC CHÂU (PASTEL MOBILE APP • THÊM/SỬA/XÓA • LƯỚI 3×3 • STORY 9:16) */}
           {activeTab === 'travel_plan' && (
             <div className="max-w-3xl mx-auto space-y-3">
+              <p className="text-xs text-stone-600">Lịch trình lưu trên trình duyệt này; ảnh riêng lưu IndexedDB trên thiết bị, không gửi máy chủ. {planSaveError?"Không lưu được thay đổi; hãy sao chép lịch trình trước khi đóng trang.":"Không đồng bộ giữa các thiết bị."}</p>
               {/* HEADER PASTEL ĐẾM NGƯỢC */}
               <div className="rounded-3xl bg-gradient-to-br from-emerald-50 via-amber-50 to-rose-50 border border-emerald-200 p-4 sm:p-5 shadow-sm space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2026,11 +1988,11 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                       type="button"
                       onClick={() => {
                         downloadStory916PNG(plan, daysLeft);
-                        showToast('success', 'Đã xuất ảnh Story 9:16 kèm chữ ký QT Limousine!');
+                        showToast('success', 'Đã xuất ảnh tóm tắt Story 9:16. Dùng Copy gửi Zalo để chia sẻ lịch đầy đủ.');
                       }}
                       className="min-h-[34px] px-3 rounded-xl bg-[#064E3B] text-white font-black text-[11px] inline-flex items-center gap-1"
                     >
-                      <Share2 className="w-3.5 h-3.5" /> Xuất Story 9:16
+                      <Share2 className="w-3.5 h-3.5" /> Story tóm tắt 9:16
                     </button>
                     <button
                       type="button"
@@ -2061,7 +2023,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                   </div>
                   <div className="bg-white/80 rounded-2xl p-2 border border-white">
                     <span className="text-[10px] text-stone-500 block font-bold">Số người</span>
-                    <input type="number" min="1" max="30" value={plan.peopleCount} onChange={(e) => setPlan((p) => ({ ...p, peopleCount: Math.max(1, Number(e.target.value) || 1) }))} className="w-full font-black text-xs bg-transparent" />
+                    <input type="number" min="1" max="30" value={plan.peopleCount} onChange={(e) => setPlan((p) => ({ ...p, peopleCount: Math.max(1, Math.min(30,Math.floor(Number(e.target.value)||1))) }))} className="w-full font-black text-xs bg-transparent" />
                   </div>
                   <div className="bg-white/80 rounded-2xl p-2 border border-white">
                     <span className="text-[10px] text-stone-500 block font-bold">Bình quân/người</span>
@@ -2095,7 +2057,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {[
-                      { title: 'Vé xe QT Limousine', sub: 'Kiểm tra lịch và chỗ trống', cls: 'bg-emerald-50 border-emerald-200', onClick: () => { const today=getTodayStr(); const day=plan.startDate>=today?plan.startDate:today; const count=Number(plan.peopleCount); if(!Number.isInteger(count)||count<1||count>9){showToast('error','Nhóm trên 9 người vui lòng chọn bao xe hoặc liên hệ nhà xe.');handleSelectService('charter');switchTab('booking');return;} handleSelectService('limousine');setIsRoundTrip(true);setOutDate(day);setRetDate(addDays(day,Math.max(1,plan.days.length-1)));setOutSeats(count);setRetSeats(count);setOutTime('');setRetTime('');setTripRefresh(n=>n+1);switchTab('booking'); } },
+                      { title: 'Vé xe QT Limousine', sub: 'Kiểm tra lịch và chỗ trống', cls: 'bg-emerald-50 border-emerald-200', onClick: () => { const today=getTodayStr(); const day=plan.startDate>=today?plan.startDate:today; const count=Number(plan.peopleCount); if(!Number.isInteger(count)||count<1||count>9){showToast('error','Nhóm trên 9 người vui lòng chọn bao xe hoặc liên hệ nhà xe.');handleSelectService('charter');setOutDate(day);setOutTime('');switchTab('booking');return;} handleSelectService('limousine');setIsRoundTrip(plan.days.length>1);setOutDate(day);setRetDate(addDays(day,Math.max(1,plan.days.length-1)));setOutSeats(count);setRetSeats(count);setOutTime('');setRetTime('');setTripRefresh(n=>n+1);switchTab('booking'); } },
                       { title: 'Checklist Hành lý', sub: `${plan.checklist.filter((c) => c.done).length}/${plan.checklist.length} món xong`, cls: 'bg-amber-50 border-amber-200', onClick: () => { setPlanTab('prep'); setPlanPrepSub('checklist'); } },
                       { title: 'Lên Outfit từng ngày', sub: `${plan.outfits.length} bộ trang phục`, cls: 'bg-rose-50 border-rose-200', onClick: () => { setPlanTab('prep'); setPlanPrepSub('outfit'); } },
                       { title: 'Content & Pose dáng', sub: `${plan.contentIdeas.length} ý tưởng + lưới 3×3`, cls: 'bg-purple-50 border-purple-200', onClick: () => setPlanTab('content') },
@@ -2130,7 +2092,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
               {planTab === 'schedule' && (
                 <div className="space-y-3">
                   <div className="flex gap-1.5">
-                    {[{ id: 'days', l: 'Theo ngày (Thêm/Sửa/Xóa)' }, { id: 'spots', l: 'Điểm Mộc Châu có thật' }, { id: 'foods', l: 'Ăn gì ở Mộc Châu' }].map((s) => (
+                    {[{ id: 'days', l: 'Theo ngày (Thêm/Sửa/Xóa)' }, { id: 'spots', l: 'Điểm muốn đến' }, { id: 'foods', l: 'Ăn gì ở Mộc Châu' }].map((s) => (
                       <button key={s.id} type="button" onClick={() => setPlanScheduleSub(s.id)} className={`px-3 py-1.5 rounded-xl font-extrabold border ${planScheduleSub === s.id ? 'bg-stone-900 text-white' : 'bg-white border-stone-200'}`}>{s.l}</button>
                     ))}
                   </div>
@@ -2139,7 +2101,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                     <div className="space-y-3">
                       {plan.days.map((d) => (
                         <div key={d.day} className="bg-white rounded-3xl border border-stone-200 p-4 space-y-2.5">
-                          <p className="font-black text-[#064E3B]">{d.title}</p>
+                          <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-black text-[#064E3B]">{d.title} · {formatDisplayDate(addDays(plan.startDate,d.day-1))}</p>{plan.days.length>1&&d.day===plan.days[plan.days.length-1].day&&<button type="button" onClick={()=>{if(d.items.length&&!window.confirm("Xóa ngày cuối và các hoạt động trong ngày?"))return;setPlan(p=>({...p,days:p.days.filter(x=>x.day!==d.day)}));setNewPlanItem(p=>({...p,day:1}));}} className="min-h-[44px] text-rose-700 text-xs font-bold">Xóa ngày cuối</button>}</div>
                           {d.items.map((it) =>
                             editingPlanItem?.id === it.id ? (
                               <div key={it.id} className="p-2.5 rounded-2xl bg-emerald-50 space-y-2">
@@ -2201,6 +2163,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                         </div>
                       ))}
 
+                      <button type="button" disabled={plan.days.length>=30} onClick={()=>setPlan(p=>{const day=nextPlanDay(p.days);return {...p,days:[...p.days,{day,title:"Ngày "+day,items:[]}]}})} className="min-h-[44px] px-3 rounded-xl border font-bold">+ Thêm ngày</button>
                       {/* THÊM HOẠT ĐỘNG MỚI */}
                       <div className="bg-white rounded-3xl border border-stone-200 p-4 space-y-2">
                         <p className="font-black text-[#064E3B]">+ Thêm mốc lịch trình mới</p>
@@ -2214,12 +2177,12 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                         <button
                           type="button"
                           onClick={() => {
-                            if (!newPlanItem.title.trim()) return;
+                            if (!newPlanItem.title.trim()||!/^([01]\d|2[0-3]):[0-5]\d$/.test(newPlanItem.time)||!plan.days.some(d=>d.day===newPlanItem.day)) return;
                             setPlan((p) => ({
                               ...p,
                               days: p.days.map((d) =>
                                 d.day === newPlanItem.day
-                                  ? { ...d, items: [...d.items, { id: `it-${Date.now()}`, time: newPlanItem.time, title: newPlanItem.title.trim(), note: '' }].sort((a, b) => a.time.localeCompare(b.time)) }
+                                  ? { ...d, items: [...d.items, { id: planId(), time: newPlanItem.time, title: newPlanItem.title.trim(), note: newPlanItem.note.trim() }].sort((a, b) => a.time.localeCompare(b.time)) }
                                   : d
                               ),
                             }));
@@ -2236,27 +2199,28 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
                   {planScheduleSub === 'spots' && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {plan.spots.map((sp) => (
+                      <div className="sm:col-span-2 rounded-xl border bg-white p-3 space-y-2"><p className="font-black">Thêm điểm muốn đến</p><p className="text-xs text-stone-600">Tên từ danh mục công khai hoặc do bạn nhập; không tự điền giá vé, ảnh hay giờ mở cửa.</p><select aria-label="Chọn điểm từ danh mục" value="" onChange={e=>{const d=managedDestinations.find(x=>x.id===e.target.value);if(d)addSpotToPlan(d.name,'')}} className="w-full min-h-[44px] border rounded-xl"><option value="">Chọn tên điểm từ danh mục</option>{managedDestinations.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select><input aria-label="Tên điểm đến" placeholder="Tên điểm đến" value={newSpot.name} onChange={e=>setNewSpot(p=>({...p,name:e.target.value}))} className="w-full min-h-[44px] border rounded-xl px-2"/><input placeholder="Địa chỉ / ghi chú" value={newSpot.area} onChange={e=>setNewSpot(p=>({...p,area:e.target.value}))} className="w-full min-h-[44px] border rounded-xl px-2"/><button type="button" onClick={()=>addSpotToPlan(newSpot.name,newSpot.area)} className="min-h-[44px] bg-emerald-900 text-white rounded-xl px-3">Thêm điểm</button><button type="button" onClick={()=>switchTab("map")} className="min-h-[44px] px-3 underline">Mở bản đồ du lịch</button></div>
+                      <label className="sm:col-span-2 text-xs font-bold">Thêm vào ngày <select value={newPlanItem.day} onChange={e=>setNewPlanItem(p=>({...p,day:Number(e.target.value)}))} className="min-h-[44px] border rounded-xl px-2">{plan.days.map(d=><option key={d.day} value={d.day}>{d.title}</option>)}</select> <input aria-label="Giờ tham quan" type="time" value={newPlanItem.time} onChange={e=>setNewPlanItem(p=>({...p,time:e.target.value}))} className="min-h-[44px] border rounded-xl px-2"/></label>{plan.spots.map((sp) => (
                         <div key={sp.id} className="bg-white rounded-2xl border border-stone-200 p-3.5 space-y-1.5">
                           <div className="flex justify-between items-start gap-2">
                             <p className="font-black text-stone-900">{sp.name}</p>
-                            <span className="text-[10px] font-bold text-[#064E3B] bg-emerald-50 px-2 py-0.5 rounded-lg">{sp.cost}</span>
+                            <span className="text-[10px] font-bold text-[#064E3B] bg-emerald-50 px-2 py-0.5 rounded-lg">{sp.cost?"Giá chưa xác minh":"Chưa có giá"}</span>
                           </div>
-                          <p className="text-[11px] text-stone-500">{sp.area} • Đẹp nhất: {sp.best}</p>
+                          <button type="button" onClick={()=>setPlan(p=>({...p,spots:p.spots.filter(x=>x.id!==sp.id)}))} className="min-h-[44px] text-rose-700">Xóa điểm</button><p className="text-[11px] text-stone-500">{sp.area} · {sp.best} · Chi phí cần tự xác nhận</p>
                           <button
                             type="button"
                             onClick={() => {
                               setPlan((p) => ({
                                 ...p,
                                 days: p.days.map((d, idx) =>
-                                  idx === 0 ? { ...d, items: [...d.items, { id: `sp-${Date.now()}`, time: '10:30', title: `Tham quan ${sp.name}`, note: sp.area }] } : d
+                                  d.day === newPlanItem.day ? { ...d, items: [...d.items, { id: planId(), time: newPlanItem.time, title: `Tham quan ${sp.name}`, note: sp.area }].sort((a,b)=>a.time.localeCompare(b.time)) } : d
                                 ),
                               }));
-                              showToast('success', `Đã thêm ${sp.name} vào Ngày 1!`);
+                              showToast('success', `Đã thêm ${sp.name} vào Ngày ${newPlanItem.day}!`);
                             }}
                             className="px-3 py-1 rounded-lg bg-[#064E3B] text-white font-bold text-[11px]"
                           >
-                            + Đưa vào Ngày 1
+                            + Đưa vào Ngày {newPlanItem.day}
                           </button>
                         </div>
                       ))}
@@ -2265,15 +2229,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
                   {planScheduleSub === 'foods' && (
                     <div className="space-y-2">
-                      {REAL_FOODS.map((f) => (
-                        <div key={f.id} className="bg-white rounded-2xl border border-stone-200 p-3.5 flex justify-between items-center gap-2">
-                          <div>
-                            <p className="font-black text-stone-900">{f.name}</p>
-                            <p className="text-[11px] text-stone-500">{f.tip}</p>
-                          </div>
-                          <span className="font-black text-amber-800 shrink-0">{f.price}</span>
-                        </div>
-                      ))}
+                      <p className="text-xs text-stone-600">Gợi ý món ăn, chưa xác minh giá và nơi bán. Tự nhập dự toán ở Ví tiền.</p>{FOOD_IDEAS.map(name=><div key={name} className="bg-white rounded-xl border p-3 font-bold">{name}</div>)}
                     </div>
                   )}
                 </div>
@@ -2281,13 +2237,14 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
               {planTab === 'content' && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2 border rounded-2xl bg-white p-3 space-y-2"><p className="font-black">Thêm ý tưởng chụp ảnh / quay video</p><input aria-label="Tên ý tưởng" placeholder="Tên ý tưởng" value={newContent.title} onChange={e=>setNewContent(p=>({...p,title:e.target.value}))} className="w-full min-h-[44px] border rounded-xl px-3"/><input placeholder="Địa điểm" value={newContent.spot} onChange={e=>setNewContent(p=>({...p,spot:e.target.value}))} className="w-full min-h-[44px] border rounded-xl px-3"/><select value={newContent.type} onChange={e=>setNewContent(p=>({...p,type:e.target.value}))} className="min-h-[44px] border rounded-xl px-3"><option value="pose">Pose dáng</option><option value="trend">Quay video</option></select><input id="plan-photo-input" type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setNewPhoto(e.target.files?.[0]||null)} className="block max-w-full text-xs"/><button type="button" disabled={photoBusy||!newContent.title.trim()} onClick={()=>void addContentIdea()} className="min-h-[44px] px-3 rounded-xl bg-emerald-900 text-white font-bold disabled:opacity-50">{photoBusy?"Đang lưu…":"Thêm ý tưởng"}</button></div>
                   {plan.contentIdeas.map((ct) => (
                     <div key={ct.id} className="bg-white rounded-3xl border border-stone-200 overflow-hidden shadow-sm">
                       <div
-                        onClick={() => setLightboxImg(ct)}
+                        onClick={() => {if(ct.photoId||ct.img)setLightboxImg(ct)}}
                         className="aspect-[4/3] bg-stone-200 relative cursor-pointer overflow-hidden"
                       >
-                        <img src={ct.img} loading="lazy" decoding="async" alt={ct.title} className="w-full h-full object-cover" />
+                        <Suspense fallback={null}><PlanLocalPhoto photoId={ct.photoId} legacyUrl={ct.img} alt={ct.title} className="w-full h-full object-cover"/></Suspense>
                         <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg bg-black/60 text-white text-[10px] font-black">
                           {ct.type === 'trend' ? '🔥 Trend' : '📸 Pose dáng'} • {ct.spot}
                         </span>
@@ -2296,7 +2253,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                         </span>
                       </div>
                       <div className="p-3.5 flex items-center justify-between gap-2">
-                        <p className="font-bold text-stone-800">{ct.title}</p>
+                        <p className="font-bold text-stone-800">{ct.title}</p><button type="button" onClick={async()=>{if(!window.confirm("Xóa ý tưởng và ảnh trên thiết bị?"))return;try{if(ct.photoId)await deletePlanPhoto(ct.photoId);setPlan(p=>({...p,contentIdeas:p.contentIdeas.filter(x=>x.id!==ct.id)}))}catch{showToast("error","Không xóa được ảnh.")}}} className="min-h-[44px] text-rose-700 text-xs">Xóa</button>
                         <button
                           type="button"
                           onClick={() =>
@@ -2359,10 +2316,11 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
                   {planPrepSub === 'outfit' && (
                     <div className="space-y-2">
+                      <div className="space-y-2"><select value={newOutfit.day} onChange={e=>setNewOutfit(p=>({...p,day:e.target.value}))} className="min-h-[44px] border rounded-xl px-2">{plan.days.map(d=><option key={d.day}>{d.title}</option>)}</select><textarea placeholder="Trang phục dự định" value={newOutfit.desc} onChange={e=>setNewOutfit(p=>({...p,desc:e.target.value}))} className="w-full border rounded-xl p-2"/><button type="button" disabled={!newOutfit.desc.trim()} onClick={()=>{setPlan(p=>({...p,outfits:[...p.outfits,{id:planId(),day:newOutfit.day,desc:newOutfit.desc.trim()}]}));setNewOutfit(p=>({...p,desc:''}));}} className="min-h-[44px] bg-emerald-900 text-white rounded-xl px-3 disabled:opacity-50">Thêm outfit</button></div>
                       {plan.outfits.map((o) => (
                         <div key={o.id} className="p-3 rounded-2xl bg-rose-50/60 border border-rose-200">
                           <p className="font-black text-rose-950">{o.day}</p>
-                          <p className="text-stone-700 mt-0.5">{o.desc}</p>
+                          <p className="text-stone-700 mt-0.5">{o.desc}</p><button type="button" onClick={()=>setPlan(p=>({...p,outfits:p.outfits.filter(x=>x.id!==o.id)}))} className="min-h-[44px] text-rose-700">Xóa</button>
                         </div>
                       ))}
                     </div>
@@ -2386,8 +2344,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                       <button
                         type="button"
                         onClick={() => {
-                          if (!newBudget.name.trim() || !Number(newBudget.amount)) return;
-                          setPlan((p) => ({ ...p, budget: [...p.budget, { id: `bg-${Date.now()}`, name: newBudget.name.trim(), amount: Number(newBudget.amount) }] }));
+                          if (!newBudget.name.trim() || !planBudgetAmount(newBudget.amount)) {showToast('error','Nhập khoản chi nguyên dương, tối đa 1 tỷ đồng.');return;}
+                          setPlan((p) => ({ ...p, budget: [...p.budget, { id: `bg-${Date.now()}`, name: newBudget.name.trim(), amount: planBudgetAmount(newBudget.amount) }] }));
                           setNewBudget({ name: '', amount: '' });
                         }}
                         className="min-h-[36px] px-4 rounded-xl bg-[#064E3B] text-white font-black"
@@ -3028,7 +2986,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
               </div>
             </div>
             <div className="relative rounded-2xl overflow-hidden aspect-[3/4] bg-black">
-              <img src={lightboxImg.img} alt={lightboxImg.title} className="w-full h-full object-cover" />
+              <Suspense fallback={null}><PlanLocalPhoto photoId={lightboxImg.photoId} legacyUrl={lightboxImg.img} alt={lightboxImg.title} className="w-full h-full object-contain"/></Suspense>
               {showGrid3x3 && (
                 <div className="absolute inset-0 grid grid-cols-3 grid-rows-3 pointer-events-none">
                   {Array.from({ length: 9 }).map((_, i) => (
