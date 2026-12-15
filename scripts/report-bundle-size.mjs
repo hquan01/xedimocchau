@@ -21,4 +21,10 @@ if(publicRoute.visited.has(portal))throw Error("Regression: legacy/admin portal 
 const output={entry:{bytes:entry.bytes,gzipBytes:entry.gzipBytes,files:entry.files},publicRoute:{bytes:publicRoute.bytes,gzipBytes:publicRoute.gzipBytes,files:publicRoute.files},portalRoute:{bytes:portalRoute.bytes,gzipBytes:portalRoute.gzipBytes,files:portalRoute.files}};
 console.log(JSON.stringify(output,null,2));
 console.log("Public static import graph (excludes on-demand widgets): "+publicRoute.gzipBytes+" gzip bytes");
+const baselineV39=293128;
+const change=publicRoute.gzipBytes-baselineV39;
+console.log("4.0 public JS vs verified 3.9 baseline: "+change+" gzip bytes ("+(100*change/baselineV39).toFixed(2)+"%)");
+// Prevent unintentional growth beyond the measured 3.9 public entry graph.
+if(publicRoute.gzipBytes>baselineV39)throw Error("Public entry JS exceeds verified 3.9 gzip budget.");
+
 fs.writeFileSync("dist/performance-report.json",JSON.stringify(output,null,2));
