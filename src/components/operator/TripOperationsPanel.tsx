@@ -34,6 +34,7 @@ import {
   isConfirmedOrCompleted,
   normalizeBookingStatus,
 } from "../../lib/bookingStatus";
+import { bookingDay,bookingTime,bookedSeats } from "../../lib/dayDispatch";
 import { evaluateCancelPolicy } from "../../lib/cancelPolicy";
 import { getAdminUpcoming24hTrips } from "../../lib/tripReminders";
 import {
@@ -191,9 +192,9 @@ export default function TripOperationsPanel({
   const tripBookings = useMemo(() => {
     return bookings.filter(
       (b) =>
-        b.type === "limousine" && b.travelDate === selectedDate &&
+        b.type === "limousine" && !b.adminArchivedAt && bookingDay(b.travelDate) === selectedDate &&
         normalizeRouteCanon(b.routeSelection) === selectedRoute &&
-        b.departureTime === selectedTime
+        bookingTime(b.departureTime) === selectedTime
     );
   }, [bookings, selectedDate, selectedRoute, selectedTime]);
 
@@ -223,7 +224,7 @@ export default function TripOperationsPanel({
     let heldSeats = 0;
     const now = Date.now();
     for (const bk of tripBookings) {
-      const qty = bk.seatCount || bk.seatNumbers?.length || 1;
+      const qty = bookedSeats(bk);
       if (isConfirmedOrCompleted(bk.status)) {
         confirmedSeats += qty;
       } else if (isHoldingSeats(bk, now)) {
@@ -232,10 +233,13 @@ export default function TripOperationsPanel({
     }
     const capacity = Math.max(1, Number(dispatchCapacity) || 11);
     const remainingSeats = Math.max(0, capacity - confirmedSeats - heldSeats);
-    return { capacity, confirmedSeats, heldSeats, remainingSeats };
+    return { capacity, confirmedSeats, heldSeats, remainingSeats, overCapacity: Math.max(0,confirmedSeats+heldSeats-capacity), unknownSeats:tripBookings.filter(b=>(isConfirmedOrCompleted(b.status)||isHoldingSeats(b,now))&&!bookedSeats(b)).length };
   }, [tripBookings, dispatchCapacity]);
 
   const handleSaveTripConfig = async () => {
+    if (busyAction) return;
+    if (!Number.isInteger(dispatchCapacity)||dispatchCapacity<1||dispatchCapacity>45) {setDispatchError("Sức chứa phải là số nguyên từ 1 đến 45.");return;}
+    if (dispatchStatus==="open"&&(seatStats.overCapacity||seatStats.unknownSeats)) {setDispatchError("Kiểm tra số ghế thực tế và vé chưa rõ số ghế trước khi mở chuyến.");return;}
     setBusyAction(true);
     setDispatchError("");
     try {
@@ -704,6 +708,7 @@ export default function TripOperationsPanel({
           </div>
         </div>
 
+        {(seatStats.overCapacity>0||seatStats.unknownSeats>0)&&<p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-800">{seatStats.overCapacity>0?`Vượt sức chứa ${seatStats.overCapacity} ghế. `:""}{seatStats.unknownSeats>0?`${seatStats.unknownSeats} đơn chưa rõ số ghế. `:""}Kiểm tra lại trước khi mở chuyến.</p>}
         {/* Vehicle & Driver Assignment Bar (preserves passengers, codes, deposits, statuses) */}
         <div className="bg-stone-50 border border-stone-200 rounded-2xl p-4 space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -853,7 +858,7 @@ export default function TripOperationsPanel({
                         )}
                       </div>
                       <p className="text-xs text-stone-700">
-                        <strong>Số ghế:</strong> {bk.seatCount || bk.seatNumbers?.length || 1} ghế ·{" "}
+                        <strong>Số ghế:</strong> {bookedSeats(bk)||"Chưa rõ"} ·{" "}
                         <strong>Đón:</strong> {bk.pickupPoint} → <strong>Trả:</strong> {bk.dropoffPoint}
                       </p>
                     </div>
