@@ -26,3 +26,16 @@ test("new article SEO uses descriptive stable slug and actual text; edits preser
  assert.equal(articleSeoFields({id:"guide-1",title:"Tên mới"},{id:"guide-1"}).slug,"kinh-nghiem-du-lich-moc-chau-tu-tuc");
  assert.notEqual(generatedArticleSlug("a1","Cẩm nang"),generatedArticleSlug("a2","Cẩm nang"));
 });
+
+import {searchConsoleRange,mergeKeywordRanks,searchConsoleMetrics} from "../src/server/searchConsole.ts";
+import {publicContentSeo,localSeoGraph} from "../src/lib/localSeo.ts";
+test("Search Console comparisons use Pacific dates, null for missing positions, not inferred ranks",()=>{
+ const range=searchConsoleRange(7,new Date("2026-12-15T03:00:00Z"));assert.equal(range.end,"2026-12-11");assert.equal(range.start,"2026-12-05");assert.equal(range.previousEnd,"2026-12-04");
+ const row={keys:["xe đi mộc châu"],clicks:2,impressions:10,ctr:.2,position:8};
+ assert.equal(mergeKeywordRanks([row],[{...row,position:12}])[0].positionGain,4);
+ assert.equal(mergeKeywordRanks([row],[])[0].positionGain,null);assert.equal(searchConsoleMetrics(undefined).position,null);
+});
+test("public place metadata comes from supplied content; no invented rating, address or opening hours",()=>{
+ const seo=publicContentSeo("Đồi chè","Nội dung thực tế do quản trị cung cấp.","destination");assert.equal(seo.description,"Nội dung thực tế do quản trị cung cấp.");
+ const graph=localSeoGraph("destination","Đồi chè",seo.description,"https://xedimocchau.com/test");assert.equal(graph["@type"],"Place");assert.ok(!Object.hasOwn(graph,"aggregateRating"));assert.ok(!Object.hasOwn(graph,"address"));
+});
