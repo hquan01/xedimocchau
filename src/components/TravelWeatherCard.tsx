@@ -19,9 +19,10 @@ function TemperatureTrend({slots,now}:{slots:WeatherSlot[];now:number}){
 export default function TravelWeatherCard(){
  const [data,setData]=useState<Result|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[selected,setSelected]=useState("center"),[date,setDate]=useState(""),[expanded,setExpanded]=useState(false),[clock,setClock]=useState(Date.now()),[panel,setPanel]=useState<"hourly"|"days"|"cloud"|null>(null);
  const inFlight=useRef<AbortController|null>(null);
- const load=useCallback(async()=>{
-  if(inFlight.current||document.hidden)return;const ctl=new AbortController();inFlight.current=ctl;setLoading(true);setError("");
-  try{const r=await fetch("/api/travel-weather",{signal:ctl.signal});const j=await r.json();if(!Array.isArray(j.points)||!r.ok)throw Error("Nguồn dự báo không khả dụng.");if(!ctl.signal.aborted){setData(j);setClock(Date.now())}}
+ const lastSuccess=useRef(0);
+ const load=useCallback(async(force=false)=>{
+  if(inFlight.current||document.hidden||(!force&&lastSuccess.current&&Date.now()-lastSuccess.current<10*60_000))return;const ctl=new AbortController();inFlight.current=ctl;setLoading(true);setError("");
+  try{const r=await fetch("/api/travel-weather",{signal:ctl.signal});const j=await r.json();if(!Array.isArray(j.points)||!r.ok)throw Error("Nguồn dự báo không khả dụng.");if(!ctl.signal.aborted){lastSuccess.current=Date.now();setData(j);setClock(Date.now())}}
   catch{if(!ctl.signal.aborted){setError("Chưa cập nhật được nguồn dự báo. Thử lại sau.");setData(null)}}
   finally{if(inFlight.current===ctl){inFlight.current=null;if(!ctl.signal.aborted)setLoading(false)}}
  },[]);
@@ -37,7 +38,7 @@ export default function TravelWeatherCard(){
  const clouds=(id:string,day:string)=>{const p=data?.points.find(p=>p.id===id);const d=summarizeDay(p?.forecast?.slots||[],day,clock);return {assessment:morningAssessment(d.morning,modelIsStale(p?.forecast?.updatedAt,clock)),morning:d.morning}};
  return <section className="rounded-3xl overflow-hidden border border-emerald-100 bg-white shadow-sm" aria-label="Thời tiết và săn mây Mộc Châu">
   <div className="bg-gradient-to-br from-[#064E3B] to-[#216b5a] text-white p-3 sm:p-4">
-   <div className="flex items-start justify-between gap-2"><div><p className="text-emerald-100 text-xs font-bold">KHÍ TƯỢNG · GIỜ VIỆT NAM</p><h2 className="font-black text-lg sm:text-xl mt-1">Thời tiết &amp; săn mây</h2></div><button type="button" disabled={loading} onClick={()=>void load()} aria-label="Làm mới dự báo" className="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-white/15 px-3 text-xs font-bold disabled:opacity-50"><RefreshCw size={15} className={loading?"animate-spin":""}/> Làm mới</button></div>
+   <div className="flex items-start justify-between gap-2"><div><p className="text-emerald-100 text-xs font-bold">KHÍ TƯỢNG · GIỜ VIỆT NAM</p><h2 className="font-black text-lg sm:text-xl mt-1">Thời tiết &amp; săn mây</h2></div><button type="button" disabled={loading} onClick={()=>void load(true)} aria-label="Làm mới dự báo" className="inline-flex items-center gap-1.5 min-h-[44px] rounded-xl bg-white/15 px-3 text-xs font-bold disabled:opacity-50"><RefreshCw size={15} className={loading?"animate-spin":""}/> Làm mới</button></div>
    <div className="grid grid-cols-3 gap-1.5 mt-2" aria-label="Điểm dự báo">{WEATHER_POINTS.map(p=><button key={p.id} type="button" aria-pressed={selected===p.id} onClick={()=>setSelected(p.id)} className={"min-h-[44px] rounded-xl text-xs px-1 font-bold "+(selected===p.id?"bg-white text-emerald-950":"bg-white/10 text-white")}>{p.id==="center"?"Trung tâm":p.id==="pa-phach"?"Pa Phách":"Mu Náu"}</button>)}</div>
    <p className="mt-2 text-sm font-bold flex gap-1 items-center"><MapPin size={16}/>{WEATHER_POINTS.find(p=>p.id===selected)?.name}</p>
    {current?<><div className="flex items-center gap-4 mt-2"><Icon size={42} strokeWidth={1.8} className="text-amber-200 shrink-0"/><div><p className="text-3xl font-black">{num(current.temperature,"°C")}</p><p className="text-sm">{weather.label}</p><p className="text-[11px] text-emerald-100">Ước tính hiện tại · mốc {local(current.time)}</p></div></div>
