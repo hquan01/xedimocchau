@@ -38,7 +38,7 @@ export default function SiteTrafficAnalytics() {
 
   useEffect(() => {
     void load();
-    const timer = window.setInterval(() => { void load(); }, 60_000);
+    const timer = window.setInterval(() => { if(!document.hidden)void load(); }, 300_000);
     return () => window.clearInterval(timer);
   }, [load]);
 
@@ -54,8 +54,8 @@ export default function SiteTrafficAnalytics() {
   const exportCsv = () => {
     if (!data?.enabled || !daily.length) return;
     const rows = [
-      ["Ngày", "Lượt xem trang", "Khách truy cập ước tính"],
-      ...daily.map(row => [row.day, row.pageViews, row.uniqueVisitors]),
+      ["Ngày", "Lượt xem trang", "Khách truy cập ước tính","Khách từ Google ước tính","Có bản ghi"],
+      ...daily.map(row => [row.day, row.recorded===false?"":row.pageViews, row.recorded===false?"":row.uniqueVisitors,row.recorded===false?"":row.googleVisitors??"",row.recorded===false?"Chưa có bản ghi":"Có"]),
       [],
       ["Nguồn truy cập", "Lượt khách ước tính theo ngày"],
       ...sourceRows.map(row => [row.label, row.count]),
@@ -157,9 +157,10 @@ export default function SiteTrafficAnalytics() {
               })}
             </div>
           )}
-          <div className="flex justify-between text-[10px] text-stone-500"><span>Lượt khách duy nhất theo ngày (cộng dồn): {number(totals.uniqueVisitors)}</span><span>Tự làm mới mỗi phút</span></div>
+          <div className="flex justify-between text-[10px] text-stone-500"><span>Lượt khách duy nhất theo ngày (cộng dồn): {number(totals.uniqueVisitors)}</span><span>Tự làm mới mỗi 5 phút khi mở trang</span></div>
         </div>
 
+        <div className="rounded-xl border p-3 space-y-2"><h4 className="font-black text-sm">Báo cáo từng ngày · giờ Việt Nam</h4><p className="text-xs text-stone-600">Google là nguồn giới thiệu được ghi nhận, không phải số lượt nhấp Search Console. Ngày chưa có bản ghi hiển thị —, không giả định có dữ liệu.</p><div className="overflow-x-auto"><table className="w-full text-xs whitespace-nowrap"><thead><tr>{["Ngày","Lượt xem","Khách ước tính","Từ Google"].map(h=><th key={h} className="text-left p-2 border-b">{h}</th>)}</tr></thead><tbody>{[...daily].reverse().map(row=><tr key={row.day} className="border-b"><td className="p-2">{row.day}</td>{[row.pageViews,row.uniqueVisitors,row.googleVisitors].map((v,i)=><td key={i} className="p-2">{row.recorded===false||v===undefined?"—":number(v)}</td>)}</tr>)}</tbody></table></div></div>
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
           <div className="rounded-2xl border border-stone-200 p-4 space-y-3">
             <h4 className="text-sm font-black text-stone-900">Nguồn khách truy cập</h4>

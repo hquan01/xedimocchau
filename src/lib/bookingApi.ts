@@ -931,7 +931,7 @@ export interface SiteAnalyticsDashboard {
   todayStats?: { pageViews: number; uniqueVisitors: number };
   totals?: { pageViews: number; uniqueVisitors: number };
   onlineNow?: number;
-  daily?: Array<{ day: string; pageViews: number; uniqueVisitors: number }>;
+  daily?: Array<{ day: string; pageViews: number; uniqueVisitors: number; googleVisitors?:number; recorded?:boolean }>;
   sources?: Record<string, number>;
   devices?: Record<string, number>;
   topPages?: Array<{ path: string; views: number }>;

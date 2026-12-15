@@ -85,7 +85,7 @@ function shell({ title, description, pathname, image, body, graph, type = "websi
     '<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="' + escapeHtml(title) + '">' +
     '<meta name="twitter:description" content="' + escapeHtml(description) + '"><meta name="twitter:image" content="' + escapeHtml(imageUrl) + '">' +
     '<link rel="icon" href="/brand-xedimocchau-favicon.ico"><script type="application/ld+json">' + json + '</script><style>' + css +
-    '</style></head><body><header><div class="inner"><a href="/" aria-label="Trang chủ Xe Đi Mộc Châu"><img src="/brand-xedimocchau-header.png" width="520" height="114" alt="Xe Đi Mộc Châu – QT Limousine"></a><nav aria-label="Điều hướng chính">' + nav +
+    '</style><script defer src="/seo-traffic.js"></script></head><body><header><div class="inner"><a href="/" aria-label="Trang chủ Xe Đi Mộc Châu"><img src="/brand-xedimocchau-header.png" width="520" height="114" alt="Xe Đi Mộc Châu – QT Limousine"></a><nav aria-label="Điều hướng chính">' + nav +
     '</nav></div></header><main>' + body + '</main><footer>Xe Đi Mộc Châu – QT Limousine · Tư vấn chuyến xe Hà Nội – Mộc Châu · <a href="tel:0971050324">0971 050 324</a> · <a href="https://zalo.me/0971050324" rel="noopener">Zalo</a></footer></body></html>';
 }
 function articleBody(content) {

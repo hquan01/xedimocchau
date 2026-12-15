@@ -17,3 +17,12 @@ test("marketing links use only public same-site paths and explicit campaign labe
  assert.deepEqual(uniqueSitemapEntries([{path:"/"},{path:"/admin"},{path:"/%61pi/x"},{path:"/cam-nang/a"}]).map(x=>x.path),["/","/cam-nang/a"]);
  assert.ok(auditSeoEntries([{...entry,path:"/admin"}],["/admin"])[0].issues.some(i=>i.code==="unsafe_path"));
 });
+
+import {articleSeoFields,generatedArticleSlug} from "../src/lib/articleSeo.ts";
+test("new article SEO uses descriptive stable slug and actual text; edits preserve published address",()=>{
+ const fields=articleSeoFields({id:"new_42",title:"Đồi chè Mộc Châu",content:["## Giới thiệu","Thông tin đường đi do biên tập viên cung cấp."]});
+ assert.match(fields.slug,/^doi-che-moc-chau-/);assert.equal(fields.seoTitle,"Đồi chè Mộc Châu");assert.equal(fields.metaDescription,"Thông tin đường đi do biên tập viên cung cấp.");
+ assert.equal(articleSeoFields({id:"new_42",title:"Tên mới",slug:"ten-moi"}, {id:"new_42",slug:fields.slug}).slug,fields.slug);
+ assert.equal(articleSeoFields({id:"guide-1",title:"Tên mới"},{id:"guide-1"}).slug,"kinh-nghiem-du-lich-moc-chau-tu-tuc");
+ assert.notEqual(generatedArticleSlug("a1","Cẩm nang"),generatedArticleSlug("a2","Cẩm nang"));
+});
