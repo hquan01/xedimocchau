@@ -9,3 +9,15 @@ test("same time opposite routes and separate charter orders do not merge",()=>{c
 
 test("six passenger tickets in one order are not labelled one ticket",()=>{const c=dispatchTicketCounts([base]);assert.equal(c.seatTickets,6);assert.equal(c.orders,1);assert.equal(c.confirmedSeatTickets,6);assert.equal(dispatchTicketLabel([base]),"6 vé ghế · 1 đơn đặt");});
 test("charter capacity and cancelled orders are not passenger tickets",()=>{const rows=[base,{...base,id:"b",type:"private_charter",seatCount:9},{...base,id:"c",status:"cancelled",seatCount:5},{...base,id:"d",status:"pending_admin_confirmation",seatCount:2}];const c=dispatchTicketCounts(rows);assert.equal(c.seatTickets,8);assert.equal(c.confirmedSeatTickets,6);assert.equal(c.charters,1);assert.equal(c.orders,4);assert.equal(c.activeOrders,3);assert.equal(dispatchTicketLabel(rows),"8 vé ghế · 1 xe riêng · 4 đơn đặt");});
+
+import {dispatchConflicts} from "../src/lib/dispatchConflicts.ts";
+const op=(key,date,time,vehicleId="v1",driverId="d1",tripStatus="open")=>({tripKey:key,travelDate:date,departureTime:time,vehicleId,driverId,tripStatus,capacity:9,driverPublished:false,routeSelection:"HN_MC"});
+test("dispatch buffer detects same slot, adjacent slots, midnight crossings and independent driver conflicts",()=>{
+ const ops={current:op("current","2026-12-15","01:00"),same:op("same","2026-12-15","01:00"),prior:op("prior","2026-12-14","23:00"),next:op("next","2026-12-15","04:00"),driver:op("driver","2026-12-15","03:00","v2","d1"),boundary:op("boundary","2026-12-15","07:00"),cancelled:op("cancelled","2026-12-15","02:00","v1","d1","cancelled"),other:op("other","2026-12-15","02:00","v2","d2"),bad:op("bad","2026-12-15","invalid")};
+ const keys=(vehicle,driver,hours)=>dispatchConflicts(ops,"current","2026-12-15","01:00",vehicle,driver,hours).map(x=>x.tripKey);
+ assert.deepEqual(keys("v1","d1",6),["same","prior","next","driver","bad"]);
+ assert.deepEqual(keys("v1","",6),["same","prior","next","bad"]);
+ assert.deepEqual(keys("","d1",2),["same","bad"]);
+ assert.deepEqual(keys("","",6),[]);
+ assert.ok(keys("v1","",7).includes("boundary"));
+});
