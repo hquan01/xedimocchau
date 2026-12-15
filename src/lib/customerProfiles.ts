@@ -1,4 +1,5 @@
 import type { Booking, User } from "../types";
+import {bookedSeats,bookingDay,money} from "./dayDispatch";
 import {
   countsAsCompletedTrip,
   countsTowardRealizedRevenue,
@@ -75,7 +76,10 @@ export function buildCustomerDossiers(params: {
     }
   >();
 
+  const seenUsers=new Set<string>();
   for (const user of users) {
+    if(user.id&&seenUsers.has(user.id))continue;
+    if(user.id)seenUsers.add(user.id);
     const key = normalizePhoneKey(user.phone);
     if (!key) continue;
     let entry = map.get(key);
@@ -95,7 +99,10 @@ export function buildCustomerDossiers(params: {
     }
   }
 
+  const seenBookings=new Set<string>();
   for (const bk of bookings) {
+    if(!bk.id||seenBookings.has(bk.id))continue;
+    seenBookings.add(bk.id);
     const key = normalizePhoneKey(bk.passengerPhone);
     if (!key) continue;
     let entry = map.get(key);
@@ -163,18 +170,17 @@ export function buildCustomerDossiers(params: {
       if (canonical === "payment_invalid") paymentInvalidCount += 1;
 
       if (countsTowardRealizedRevenue(canonical)) {
-        totalSeatsBooked += bk.seatCount || bk.seatNumbers?.length || 1;
+        totalSeatsBooked += bookedSeats(bk);
         // Paid amount: full totalPrice if completed, else verified depositAmount (or actualAmountReceived)
         if (canonical === "completed") {
-          totalPaidAmount += Number(bk.totalPrice || 0);
+          totalPaidAmount += money(bk.totalPrice);
         } else {
-          totalPaidAmount += Number(bk.depositAmount || bk.actualAmountReceived || 0);
+          totalPaidAmount += money(bk.depositAmount ?? bk.actualAmountReceived);
         }
       }
       if (bk.couponCode) voucherSet.add(bk.couponCode.toUpperCase());
-      if (bk.travelDate && bk.travelDate > lastTravelDate) {
-        lastTravelDate = bk.travelDate;
-      }
+      const travelDay=bookingDay(bk.travelDate);
+      if (travelDay > lastTravelDate) lastTravelDate = travelDay;
     }
 
     for (const u of entry.linkedUsers) {
@@ -191,7 +197,7 @@ export function buildCustomerDossiers(params: {
       "Khách đặt vé";
 
     const sortedBookings = [...entry.bookings].sort((a, b) =>
-      (b.travelDate || "").localeCompare(a.travelDate || "")
+      bookingDay(b.travelDate).localeCompare(bookingDay(a.travelDate))
     );
 
     result.push({
@@ -226,4 +232,21 @@ export function buildCustomerDossiers(params: {
     }
     return b.totalBookings - a.totalBookings || b.lastTravelDate.localeCompare(a.lastTravelDate);
   });
+}
+
+export type CustomerSegment="all"|"repeat"|"first"|"no_completed"|"conflict"|"members"|"guest";
+export function customerSearchKey(value:string){return value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/đ/g,"d").trim().replace(/\s+/g," ");}
+export function filterCustomerDossiers(dossiers:CustomerDossier[],query:string,segment:CustomerSegment="all",conflictsOnly=false){
+ const q=customerSearchKey(query),phone=/^[+\d\s().-]+$/.test(query.trim())?normalizePhoneKey(query):"";
+ return dossiers.filter(d=>{
+  if(conflictsOnly&&!d.hasCollisionConflict)return false;
+  if(segment==="repeat"&&d.completedCount<2)return false;
+  if(segment==="first"&&d.completedCount!==1)return false;
+  if(segment==="no_completed"&&d.completedCount!==0)return false;
+  if(segment==="conflict"&&!d.hasCollisionConflict)return false;
+  if(segment==="members"&&!d.linkedUsers.length)return false;
+  if(segment==="guest"&&d.linkedUsers.length)return false;
+  if(!q)return true;
+  return (phone!==""&&d.phoneKey.includes(phone))||[d.displayPhone,d.primaryName,...d.allNamesFound,...d.linkedUsers.map(u=>u.email||""),...d.bookings.map(b=>b.ticketCode||"")].some(v=>customerSearchKey(v).includes(q));
+ });
 }
