@@ -1,3 +1,4 @@
+import {EXPLORE_DETAIL_KEYS,validExploreDetails} from "../lib/exploreDetails";
 import {parseTrafficSnapshot} from "../lib/trafficSnapshot";
 import {LOCAL_SEO_ORG,publicContentSeo,localSeoGraph} from "../lib/localSeo";
 import {getSearchConsoleReport,submitSearchConsoleSitemap,searchConsoleError,oauthConfigured,newOAuthState,validOAuthState,oauthAuthorizationUrl,exchangeOAuthCode,clearSearchConsoleCache} from "./searchConsole";
@@ -525,7 +526,7 @@ const cmsCache=new Map<string,{data:any,at:number}>();
 const cmsPending=new Map<string,Promise<any>>();
 const cmsCooldown=new Map<string,number>();
 const cmsSiteKeys=["siteName","tagline","logoUrl","heroImageUrl","heroTitle","heroDescription","heroTarget","heroVisible","heroCtaLabel","heroAdvertising","linkVersion","hotline","zaloUrl","messengerUrl","tiles","stories","heroSlides","attractionTickets","featuredMode","featuredPinTarget","featuredPinUntil","featuredTrendingDays","tiktokProfileUrl","tiktokVideoLinks","socialImageUrl","exploreBanners"];
-const cmsTravelKeys:Record<string,string[]>={articles:["id","title","excerpt","content","imageUrl","category","categoryLabel","readTime","date","views","likes","saves","isHot","albumImages","isPublished","isDeleted","seoTitle","metaDescription","slug","imageAlt","albumAlts","updatedAt"],destinations:["id","name","image","tag","distance","description","bestTime","tips","isPublished","isDeleted"]};
+const cmsTravelKeys:Record<string,string[]>={articles:["id","title","excerpt","content","imageUrl","category","categoryLabel","readTime","date","views","likes","saves","isHot","albumImages","isPublished","isDeleted","seoTitle","metaDescription","slug","imageAlt","albumAlts","updatedAt"],destinations:["id","name","image","tag","distance","description","bestTime","tips","isPublished","isDeleted",...EXPLORE_DETAIL_KEYS]};
 const cmsGroupKeys=["id","name","description","topic","zaloUrl","iconEmoji","order","isActive","isDeleted","memberCountNote","createdAt","updatedAt"];
 function cmsPick(row:any,keys:string[]){return Object.fromEntries(keys.filter(k=>row[k]!==undefined).map(k=>[k,row[k]]));}
 function decodeCms(v:any):any{
@@ -2993,13 +2994,14 @@ bookingRouter.post("/admin/travel-content",async(req,res)=>{
  const admin=await requireAdmin(req,res);if(!admin)return;
  const {kind,changes}=req.body||{};
  if(!managedKinds.includes(kind)||!Array.isArray(changes)||!changes.length||changes.length>50)return res.status(400).json({error:"Danh mục hoặc thay đổi không hợp lệ."});
- const allowed=kind==="articles"?["id","title","excerpt","content","imageUrl","category","categoryLabel","readTime","date","views","likes","saves","isHot","albumImages","isPublished","isDeleted","seoTitle","metaDescription","slug","imageAlt","albumAlts","updatedAt"]:kind==="destinations"?["id","name","image","tag","distance","description","bestTime","tips","isPublished","isDeleted"]:["id","category","name","priceText","description","featured","imageUrl","isPublished","isDeleted"];
+ const allowed=kind==="articles"?["id","title","excerpt","content","imageUrl","category","categoryLabel","readTime","date","views","likes","saves","isHot","albumImages","isPublished","isDeleted","seoTitle","metaDescription","slug","imageAlt","albumAlts","updatedAt"]:kind==="destinations"?["id","name","image","tag","distance","description","bestTime","tips","isPublished","isDeleted",...EXPLORE_DETAIL_KEYS]:["id","category","name","priceText","description","featured","imageUrl","isPublished","isDeleted",...EXPLORE_DETAIL_KEYS];
  const clean=[];
  const existingArticles=kind==="articles"?await seoArticles(req):null;
  if(existingArticles&&!existingArticles.complete)return res.status(503).json({error:"Chưa đọc đủ nguồn bài viết để bảo vệ URL cũ. Tải lại trước khi lưu."});
  const occupied=new Map<string,string>((existingArticles?.articles||[]).map(a=>[seoSlug(a),a.id]));
  for(const row of changes){
   if(!row||typeof row!=="object"||!/^[A-Za-z0-9_-]{1,100}$/.test(row.id||"")||["__proto__","constructor","prototype"].includes(row.id)||Object.keys(row).some(k=>!allowed.includes(k)))return res.status(400).json({error:"Dữ liệu nội dung không hợp lệ."});
+  if(kind!=="articles"&&!row.isDeleted&&!validExploreDetails(row))return res.status(400).json({error:"Kiểm tra khu vực, loại trải nghiệm, giá kèm đơn vị và cặp tọa độ."});
   if(JSON.stringify(row).length>120000)return res.status(400).json({error:"Ảnh hoặc nội dung quá lớn. Sử dụng URL ảnh HTTPS hoặc ảnh nhỏ hơn."});
   if(!row.isDeleted&&(typeof (kind==="articles"?row.title:row.name)!=="string"||!(kind==="articles"?row.title:row.name).trim()||kind==="articles"&&(!Array.isArray(row.content)||row.content.some(x=>typeof x!=="string"))))return res.status(400).json({error:"Nhập đầy đủ tên và nội dung."});
   for(const k of ["image","imageUrl","albumImages"]){if(row[k]===undefined)continue;const values=Array.isArray(row[k])?row[k]:[row[k]];if(values.some(v=>typeof v!=="string"||v&&!(v.startsWith("/")&&!v.startsWith("//")&&!v.includes("\\")||/^https:\/\//i.test(v)||/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v))))return res.status(400).json({error:"Ảnh không hợp lệ."});}

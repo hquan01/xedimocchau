@@ -1,3 +1,4 @@
+import type {ExploreDetails} from "../lib/exploreDetails";
 export const INITIAL_ECOSYSTEM = [
   { id: 'ec1', category: 'Dịch vụ Mộc Châu', featured: true, name: 'Thuê xe du lịch 4–16 chỗ đi các điểm Mộc Châu', priceText: 'Từ 600.000đ/buổi', description: 'Tài xế bản địa đưa đón tham quan Hang Táu, Đỉnh Mu Náu, Thác Nàng Tiên, Đồi chè Trái Tim, Cầu kính Bạch Long.' },
   { id: 'ec2', category: 'Dịch vụ Mộc Châu', featured: true, name: 'Thuê xe máy giao tận Homestay (Xe ga & Xe số)', priceText: '120.000đ – 150.000đ/ngày', description: 'Giao nhận tận cổng homestay trung tâm Mộc Châu, kèm 2 mũ bảo hiểm & áo mưa.' },
@@ -9,4 +10,4 @@ export const INITIAL_ECOSYSTEM = [
   { id: 'ec8', category: 'Nhà hàng đặc sản', featured: true, name: 'Đặt bàn Bê chao, Cá hồi Chiềng Đi & Mẹt lợn bản', priceText: 'Từ 180.000đ/người', description: 'Kết nối nhà hàng uy tín, niêm yết giá rõ ràng cho cặp đôi và đoàn đông.' },
   { id: 'ec9', category: 'Điểm check-in', featured: true, name: 'Vé Cầu Kính Bạch Long – Mộc Châu Island & Thác Dải Yếm', priceText: 'Hỗ trợ giữ vé nhanh', description: 'Tư vấn khung giờ đẹp ít nắng, ghép tuyến Rừng thông Bản Áng – Thác Dải Yếm – Cầu kính thuận đường.' },
 ];
-export type ExploreItem=(typeof INITIAL_ECOSYSTEM)[number]&{imageUrl?:string;isDeleted?:boolean;isPublished?:boolean};
+export type ExploreItem=(typeof INITIAL_ECOSYSTEM)[number]&{imageUrl?:string;isDeleted?:boolean;isPublished?:boolean}&ExploreDetails;

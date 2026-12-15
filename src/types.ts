@@ -1,3 +1,4 @@
+import type {ExploreDetails} from "./lib/exploreDetails";
 export interface Seat {
   id: string;
   number: string;
@@ -201,7 +202,7 @@ export interface Review {
   timestamp: string;
 }
 
-export interface Destination {
+export interface Destination extends ExploreDetails {
   id: string;
   isPublished?:boolean;
   isDeleted?:boolean;

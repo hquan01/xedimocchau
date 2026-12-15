@@ -1,3 +1,4 @@
+import ExploreDetailFields from "./ExploreDetailFields";
 import React, { useState } from "react";
 import { Destination } from "../../types";
 import { Plus, Edit2, Trash2, X, Check, Image as ImageIcon, MapPin, Tag, Clock, Info, Upload, Loader2 } from "lucide-react";
@@ -124,7 +125,7 @@ export default function DestinationManagement({ destinations, onUpdateDestinatio
               </div>
 
               <div className="flex-1 overflow-y-auto p-8 space-y-6">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6"><ExploreDetailFields value={editingDest} onChange={patch=>setEditingDest(p=>p?{...p,...patch}:p)}/>
                   <div className="col-span-2">
                     <label className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Tên địa danh</label>
                     <input 
