@@ -28,3 +28,13 @@ test("same phone with conflicting names remains a review flag; no automatic acco
  assert.equal(filterCustomerDossiers(dossiers,"","conflict").length,1);
  assert.equal(dossiers[0].bookings.length,2);
 });
+
+import {normalizeMarketingAttribution,campaignSummary} from "../src/lib/marketingAttribution.ts";
+test("campaign cohort uses validated UTM, unique orders and confirmed net cash ledger",()=>{
+ const now=Date.parse("2026-12-15T03:00:00Z"),tag={source:"facebook",campaign:"hoa-man"},b={id:"a",bookingDate:"2026-12-14T03:00:00Z",ticketCode:"TEST",bookingChannel:"online",status:"confirmed",totalPrice:600000,marketingAttribution:tag};
+ const tx={id:"t1",bookingId:"a",status:"confirmed",method:"cash",signedAmount:300000};
+ const r=campaignSummary([b,b,{...b,id:"b",marketingAttribution:undefined},{...b,id:"c",bookingChannel:"admin"}],[tx,tx,{...tx,id:"t2",signedAmount:-50000},{...tx,id:"t3",status:"reversed"},{...tx,id:"t4",method:"reserved_credit"}],7,now);
+ assert.equal(r.untagged,1);assert.equal(r.groups.length,1);assert.equal(r.groups[0].tickets,1);assert.equal(r.groups[0].cashNet,250000);assert.equal(r.groups[0].transactionCount,2);
+ assert.equal(normalizeMarketingAttribution({source:"facebook",campaign:"phone-0901234567"}),null);
+ assert.equal(normalizeMarketingAttribution({source:"other",campaign:"a@example.com"}),null);
+});

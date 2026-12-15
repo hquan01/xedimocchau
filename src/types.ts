@@ -79,6 +79,7 @@ export interface PassengerChangeRequest {
 
 export interface Booking {
   id: string;
+  marketingAttribution?: {source:string;campaign:string}; // UTM observed in browser, not verified advertising attribution.
   bookingChannel?: "online" | "admin" | "unknown"; // Set by the creation endpoint, never by client attribution.
   adminArchivedAt?: string | null; // Admin list only; preserve financial and customer history
   ticketCode?: string; // Sequential QTYYYYMMDDNNN generated immediately on booking submit

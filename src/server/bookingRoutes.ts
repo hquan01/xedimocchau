@@ -1,3 +1,4 @@
+import {normalizeMarketingAttribution,campaignSummary} from "../lib/marketingAttribution";
 import {inspectBackupEnvelope} from "./verifiedBackup";
 import {INITIAL_ARTICLES} from "../data/articles";
 import {INITIAL_DESTINATIONS} from "../data/destinations";
@@ -1603,6 +1604,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
           userId: authUser?.uid || resolveVerifiedGuestOwner(store,passengerPhone),
           type: "limousine",
           bookingChannel: "online",
+          ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}),
           bookingDate: nowIso,
           travelDate: leg.payload.travelDate,
           departureTime: leg.payload.departureTime,
@@ -1751,7 +1753,7 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
       const id = `sh_${now}_${randomBytes(4).toString("hex")}`;
       if(walletVoucher){walletVoucher.status="used";walletVoucher.bookingId=id;}
       const booking: Booking = {
-        id, ticketCode: generateNextTicketCode(store, now), type: "shared_car", bookingChannel:"online",
+        id, ticketCode: generateNextTicketCode(store, now), type: "shared_car", bookingChannel:"online", ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}),
         userId: authUser?.uid || resolveVerifiedGuestOwner(store,phone), bookingDate: new Date(now).toISOString(),
         travelDate: date, departureTime: time, routeSelection: route, passengerName: name,
         passengerPhone: phone, passengerEmail: "", pickupPoint: pickup, dropoffPoint: dropoff,
@@ -2115,7 +2117,7 @@ bookingRouter.post("/bookings/charter-request", async (req: Request, res: Respon
       const requestCode = `YC${toVietnamDateYYYYMMDD(nowMs).replace(/-/g, "")}${randomBytes(2).toString("hex").toUpperCase()}`;
       const seats = /limousine/i.test(charterVehicle)?11:Number((charterVehicle.match(/(16|11|9|7|4)/) || [])[1] || 4);
       const bk: Booking = {
-        id, charterRequestCode: requestCode, type: "private_charter", bookingChannel:"online", bookingDate: nowIso,
+        id, charterRequestCode: requestCode, type: "private_charter", bookingChannel:"online", ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}), bookingDate: nowIso,
         travelDate, departureTime, routeSelection: "CUSTOM",
         passengerName: passengerName.trim(), passengerPhone: normalizePhoneKey(passengerPhone),
         passengerEmail: "", pickupPoint: pickupPoint.trim(), dropoffPoint: dropoffPoint.trim(),
@@ -4214,6 +4216,13 @@ bookingRouter.post("/admin/moc-chau-zones", async (req: Request, res: Response) 
 // 3. FINANCIAL LEDGER, RECONCILIATION & DEBT MANAGEMENT ENDPOINTS
 // =========================================================================
 
+bookingRouter.get("/admin/marketing/campaigns",async(req:Request,res:Response)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const days=Number(req.query.days);if(![7,30,90].includes(days))return res.status(400).json({error:"Khoảng thời gian không hợp lệ."});
+ const store=loadStoreFromDisk();
+ res.set("Cache-Control","private, no-store");
+ return res.json(campaignSummary(Object.values(store.bookings),store.transactions,days));
+});
 bookingRouter.get("/admin/finance/report", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;

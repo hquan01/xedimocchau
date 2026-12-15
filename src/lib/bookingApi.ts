@@ -1,4 +1,6 @@
 import { auth } from "../firebase";
+import {captureMarketingAttribution} from "./marketingAttribution";
+const initialMarketingAttribution=captureMarketingAttribution();
 import type {
   AdminAlertItem,
   AdminAuditLogEntry,
@@ -212,7 +214,8 @@ export interface CreateBookingResponse {
 // identical payload after an ambiguous network failure reuses the same key.
 const pendingBookingCreates=new Map<string,{body:string;key:string}>();
 async function retryableBookingCreate<T>(url:string,payload:unknown):Promise<T>{
- const body=JSON.stringify(payload);
+ const attribution=initialMarketingAttribution||captureMarketingAttribution();
+ const body=JSON.stringify(attribution?{...(payload as object),marketingAttribution:attribution}:payload);
  let pending=pendingBookingCreates.get(url);
  if(!pending||pending.body!==body){
   const bytes=new Uint8Array(32);globalThis.crypto.getRandomValues(bytes);
@@ -952,3 +955,5 @@ export function fetchAdminSeoAuditApi(){return apiJson<{complete:boolean;generat
 export type VerifiedBackupInfo={id:string;verified:boolean;bytes:number;sha256:string;createdDay:string};
 export function fetchVerifiedBackupsApi(){return apiJson<{snapshots:VerifiedBackupInfo[];checkedDays:string[];readOnly:boolean}>("/api/admin/verified-backups",{},true);}
 export function createVerifiedBackupApi(){return apiJson<{snapshot:VerifiedBackupInfo}>("/api/admin/verified-backups",{method:"POST",body:JSON.stringify({confirm:true})},true);}
+
+export function fetchCampaignReportApi(days:7|30|90){return apiJson<ReturnType<typeof import("./marketingAttribution").campaignSummary>>("/api/admin/marketing/campaigns?days="+days,{},true);}
