@@ -127,9 +127,19 @@ export interface SurchargeApiResponse extends EndpointSurchargeResult {
   geocodedAddress?: string;
 }
 
+// Share only concurrent public availability reads for the same identity and query.
+// No settled response cache: subsequent reads always reach the server.
+const availabilityInFlight = new Map<string,Promise<TripAvailabilityResponse>>();
 export function fetchTripAvailability(date: string, route: string, service = "limousine"): Promise<TripAvailabilityResponse> {
   const q = new URLSearchParams({ date, route, service });
-  return apiJson<TripAvailabilityResponse>(`/api/trips/availability?${q.toString()}`);
+  const key=JSON.stringify([auth.currentUser?.uid||null,q.toString()]);
+  const existing=availabilityInFlight.get(key);
+  if(existing)return existing;
+  const request=apiJson<TripAvailabilityResponse>(`/api/trips/availability?${q.toString()}`);
+  availabilityInFlight.set(key,request);
+  const clear=()=>{if(availabilityInFlight.get(key)===request)availabilityInFlight.delete(key);};
+  void request.then(clear,clear);
+  return request;
 }
 
 export function calculateEndpointSurchargeApi(
