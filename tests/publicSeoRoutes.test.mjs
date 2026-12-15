@@ -12,3 +12,5 @@ test("retired WordPress directory returns a real not-found renderer without catc
 test("legacy Vercel rewrites agree with the Express adapter",async()=>{const {readFile}=await import("node:fs/promises");const cfg=JSON.parse(await readFile(new URL("../vercel.json",import.meta.url),"utf8"));for(const p of ["/wp-content/themes/blocksy/static/bundle","/wp-content/themes/blocksy/static/bundle/"]){assert.equal(cfg.rewrites.find(r=>r.source===p)?.destination,publicSeoApiPath(p));}});
 
 import "./articleMedia.test.mjs";
+
+import "./travelBudget.test.mjs";
