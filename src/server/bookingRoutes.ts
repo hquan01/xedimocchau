@@ -1,3 +1,4 @@
+import {parseTrafficSnapshot} from "../lib/trafficSnapshot";
 import {LOCAL_SEO_ORG,publicContentSeo,localSeoGraph} from "../lib/localSeo";
 import {getSearchConsoleReport,submitSearchConsoleSitemap,searchConsoleError,oauthConfigured,newOAuthState,validOAuthState,oauthAuthorizationUrl,exchangeOAuthCode,clearSearchConsoleCache} from "./searchConsole";
 import {businessAnalytics} from "../lib/businessAnalytics";
@@ -2834,6 +2835,23 @@ bookingRouter.get("/admin/search-console/oauth/callback",async(req,res)=>{
   await writeCmsFile(GSC_OAUTH_FILE,{refreshToken:token,clientId:process.env.GSC_CLIENT_ID?.trim(),connectedAt:new Date().toISOString()},current?.sha);
   clearSearchConsoleCache();return redirect("connected");
  }catch(e){return redirect(searchConsoleError(e));}
+});
+// Aggregated, read-only Vercel report written by the authorized daily task in the private data repository.
+let trafficSnapshotCache:{at:number;value:ReturnType<typeof parseTrafficSnapshot>}|undefined;
+bookingRouter.get("/admin/traffic-snapshot",async(req,res)=>{
+ res.set("Cache-Control","private, no-store");if(!await requireAdmin(req,res))return;
+ try{
+  if(trafficSnapshotCache&&Date.now()-trafficSnapshotCache.at<300000)return res.json({snapshot:trafficSnapshotCache.value});
+  const cfg=getGitHubStoreConfig();
+  if(cfg.repo.toLowerCase()!=="hquan01/xedimocchau-data"||cfg.branch!=="main")return res.json({snapshot:null,reason:"storage-not-configured"});
+  const r=await fetch("https://api.github.com/repos/"+cfg.repo+"/contents/github-data/analytics/traffic-summary-v1.json?ref="+encodeURIComponent(cfg.branch),{headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","User-Agent":"QT-Traffic"},signal:AbortSignal.timeout(8000)});
+  if(r.status===404)return res.json({snapshot:null,reason:"not-synced"});
+  if(!r.ok)throw Error("unavailable");
+  const file=await r.json();if(typeof file.content!=="string"||file.content.length>120000)throw Error("invalid");
+  const value=parseTrafficSnapshot(JSON.parse(Buffer.from(file.content,"base64").toString("utf8")));
+  if(!value)throw Error("invalid");
+  trafficSnapshotCache={at:Date.now(),value};return res.json({snapshot:value});
+ }catch{return res.status(503).json({error:"Chưa đọc được báo cáo lưu lượng Vercel. Không hiển thị số liệu thay thế."});}
 });
 bookingRouter.get("/admin/search-console",async(req,res)=>{
  res.set("Cache-Control","private, no-store");if(!await requireAdmin(req,res))return;

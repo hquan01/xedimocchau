@@ -965,3 +965,5 @@ export function fetchSearchConsoleReportApi(days:7|28|90){return apiJson<SearchC
 export function submitSearchConsoleSitemapApi(){return apiJson<{submitted:boolean;sitemap:string}>("/api/admin/search-console/sitemap",{method:"POST"},true);}
 
 export function startSearchConsoleOAuthApi(){return apiJson<{url:string}>("/api/admin/search-console/oauth/start",{method:"POST"},true);}
+
+export function fetchTrafficSnapshotApi(){return apiJson<{snapshot:import("./trafficSnapshot").TrafficSnapshot|null;reason?:string}>("/api/admin/traffic-snapshot",{},true);}
