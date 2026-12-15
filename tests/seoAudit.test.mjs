@@ -97,3 +97,18 @@ test("Auto SEO extracts actual prose from multiline article blocks without chang
  assert.equal(articleSeoFields(row,{id:"draft-1",slug:"mua-hoa-da-co"}).slug,"mua-hoa-da-co");
  assert.equal(articleSeoFields({...row,content:["## Chỉ tiêu đề"]}).metaDescription,"");
 });
+
+import {reservedArticlePaths,conflictingArticlePath} from "../src/lib/articleSeo.ts";
+test("draft and deleted article URLs and legacy aliases stay reserved",()=>{
+ const rows=[{id:"draft_a",slug:"mua-hoa",isPublished:false},{id:"deleted_b",slug:"lich-cu",isDeleted:true},{id:"guide-1",slug:"kinh-nghiem-moi"}];
+ assert.equal(conflictingArticlePath({id:"new",slug:"mua-hoa"},rows),"mua-hoa");
+ assert.equal(conflictingArticlePath({id:"new",slug:"lich-cu"},rows),"lich-cu");
+ assert.equal(conflictingArticlePath({id:"new",slug:"guide-1"},rows),"guide-1");
+ assert.equal(conflictingArticlePath({id:"new",slug:"kinh-nghiem-du-lich-moc-chau-tu-tuc"},rows),"kinh-nghiem-du-lich-moc-chau-tu-tuc");
+ assert.equal(conflictingArticlePath({id:"draft_a",slug:"mua-hoa"},rows),null);
+ assert.equal(conflictingArticlePath({id:"new",slug:"bai-moi"},rows),null);
+ assert.deepEqual(reservedArticlePaths({id:"deleted_b",slug:"lich-cu"}),["deleted_b","lich-cu"]);
+});
+test("new ID must not shadow a previously reserved canonical URL",()=>{
+ assert.equal(conflictingArticlePath({id:"mua-hoa",slug:"bai-moi"},[{id:"original",slug:"mua-hoa"}]),"mua-hoa");
+});

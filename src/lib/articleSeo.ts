@@ -35,3 +35,13 @@ export function articleSeoFields(row:{id:string;title?:string;slug?:string;seoTi
  const paragraph=(Array.isArray(row.content)?row.content:[]).flatMap(block=>typeof block==="string"?block.split(/\r?\n/):[]).map(clean).find(p=>p&&!p.startsWith("#"))||"";
  return {slug,seoTitle:clean(row.seoTitle)||excerpt(clean(row.title),65),metaDescription:clean(row.metaDescription)||excerpt(clean(row.excerpt)||paragraph,160)};
 }
+
+/** Canonical and legacy aliases stay reserved even for drafts and tombstones. */
+export function reservedArticlePaths(row:{id:string;slug?:string}):string[]{
+ return [...new Set([row.id,SEO_ARTICLE_SLUGS[row.id],validSlug(row.slug)?row.slug:undefined].filter((v):v is string=>typeof v==="string"&&!!v))];
+}
+export function conflictingArticlePath(candidate:{id:string;slug?:string},rows:readonly {id:string;slug?:string}[]):string|null{
+ const paths=new Set(reservedArticlePaths(candidate));
+ for(const row of rows)if(row.id!==candidate.id){for(const p of reservedArticlePaths(row))if(paths.has(p))return p;}
+ return null;
+}

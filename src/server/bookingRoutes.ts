@@ -10,7 +10,7 @@ import {INITIAL_ARTICLES} from "../data/articles";
 import {INITIAL_DESTINATIONS} from "../data/destinations";
 import {INITIAL_ECOSYSTEM} from "../data/ecosystem";
 import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
-import {SEO_ARTICLE_SLUGS,articleSeoFields} from "../lib/articleSeo";
+import {SEO_ARTICLE_SLUGS,articleSeoFields,conflictingArticlePath} from "../lib/articleSeo";
 import {renderArticleStory} from "../lib/articleStoryHtml";
 import {selectRelatedArticles} from "../lib/relatedArticleSeo";
 import {safeSearchHref,type TravelSearchItem} from "../lib/travelSearch";
@@ -2668,9 +2668,11 @@ async function seoArticles(req:Request){
  const rows=new Map<string,any>([...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES].map(a=>[a.id,a]));
  let complete=true;
  try{const legacy=await loadCms("articles",false);for(const row of legacy.data.items||[])rows.set(row.id,{...rows.get(row.id),...row});}catch{complete=false;}
+ const baseArticles=[...rows.values()];
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  for(const [id,a] of Object.entries(store.managedTravel?.articles||{}))rows.set(id,{...rows.get(id),...a,id});
- return {complete,articles:[...rows.values()].filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content))};
+ const allArticles=[...rows.values()];
+ return {complete,baseArticles,allArticles,articles:allArticles.filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content))};
 }
 function seoImage(a:any){const s=String(a.imageUrl||"");return /^https:\/\//i.test(s)?s:s.startsWith("/")&&!s.startsWith("//")&&!s.includes("\\")?seoBase+s:seoBase+"/og-mocchau-1200x630.jpg";}
 function seoCategoryShell(args:{title:string;description:string;canonical:string;body:string;graph:any;image?:string;noindex?:boolean}){
@@ -3025,24 +3027,38 @@ bookingRouter.post("/admin/travel-content",async(req,res)=>{
  const clean=[];
  const existingArticles=kind==="articles"?await seoArticles(req):null;
  if(existingArticles&&!existingArticles.complete)return res.status(503).json({error:"Chưa đọc đủ nguồn bài viết để bảo vệ URL cũ. Tải lại trước khi lưu."});
- const occupied=new Map<string,string>((existingArticles?.articles||[]).map(a=>[seoSlug(a),a.id]));
+ const occupied=new Map<string,any>((existingArticles?.allArticles||[]).map(a=>[a.id,a]));
+ const batchIds=new Set<string>();
  for(const row of changes){
   if(!row||typeof row!=="object"||!/^[A-Za-z0-9_-]{1,100}$/.test(row.id||"")||["__proto__","constructor","prototype"].includes(row.id)||Object.keys(row).some(k=>!allowed.includes(k)))return res.status(400).json({error:"Dữ liệu nội dung không hợp lệ."});
+  if(batchIds.has(row.id))return res.status(400).json({error:"Một mục xuất hiện nhiều lần trong cùng yêu cầu."});
+  batchIds.add(row.id);
   if(kind!=="articles"&&!row.isDeleted&&!validExploreDetails(row))return res.status(400).json({error:"Kiểm tra khu vực, loại trải nghiệm, giá kèm đơn vị và cặp tọa độ."});
   if(JSON.stringify(row).length>120000)return res.status(400).json({error:"Ảnh hoặc nội dung quá lớn. Sử dụng URL ảnh HTTPS hoặc ảnh nhỏ hơn."});
   if(!row.isDeleted&&(typeof (kind==="articles"?row.title:row.name)!=="string"||!(kind==="articles"?row.title:row.name).trim()||kind==="articles"&&(!Array.isArray(row.content)||row.content.some(x=>typeof x!=="string"))))return res.status(400).json({error:"Nhập đầy đủ tên và nội dung."});
   for(const k of ["image","imageUrl","albumImages"]){if(row[k]===undefined)continue;const values=Array.isArray(row[k])?row[k]:[row[k]];if(values.some(v=>typeof v!=="string"||v&&!(v.startsWith("/")&&!v.startsWith("//")&&!v.includes("\\")||/^https:\/\//i.test(v)||/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v))))return res.status(400).json({error:"Ảnh không hợp lệ."});}
-  if(kind==="articles"&&!row.isDeleted){
-   const previous=existingArticles?.articles.find(a=>a.id===row.id);
-   const fields=articleSeoFields(row,previous);
-   const owner=occupied.get(fields.slug);
-   if(owner&&owner!==row.id)return res.status(409).json({error:"Đường dẫn SEO đã được sử dụng. Chọn đường dẫn khác cho bài mới."});
-   occupied.set(fields.slug,row.id);
-   clean.push({...row,...fields,updatedAt:new Date().toISOString()});
+  if(kind==="articles"){
+   const previous=occupied.get(row.id);
+   // Tombstones retain their canonical route; unpublished edits also preserve URLs.
+   const next=row.isDeleted?{...row,...(previous?{slug:seoSlug(previous)}:{})}:{...row,...articleSeoFields(row,previous),updatedAt:new Date().toISOString()};
+   if(!row.isDeleted&&conflictingArticlePath(next,[...occupied.values()]))return res.status(409).json({error:"Đường dẫn SEO hoặc đường dẫn cũ đã được sử dụng. Chọn đường dẫn khác cho bài mới."});
+   occupied.set(row.id,next);
+   clean.push(next);
   }else clean.push(row);
  }
  try{const items=await withStoreLock(store=>{
   store.managedTravel||={};const rows=store.managedTravel[kind]||{};
+  if(existingArticles){
+   // Recheck against the latest managed snapshot inside the durable write lock.
+   const current=new Map<string,any>(existingArticles.baseArticles.map(a=>[a.id,a]));
+   for(const [id,row] of Object.entries(rows))current.set(id,{...current.get(id),...(row as any),id});
+   for(const row of clean){
+    const previous=current.get(row.id);
+    if(previous&&seoSlug(previous)!==seoSlug(row))throw Object.assign(Error("Đường dẫn bài viết vừa thay đổi. Tải lại trước khi lưu."),{statusCode:409});
+    if(!row.isDeleted&&conflictingArticlePath(row,[...current.values()]))throw Object.assign(Error("Đường dẫn SEO vừa được sử dụng. Tải lại trước khi lưu."),{statusCode:409});
+    current.set(row.id,row);
+   }
+  }
   for(const row of clean)rows[row.id]=row;
   store.managedTravel[kind]=rows;
   if(Buffer.byteLength(JSON.stringify(store))>650000||Buffer.byteLength(JSON.stringify(store.managedTravel))>240000)throw Object.assign(Error("Kho nội dung nhúng đã đạt giới hạn. Hãy dùng liên kết ảnh HTTPS hoặc xóa bớt ảnh nhúng."),{statusCode:400});
