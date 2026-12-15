@@ -8,6 +8,8 @@ export function publicSeoApiPath(path:string):string|null{
  if(guide)return "/api/map/seo-article/"+guide[1];
  const place=/^\/dia-diem-ban-do\/([^/?#]+)\/?$/.exec(path);
  if(place)return "/api/map/seo-places/"+place[1];
+ const category=/^\/kham-pha\/(an-gi|choi-gi|o-dau|di-bang-gi|combo-du-lich|mua-gi)\/?$/.exec(path);
+ if(category)return "/api/map/seo-explore/"+category[1];
  const content=/^\/kham-pha\/(destinations|explore)(?:\/([^/?#]+))?\/?$/.exec(path);
  if(content)return "/api/map/seo-content/"+content[1]+(content[2]?"/"+content[2]:"");
  return null;
