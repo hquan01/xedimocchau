@@ -5,7 +5,7 @@ let lastTrackedAt = 0;
 export function trackSitePageView(pathValue: string): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
   // Vercel Web Analytics is active on this site. The legacy Firestore collector is opt-in.
-  if (import.meta.env.VITE_ENABLE_SITE_ANALYTICS !== "true") return;
+  if ((import.meta as ImportMeta & {env?: Record<string,string|undefined>}).env?.VITE_ENABLE_SITE_ANALYTICS !== "true") return;
   if (navigator.doNotTrack === "1" || (navigator as Navigator & {globalPrivacyControl?:boolean}).globalPrivacyControl === true) return;
   const path = String(pathValue || "/").split(/[?#]/, 1)[0].replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/";
   if (!path.startsWith("/") || /^\/(admin|member|api)(\/|$)/i.test(path)) return;
