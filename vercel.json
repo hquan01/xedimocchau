@@ -1,6 +1,11 @@
 {
   "redirects": [
     {
+      "source": "/tap-chi-du-lich/",
+      "destination": "/tap-chi-du-lich",
+      "permanent": true
+    },
+    {
       "source": "/moc-chau-hom-nay/",
       "destination": "/moc-chau-hom-nay",
       "permanent": true
@@ -288,6 +293,10 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/tap-chi-du-lich",
+      "destination": "/api/map/seo-magazine"
+    },
     {
       "source": "/moc-chau-hom-nay",
       "destination": "/seo-info/moc-chau-hom-nay.html"

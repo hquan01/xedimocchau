@@ -18,3 +18,6 @@ import "./travelBudget.test.mjs";
 import "./travelToday.test.mjs";
 
 import "./articleReferences.test.mjs";
+
+import "./editorialMagazine.test.mjs";
+test("magazine canonical hub maps to dynamic renderer",()=>{assert.equal(publicSeoApiPath("/tap-chi-du-lich"),"/api/map/seo-magazine");assert.equal(publicSeoApiPath("/tap-chi-du-lich/"),"/api/map/seo-magazine");assert.equal(publicSeoApiPath("/tap-chi-du-lich/private"),null);});

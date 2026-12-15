@@ -13,6 +13,7 @@ import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import {SEO_ARTICLE_SLUGS,articleSeoFields,conflictingArticlePath} from "../lib/articleSeo";
 import {renderArticleStory} from "../lib/articleStoryHtml";
 import {articleMedia} from "../lib/articleMedia";
+import {MAGAZINE_PATH,magazineCollections} from "../lib/editorialMagazine.js";
 import {collectArticleReferences} from "../lib/articleReferences.js";
 import {publicManagedRows} from "../lib/managedVisibility";
 import {selectRelatedArticles} from "../lib/relatedArticleSeo";
@@ -2687,7 +2688,7 @@ function seoCategoryShell(args:{title:string;description:string;canonical:string
  '<meta property="og:title" content="'+seoEscape(args.title)+'"><meta property="og:description" content="'+seoEscape(args.description)+'">'+
  '<meta property="og:image" content="'+seoEscape(args.image||seoBase+"/og-mocchau-1200x630.jpg")+'"><meta name="twitter:card" content="summary_large_image">'+
  '<script type="application/ld+json">'+json+'</script><style>body{font:16px/1.7 system-ui;color:#17382b;background:#f5f9f5;margin:0}header,footer{background:#fff;padding:16px max(18px,calc((100% - 1060px)/2));border-bottom:1px solid #e1eee5}header a{margin-right:16px;color:#176343;text-decoration:none;font-weight:700}main{max-width:1060px;margin:24px auto;padding:20px}h1{font-size:clamp(27px,5vw,40px);line-height:1.25}.lead{font-size:18px;color:#52675b}.crumb{font-size:13px;color:#66786e}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:24px 0}.card{display:block;padding:18px;border:1px solid #dcebe1;border-radius:16px;background:white;color:inherit;text-decoration:none}.card h2{font-size:19px;margin:0 0 8px}.card p{margin:0;color:#52675b;font-size:14px}.meta{font-size:12px;color:#54715f;margin-bottom:7px}.cta{padding:20px;background:#e7f5eb;border-radius:16px;margin-top:26px}.cta a{display:inline-block;margin:6px 10px 0 0;background:#145b40;color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700}@media(max-width:650px){main{padding:14px}.cards{grid-template-columns:1fr}}</style><script defer src="/seo-traffic.js"></script></head><body>'+
- '<header><a href="/">Xe Đi Mộc Châu</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/dia-diem-ban-do">Điểm trên bản đồ</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/kham-pha/destinations">Điểm đến mới</a><a href="/kham-pha/explore">Dịch vụ &amp; đối tác</a><a href="/kham-pha/an-gi">Ăn gì?</a><a href="/kham-pha/choi-gi">Chơi gì?</a><a href="/kham-pha/o-dau">Ở đâu?</a><a href="/gioi-thieu">Giới thiệu</a></header><main>'+args.body+
+ '<header><a href="/">Xe Đi Mộc Châu</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/tap-chi-du-lich">Tạp chí du lịch</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/dia-diem-ban-do">Điểm trên bản đồ</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/kham-pha/destinations">Điểm đến mới</a><a href="/kham-pha/explore">Dịch vụ &amp; đối tác</a><a href="/kham-pha/an-gi">Ăn gì?</a><a href="/kham-pha/choi-gi">Chơi gì?</a><a href="/kham-pha/o-dau">Ở đâu?</a><a href="/gioi-thieu">Giới thiệu</a></header><main>'+args.body+
  '</main><footer>Xe Đi Mộc Châu – QT Limousine · <a href="tel:0971050324">0971 050 324</a> · <a href="https://zalo.me/0971050324">Zalo</a></footer></body></html>';
 }
 
@@ -2816,7 +2817,8 @@ async function seoInventory(req:Request){
  const {articles}=guideResult;
  const maps=seoMapPlaces(req);
  const entries:Array<{path:string;lastmod?:string}>=[
-   {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},{path:"/ban-do-du-lich/"},{path:"/dia-diem-ban-do"},
+   {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},
+   ...(guideResult.complete&&magazineCollections(articles,seoSlug,true).some(g=>g.articles.length)?[{path:MAGAZINE_PATH}]:[]),{path:"/ban-do-du-lich/"},{path:"/dia-diem-ban-do"},
    ...maps.map(p=>({path:mapPlaceSeoPath(p)})),
    ...SEO_SERVICE_PAGES.map(page=>({path:"/dich-vu/"+page.slug})),
    ...SEO_EXTRA_PAGES.map(page=>({path:page.path})),
@@ -2913,6 +2915,23 @@ bookingRouter.get("/admin/seo-audit",async(req,res)=>{
  const mapNeedsContent=mapRows.filter(p=>isPublicMapPlace(p)&&!isIndexableMapPlace(p)).map(p=>({id:p.id,name:p.name}));
  return res.json({complete,generatedAt:new Date().toISOString(),sitemapCount:entries.length,reviewedCount:rows.length,rows,mapNeedsContent});
  }catch{return res.status(503).json({error:"Không kiểm tra được dữ liệu SEO. Không thay đổi nội dung."});}
+});
+bookingRouter.get("/map/seo-magazine",async(req,res)=>{
+ try{
+  const {articles,complete}=await seoArticles(req);
+  const groups=magazineCollections(articles,seoSlug,complete);
+  const items=groups.flatMap(g=>g.articles);
+  const indexable=complete&&items.length>0;
+  const canonical=seoBase+MAGAZINE_PATH;
+  const title="Tạp chí du lịch Mộc Châu – Vân Hồ | Ăn, chơi, ở và lịch trình";
+  const description="Khám phá tám chuyên mục du lịch Mộc Châu – Vân Hồ: ăn uống, điểm đến, lưu trú, phương tiện, đặc sản, cẩm nang, lịch trình và review.";
+  const nav='<nav class="cards" aria-label="Tám chuyên mục">'+groups.map(g=>'<a class="card" href="#'+g.id+'"><h2>'+seoEscape(g.title)+'</h2><p>'+seoEscape(g.description)+'</p></a>').join("")+'</nav>';
+  const sections=groups.map(g=>'<section id="'+g.id+'" aria-labelledby="mag-'+g.id+'"><h2 id="mag-'+g.id+'">'+seoEscape(g.title)+'</h2><p>'+seoEscape(g.description)+'</p>'+(g.articles.length?'<div class="cards">'+g.articles.map(a=>'<a class="card" href="'+seoEscape(a.path)+'"><h3>'+seoEscape(a.title)+'</h3><p>'+seoEscape(a.description)+'</p></a>').join("")+'</div>':'<p>'+(complete?"Chưa có bài riêng đã xuất bản trong chuyên mục này.":"Chưa đồng bộ được danh mục bài viết.")+'</p>')+(g.links.length?'<ul>'+g.links.map(l=>'<li><a href="'+seoEscape(l.path)+'">'+seoEscape(l.title)+'</a></li>').join("")+'</ul>':'')+'</section>').join("");
+  const body='<nav class="crumb"><a href="/">Trang chủ</a> › Tạp chí du lịch</nav><h1>Tạp chí du lịch Mộc Châu – Vân Hồ</h1><p class="lead">'+seoEscape(description)+'</p>'+nav+sections+'<div class="cta"><a href="/moc-chau-hom-nay">Kiểm tra thời tiết</a><a href="/lap-lich-trinh-moc-chau">Lập lịch và tính chi phí</a><a href="/dich-vu">Tra cứu dịch vụ xe</a></div>';
+  const graph={"@context":"https://schema.org","@graph":[{"@type":"CollectionPage",name:title,description,url:canonical,inLanguage:"vi-VN",mainEntity:{"@type":"ItemList",itemListElement:items.map((a,i)=>({"@type":"ListItem",position:i+1,name:a.title,url:seoBase+a.path}))}},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:"Tạp chí du lịch",url:canonical}])]};
+  if(!indexable)res.set("X-Robots-Tag","noindex, follow");
+  return res.set("Cache-Control",indexable?"public, max-age=0, s-maxage=60":"no-store").type("html").send(seoCategoryShell({title,description,canonical,body,graph,noindex:!indexable}));
+ }catch{return res.status(503).set("Cache-Control","no-store").set("X-Robots-Tag","noindex").send("Tạp chí du lịch tạm thời chưa khả dụng.");}
 });
 bookingRouter.get("/map/seo-category/:kind",async(req,res)=>{
  try{

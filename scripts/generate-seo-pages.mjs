@@ -38,7 +38,7 @@ const photos = {
   "guide-3": "/mocchau-stay-v5.jpg",
   "guide-4": "/mocchau-flower-v5.jpg"
 };
-const nav = '<a href="/">Trang chủ</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/moc-chau-hom-nay">Mộc Châu hôm nay</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/gioi-thieu">Giới thiệu</a>';
+const nav = '<a href="/">Trang chủ</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/tap-chi-du-lich">Tạp chí du lịch</a><a href="/moc-chau-hom-nay">Mộc Châu hôm nay</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/gioi-thieu">Giới thiệu</a>';
 const css = [
   ":root{color-scheme:light}*{box-sizing:border-box}body{margin:0;background:#f7faf7;color:#17382b;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;line-height:1.7}a{color:#146c49}a:hover{text-decoration:underline}",
   "header{background:#fff;border-bottom:1px solid #dfeee6}header .inner{max-width:1100px;margin:auto;padding:12px 20px;display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}header img{width:200px;max-width:44vw;height:auto}nav{display:flex;flex-wrap:wrap;gap:14px}nav a{font-weight:650;text-decoration:none;font-size:13px}",

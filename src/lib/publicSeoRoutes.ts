@@ -5,6 +5,7 @@ export function publicSeoApiPath(path:string):string|null{
  // Retired WordPress theme directory observed in Search Console; no replacement asset exists.
  if(path==="/wp-content/themes/blocksy/static/bundle"||path==="/wp-content/themes/blocksy/static/bundle/")return "/api/map/seo-not-found";
  if(path==="/cam-nang"||path==="/cam-nang/")return "/api/map/seo-category/guides";
+ if(path==="/tap-chi-du-lich"||path==="/tap-chi-du-lich/")return "/api/map/seo-magazine";
  if(path==="/dich-vu"||path==="/dich-vu/")return "/api/map/seo-category/services";
  if(path==="/dia-diem-ban-do"||path==="/dia-diem-ban-do/")return "/api/map/seo-places";
  const guide=/^\/cam-nang\/([^/?#]+)\/?$/.exec(path);

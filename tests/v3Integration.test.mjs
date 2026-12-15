@@ -94,3 +94,13 @@ test("article SEO renders published editorial gallery without fabricating media 
  const empty=await get("/map/seo-article/empty");assert.equal(empty.status,200);const page=await empty.text();assert.doesNotMatch(page,/<img class="article-cover"/);assert.match(page,/og-mocchau-1200x630.jpg/);
  const graph=JSON.parse(page.match(/<script type="application\/ld\+json">([^<]+)<\/script>/)[1]);assert.equal(graph["@graph"][0].image,undefined);
 });
+
+test("magazine hub contains eight groups and does not expose incomplete CMS or drafts",async()=>{
+ resetStoreForTest();
+ await withStoreLock(s=>{s.managedTravel={articles:{draft:{id:"draft",slug:"draft",title:"PRIVATE_MAGAZINE_TEST",content:["Nội dung"],categoryLabel:"Review",isPublished:false}}};});
+ const r=await get("/map/seo-magazine");assert.equal(r.status,200);const html=await r.text();
+ for(const id of ["an-gi","choi-gi","o-dau","di-bang-gi","mua-gi","cam-nang","lich-trinh","review"])assert.match(html,new RegExp('id="'+id+'"'));
+ assert.doesNotMatch(html,/PRIVATE_MAGAZINE_TEST/);
+ assert.match(html,/rel="canonical" href="https:\/\/xedimocchau\.com\/tap-chi-du-lich"/);
+ if(r.headers.get("x-robots-tag")?.includes("noindex")){const sitemap=await get("/map/seo-sitemap");assert.doesNotMatch(await sitemap.text(),/<loc>https:\/\/xedimocchau\.com\/tap-chi-du-lich<\/loc>/);}
+});
