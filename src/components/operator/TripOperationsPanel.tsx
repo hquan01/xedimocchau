@@ -34,6 +34,7 @@ import {
   isConfirmedOrCompleted,
   normalizeBookingStatus,
 } from "../../lib/bookingStatus";
+import {dispatchConflicts} from "../../lib/dispatchConflicts";
 import { bookingDay,bookingTime,bookedSeats } from "../../lib/dayDispatch";
 import { evaluateCancelPolicy } from "../../lib/cancelPolicy";
 import { getAdminUpcoming24hTrips } from "../../lib/tripReminders";
@@ -240,17 +241,7 @@ export default function TripOperationsPanel({
   // Suggest only from configured, visible fleet; no automatic assignment or save.
   // Conservative planning buffer, not a measured journey duration. Includes midnight crossings.
   const [dispatchBufferHours,setDispatchBufferHours]=useState(6);
-  const conflictFor=(vehicleId:string,driverId:string)=>{
-    const start=Date.parse(selectedDate+"T"+selectedTime+":00+07:00");
-    if(!Number.isFinite(start))return [];
-    return Object.entries(tripOps).filter(([key,op])=>{
-      if(key===activeTripKey||op.tripStatus==="cancelled"||String(op.tripStatus)==="completed")return false;
-      if(!((vehicleId&&op.vehicleId===vehicleId)||(driverId&&op.driverId===driverId)))return false;
-      const date=bookingDay(op.travelDate),time=bookingTime(op.departureTime);
-      const at=Date.parse(date+"T"+time+":00+07:00");
-      return !Number.isFinite(at)||Math.abs(at-start)<dispatchBufferHours*3600000;
-    }).map(([,op])=>op);
-  };
+  const conflictFor=(vehicleId:string,driverId:string)=>dispatchConflicts(tripOps,activeTripKey,selectedDate,selectedTime,vehicleId,driverId,dispatchBufferHours);
   const conflicts=conflictFor(dispatchVehicleId,dispatchDriverId);
   const suggestedVehicles = vehicles.filter(v=>!v.isHidden && Number.isInteger(v.capacity) && v.capacity>0 && v.capacity>=seatStats.confirmedSeats+seatStats.heldSeats && !conflictFor(v.id,"").length).sort((a,b)=>a.capacity-b.capacity||a.id.localeCompare(b.id));
   const suggestVehicle=()=>{const v=suggestedVehicles[0];if(!v||seatStats.unknownSeats)return;setDispatchVehicleId(v.id);setDispatchCapacity(v.capacity);setDispatchError("");showToast("Đã điền xe gợi ý. Kiểm tra lịch xe và tài xế trước khi lưu.");};
