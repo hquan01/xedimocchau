@@ -63,3 +63,23 @@ test("identical concurrent booking retries produce one ticket and reject changed
  assert.equal((await send(payload,(Date.now()-7200000)+"."+"b".repeat(64))).status,409);
  const actual=await withStoreLock(s=>Object.keys(s.bookings).length);assert.equal(actual,1);
 });
+
+test("managed draft content is admin-only; public masks still hide inherited rows",async()=>{
+ resetStoreForTest();
+ const published={id:"published-local",title:"Công khai",content:["Nội dung công khai"],isPublished:true};
+ const draft={id:"draft-local",title:"Bản nháp riêng",content:["DRAFT_PRIVATE_TEST"],isPublished:false};
+ const deleted={id:"guide-1",title:"Bài đã xóa",content:["DELETED_PRIVATE_TEST"],isDeleted:true,slug:"kinh-nghiem-du-lich-moc-chau-tu-tuc"};
+ await withStoreLock(s=>{s.managedTravel={articles:{[published.id]:published,[draft.id]:draft,[deleted.id]:deleted},destinations:{hidden:{id:"hidden",name:"HIDDEN_DESTINATION_TEST",isPublished:false}},explore:{hidden:{id:"hidden",name:"HIDDEN_EXPLORE_TEST",isPublished:false}}};});
+ const publicRes=await get("/map/content?kind=articles");assert.equal(publicRes.status,200);
+ const items=(await publicRes.json()).items;
+ assert.deepEqual(items.find(x=>x.id===draft.id),{id:draft.id,isDeleted:true});
+ assert.deepEqual(items.find(x=>x.id===deleted.id),{id:deleted.id,isDeleted:true});
+ assert.deepEqual(items.find(x=>x.id===published.id),published);
+ assert.doesNotMatch(JSON.stringify(items),/DRAFT_PRIVATE_TEST|DELETED_PRIVATE_TEST/);
+ for(const kind of ["destinations","explore"]){const r=await get("/map/content?kind="+kind);assert.equal(r.status,200);assert.deepEqual((await r.json()).items,[{id:"hidden",isDeleted:true}]);}
+ assert.equal((await get("/admin/travel-content?kind=articles")).status,401);
+ const login=await post("/admin/auth/login",{password:process.env.GITHUB_ADMIN_PASSWORD});assert.equal(login.status,200);
+ const cookie=(login.headers.get("set-cookie")||"").match(/qt_admin_session=[^;]+/)?.[0];assert.ok(cookie);
+ const admin=await fetch(base+"/admin/travel-content?kind=articles",{headers:{Cookie:cookie,"X-Admin-Session":"1"}});assert.equal(admin.status,200);assert.match(admin.headers.get("cache-control"),/no-store/);
+ const full=(await admin.json()).items;assert.deepEqual(full.find(x=>x.id===draft.id),draft);assert.deepEqual(full.find(x=>x.id===deleted.id),deleted);
+});

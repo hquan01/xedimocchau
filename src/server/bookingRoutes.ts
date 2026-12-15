@@ -12,6 +12,7 @@ import {INITIAL_ECOSYSTEM} from "../data/ecosystem";
 import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import {SEO_ARTICLE_SLUGS,articleSeoFields,conflictingArticlePath} from "../lib/articleSeo";
 import {renderArticleStory} from "../lib/articleStoryHtml";
+import {publicManagedRows} from "../lib/managedVisibility";
 import {selectRelatedArticles} from "../lib/relatedArticleSeo";
 import {safeSearchHref,type TravelSearchItem} from "../lib/travelSearch";
 import {auditSeoEntries,uniqueSitemapEntries,type SeoAuditEntry} from "../lib/seoAudit";
@@ -3014,6 +3015,15 @@ bookingRouter.post("/map/article-metrics",async(req,res)=>{
 const managedKinds=["articles","destinations","explore"];
 bookingRouter.get("/map/content", (req,res)=>{
  res.set("Cache-Control","no-store");
+ const kind=String(req.query.kind||"");
+ if(!managedKinds.includes(kind))return res.status(400).json({error:"Danh mục không hợp lệ."});
+ const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+ // Preserve hiding overrides for client-side merging, without sending draft contents.
+ return res.json({items:publicManagedRows(Object.values(store.managedTravel?.[kind]||{}))});
+});
+bookingRouter.get("/admin/travel-content",async(req,res)=>{
+ res.set("Cache-Control","private, no-store");
+ if(!await requireAdmin(req,res))return;
  const kind=String(req.query.kind||"");
  if(!managedKinds.includes(kind))return res.status(400).json({error:"Danh mục không hợp lệ."});
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
