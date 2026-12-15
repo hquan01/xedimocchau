@@ -4,3 +4,5 @@ test('all CMS markup and script attempts are escaped',()=>{const r=renderArticle
 test('no TOC on short and invalid articles',()=>{assert.deepEqual(renderArticleStory(null),{body:'',toc:''});assert.equal(renderArticleStory(['a',null,'## One']).toc,'');});
 test('stable unique ids for duplicate heading text',()=>{const r=renderArticleStory(['## A','## A']);assert.match(r.body,/id="muc-1"/);assert.match(r.body,/id="muc-2"/);assert.match(r.toc,/href="#muc-1"/);assert.match(r.toc,/href="#muc-2"/);});
 test('CRLF, blank lines and literal number signs',()=>{const r=renderArticleStory(['## A\r\nB\r\n\r\nC','##not a heading']);assert.match(r.body,/<h2 id="muc-1">A<\/h2><p>B<\/p><p>C<\/p><p>##not a heading<\/p>/);});
+
+test('editorial source lines and bullet lists are rendered without inventing content',()=>{const r=renderArticleStory(['## Chuẩn bị\n- Kiểm tra giờ\n- Hỏi giá\nNguồn: https://example.org/a\nDòng cuối']);assert.match(r.body,/<ul><li>Kiểm tra giờ<\/li><li>Hỏi giá<\/li><\/ul>/);assert.match(r.body,/<p class="article-reference">Nguồn: <a href="https:\/\/example.org\/a"/);assert.match(r.body,/<p>Dòng cuối<\/p>/);});

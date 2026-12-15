@@ -16,3 +16,5 @@ import "./articleMedia.test.mjs";
 import "./travelBudget.test.mjs";
 
 import "./travelToday.test.mjs";
+
+import "./articleReferences.test.mjs";
