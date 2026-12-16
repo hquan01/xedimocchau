@@ -120,3 +120,5 @@ import "./seoArticleEngagement.test.mjs";
 import "./contentAttribution.test.mjs";
 
 import "./smartTravel.test.mjs";
+
+import "./draftImport.test.mjs";

@@ -14,6 +14,7 @@ import {SEO_ARTICLE_SLUGS,articleSeoFields,conflictingArticlePath} from "../lib/
 import {renderArticleStory} from "../lib/articleStoryHtml";
 import {articleMedia} from "../lib/articleMedia";
 import {contentPerformance} from "../lib/contentPerformance.js";
+import {draftImportRows,sameDraftTitle} from "../lib/draftImport.js";
 import {normalizeContentArticleId,articleBookingSummary,sourceTotals} from "../lib/contentAttribution.js";
 import {MAGAZINE_PATH,magazineCollections} from "../lib/editorialMagazine.js";
 import {collectArticleReferences} from "../lib/articleReferences.js";
@@ -3069,7 +3070,10 @@ bookingRouter.get("/admin/travel-content",async(req,res)=>{
 });
 bookingRouter.post("/admin/travel-content",async(req,res)=>{
  const admin=await requireAdmin(req,res);if(!admin)return;
- const {kind,changes}=req.body||{};
+ const {kind,createOnly=false,previewOnly=false}=req.body||{};
+ let changes=req.body?.changes;
+ if((createOnly||previewOnly)&&kind!=="articles"||previewOnly&&!createOnly)return res.status(400).json({error:"Chỉ hỗ trợ nhập mới bản nháp."});
+ if(createOnly){try{changes=draftImportRows(changes);}catch(e:any){return res.status(400).json({error:e.message});}}
  if(!managedKinds.includes(kind)||!Array.isArray(changes)||!changes.length||changes.length>50)return res.status(400).json({error:"Danh mục hoặc thay đổi không hợp lệ."});
  const allowed=kind==="articles"?["id","title","excerpt","content","imageUrl","category","categoryLabel","readTime","date","views","likes","saves","isHot","albumImages","isPublished","isDeleted","seoTitle","metaDescription","slug","imageAlt","albumAlts","updatedAt"]:kind==="destinations"?["id","name","image","tag","distance","description","bestTime","tips","isPublished","isDeleted",...EXPLORE_DETAIL_KEYS]:["id","category","name","priceText","description","featured","imageUrl","isPublished","isDeleted",...EXPLORE_DETAIL_KEYS];
  const clean=[];
@@ -3087,12 +3091,20 @@ bookingRouter.post("/admin/travel-content",async(req,res)=>{
   for(const k of ["image","imageUrl","albumImages"]){if(row[k]===undefined)continue;const values=Array.isArray(row[k])?row[k]:[row[k]];if(values.some(v=>typeof v!=="string"||v&&!(v.startsWith("/")&&!v.startsWith("//")&&!v.includes("\\")||/^https:\/\//i.test(v)||/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v))))return res.status(400).json({error:"Ảnh không hợp lệ."});}
   if(kind==="articles"){
    const previous=occupied.get(row.id);
+   if(createOnly&&(previous||[...occupied.values()].some(a=>sameDraftTitle(a.title,row.title))))return res.status(409).json({error:"ID hoặc tiêu đề bài đã tồn tại; không ghi đè: "+row.title});
    // Tombstones retain their canonical route; unpublished edits also preserve URLs.
    const next=row.isDeleted?{...row,...(previous?{slug:seoSlug(previous)}:{})}:{...row,...articleSeoFields(row,previous),updatedAt:new Date().toISOString()};
    if(!row.isDeleted&&conflictingArticlePath(next,[...occupied.values()]))return res.status(409).json({error:"Đường dẫn SEO hoặc đường dẫn cũ đã được sử dụng. Chọn đường dẫn khác cho bài mới."});
    occupied.set(row.id,next);
    clean.push(next);
   }else clean.push(row);
+ }
+ if(previewOnly){
+  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+  const projected={...(store.managedTravel||{}),articles:{...(store.managedTravel?.articles||{}),...Object.fromEntries(clean.map(row=>[row.id,row]))}};
+  const bytes=Buffer.byteLength(JSON.stringify(projected)),total=Buffer.byteLength(JSON.stringify({...store,managedTravel:projected}));
+  if(bytes>240000||total>650000)return res.status(400).json({error:"Gói vượt giới hạn kho hiện tại; không lưu hoặc tự xóa nội dung cũ."});
+  return res.set("Cache-Control","private, no-store").json({preview:true,count:clean.length,projectedBytes:bytes,projectedStoreBytes:total,items:clean.map(r=>({id:r.id,title:r.title,slug:r.slug,isPublished:false}))});
  }
  try{const items=await withStoreLock(store=>{
   store.managedTravel||={};const rows=store.managedTravel[kind]||{};
@@ -3102,6 +3114,7 @@ bookingRouter.post("/admin/travel-content",async(req,res)=>{
    for(const [id,row] of Object.entries(rows))current.set(id,{...current.get(id),...(row as any),id});
    for(const row of clean){
     const previous=current.get(row.id);
+    if(createOnly&&(previous||[...current.values()].some(a=>sameDraftTitle(a.title,row.title))))throw Object.assign(Error("Bài vừa được tạo. Không ghi đè; tải lại danh sách."),{statusCode:409});
     if(previous&&seoSlug(previous)!==seoSlug(row))throw Object.assign(Error("Đường dẫn bài viết vừa thay đổi. Tải lại trước khi lưu."),{statusCode:409});
     if(!row.isDeleted&&conflictingArticlePath(row,[...current.values()]))throw Object.assign(Error("Đường dẫn SEO vừa được sử dụng. Tải lại trước khi lưu."),{statusCode:409});
     current.set(row.id,row);

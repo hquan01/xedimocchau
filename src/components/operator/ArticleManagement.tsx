@@ -4,6 +4,7 @@ import { Plus, Edit2, Trash2, X, Check, Image as ImageIcon, Calendar, Clock, Fla
 import { motion, AnimatePresence } from "motion/react";
 import { uploadSiteImage } from "../../lib/siteContent";
 import { SEO_ARTICLE_SLUGS } from "../../lib/articleSeo";
+import DraftImportPanel from "./DraftImportPanel";
 const slugify=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/gi,"d").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,120).replace(/-$/,"");
 
 interface ArticleManagementProps {
@@ -111,6 +112,7 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
         </button>
       </div>
 
+      <DraftImportPanel/>
       <div className="grid grid-cols-1 gap-4">
         {articles.map(article => (
           <div key={article.id} className="bg-white p-5 rounded-2xl border border-stone-200 shadow-sm space-y-4">
@@ -201,6 +203,11 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
                     </select>
                   </div>
                   <div>
+                    <label className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Nhóm tạp chí</label>
+                    <select className="w-full mt-1 p-2.5 border border-stone-200 rounded-xl text-sm" value={editingArticle.categoryLabel} onChange={e=>setEditingArticle({...editingArticle,categoryLabel:e.target.value})}>
+                      {!["Ăn gì?","Chơi gì?","Ở đâu?","Đi bằng gì?","Mua gì?","Cẩm nang","Lịch trình","Review"].includes(editingArticle.categoryLabel)&&<option>{editingArticle.categoryLabel}</option>}
+                      {["Ăn gì?","Chơi gì?","Ở đâu?","Đi bằng gì?","Mua gì?","Cẩm nang","Lịch trình","Review"].map(label=><option key={label}>{label}</option>)}
+                    </select>
                     <label className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Thời gian đọc (Ví dụ: 5 phút)</label>
                     <input 
                       className="w-full mt-1 p-2.5 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" 

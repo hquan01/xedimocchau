@@ -915,6 +915,7 @@ export type CharterEditFields=Pick<Booking,"passengerName"|"pickupPoint"|"dropof
 export function adminManageCharterApi(payload:{bookingId:string;action:"edit"|"cancel"|"archive"|"restore";patch?:Partial<CharterEditFields>;expected?:CharterEditFields}){return apiJson<{success:boolean;booking:Booking}>("/api/admin/bookings/charter-manage",{method:"POST",body:JSON.stringify(payload)},true);}
 
 export function fetchManagedTravelAdminApi(kind:string){return apiJson<{items:any[]}>("/api/admin/travel-content?kind="+encodeURIComponent(kind),{},true);}
+export function importArticleDraftsApi(changes:unknown[],previewOnly:boolean){return apiJson<{preview?:boolean;count?:number;projectedBytes?:number;projectedStoreBytes?:number;items:any[]}>("/api/admin/travel-content",{method:"POST",body:JSON.stringify({kind:"articles",changes,createOnly:true,previewOnly})},true);}
 export function saveManagedTravelApi(kind:string,changes:unknown[]){return apiJson<{items:any[]}>("/api/admin/travel-content",{method:"POST",body:JSON.stringify({kind,changes})},true);}
 export function fetchMemberDirectoryApi(){return apiJson<{members:User[];warning?:string}>("/api/admin/members/directory",{},true);}
 

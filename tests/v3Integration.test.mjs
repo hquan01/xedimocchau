@@ -123,3 +123,17 @@ test("public article booking CTA has bounded article identity and external event
  await withStoreLock(s=>{s.managedTravel={articles:{cta_test:{id:"cta_test",title:"Bài kiểm thử CTA",content:["Nội dung"],isPublished:true}}};});
  const r=await get("/map/seo-article/cta_test");assert.equal(r.status,200);const html=await r.text();assert.match(html,/href="\/#booking" data-seo-booking-article="cta_test"/);assert.match(html,/src="\/seo-article-engagement.js"/);
 });
+
+test("new-only draft import is authenticated and preflight does not change data",async()=>{
+ resetStoreForTest();const row={id:"import-test",slug:"import-test",title:"Bài mới nhập",categoryLabel:"Mua gì?",content:["Nội dung"],isPublished:true};
+ const payload={kind:"articles",changes:[row],createOnly:true,previewOnly:true};
+ assert.equal((await post("/admin/travel-content",payload)).status,401);
+ const login=await post("/admin/auth/login",{password:process.env.GITHUB_ADMIN_PASSWORD});assert.equal(login.status,200);const cookie=(login.headers.get("set-cookie")||"").match(/qt_admin_session=[^;]+/)?.[0];assert.ok(cookie);
+ const preflight=await post("/admin/travel-content",payload,cookie);
+ assert.equal((await get("/map/content?kind=articles").then(r=>r.json())).items.length,0);
+ if(preflight.status===503)return; // incomplete source: fail closed, do not import
+ assert.equal(preflight.status,200);assert.equal((await preflight.json()).items[0].isPublished,false);
+ assert.equal((await post("/admin/travel-content",{...payload,previewOnly:false},cookie)).status,200);
+ assert.deepEqual((await get("/map/content?kind=articles").then(r=>r.json())).items,[{id:"import-test",isDeleted:true}]);
+ assert.equal((await post("/admin/travel-content",{...payload,previewOnly:false},cookie)).status,409);
+});
