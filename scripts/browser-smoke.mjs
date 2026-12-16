@@ -64,6 +64,11 @@ try{
     assert.ok(before.y<strip.y+strip.height,"booking panel should overlap strip bottom");
     assert.ok(before.y>=slogan.y+slogan.height,"booking card obscures slogan");
     assert.ok(await intro.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"hero overflows viewport");
+    const controls=await intro.locator("[data-banner-controls]").boundingBox();
+    assert.ok(before.y>=controls.y+controls.height,"booking card covers carousel controls");
+    if(viewport.width<1024)assert.ok(controls.y>=slogan.y+slogan.height-1,"carousel controls squeeze mobile slogan");
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"page overflows viewport");
+
 
     const position=intro.locator('[aria-label="Vị trí banner"]'),oldPosition=await position.textContent();
     await next.click();
@@ -127,6 +132,34 @@ try{
     assert.deepEqual(errors,[]);
    }finally{await ctx.close()}
   });
+ }
+ for(const viewport of [{width:320,height:740},{width:1440,height:900}]){
+ await scenario("CMS banner image links and responsive controls "+viewport.width,async()=>{
+  const {ctx,page,errors,requests}=await newPage(viewport);
+  try{
+   // Local fixture only: no production CMS changes or external browsing.
+   await ctx.route("**/api/public-content/site",route=>route.fulfill({status:200,json:{content:{heroTitle:"Banner đặt xe kiểm thử",heroTarget:"booking",heroImageUrl:"/mocchau-hero-v5.jpg",heroVisible:true,heroSlides:[{id:"article-test",title:"Banner bài viết kiểm thử",imageUrl:"/mocchau-flower-v5.jpg",description:"",target:"article:guide-4",visible:true},{id:"external-test",title:"Banner liên kết kiểm thử",imageUrl:"/mocchau-tea-v5.jpg",description:"",target:"https://example.com/banner-test",visible:true}]}}}));
+   await page.goto(origin+"/",{waitUntil:"domcontentloaded"});
+   const hero=page.getByRole("region",{name:"Chào mừng đến Mộc Châu"});
+   await hero.locator('[data-banner-link][data-banner-target="booking"]').click();
+   await page.locator("#booking-form").waitFor();
+   await page.getByRole("button",{name:"Trang chủ",exact:true}).last().click();
+   await hero.locator('[data-banner-link][data-banner-target="booking"]').waitFor();
+   await hero.getByRole("button",{name:"Tạm dừng banner",exact:true}).click();
+   await hero.getByRole("button",{name:"Banner sau",exact:true}).click();
+   const article=hero.locator('a[data-banner-link][data-banner-target="article:guide-4"]');
+   await article.waitFor();assert.equal(await article.getAttribute("href"),"/?bai-viet=guide-4#guide");
+   await hero.getByRole("button",{name:"Banner sau",exact:true}).click();
+   const external=hero.locator('a[data-banner-link][data-banner-target="https://example.com/banner-test"]');
+   await external.waitFor();assert.equal(await external.getAttribute("href"),"https://example.com/banner-test");assert.equal(await external.getAttribute("target"),"_blank");
+   await hero.getByRole("button",{name:"Banner trước",exact:true}).click();
+   await article.click();
+   await page.getByRole("dialog").getByRole("button",{name:"Đóng bài viết"}).waitFor();
+   assert.ok(page.url().includes("bai-viet=guide-4"));
+   await page.getByRole("button",{name:"Đóng bài viết"}).click();
+   assert.ok(!requests.some(r=>r.method==="POST"&&r.path.startsWith("/api/bookings/")));assert.deepEqual(errors,[]);
+  }finally{await ctx.close()}
+ });
  }
  await scenario("Home round trip preserves dates and selected seats; category back and forward",async()=>{
   const {ctx,page,errors,requests}=await newPage({width:390,height:844},true);
