@@ -1,4 +1,5 @@
 import {createSign,createHash,randomBytes,timingSafeEqual} from "node:crypto";
+import {pageOpportunities} from "../lib/seoGrowth";
 const ROOT="https://www.googleapis.com/webmasters/v3/sites/";
 const SITEMAP="https://xedimocchau.com/sitemap.xml";
 const PT="America/Los_Angeles";
@@ -48,13 +49,14 @@ async function fetchReport(days:7|28|90,loadRefresh?:()=>Promise<string|null>){
  const refresh=oauth&&loadRefresh?await loadRefresh():null;
  if(!credential&&!refresh)return {enabled:false as const,reason:oauth?"oauth-connect-required":"not-configured",...range};
  const site=property(),token=refresh?await refreshOAuthToken(refresh):await accessToken(credential!);
- const [total,prior,keywords,oldKeywords,daily,sitemap]=await Promise.all([
+ const [total,prior,keywords,oldKeywords,daily,sitemap,pageRows]=await Promise.all([
   query(token,site,range.start,range.end,[],1),query(token,site,range.previousStart,range.previousEnd,[],1),
   query(token,site,range.start,range.end,["query"],1000),query(token,site,range.previousStart,range.previousEnd,["query"],1000),
   query(token,site,range.start,range.end,["date"],100),
-  google(ROOT+encodeURIComponent(site)+"/sitemaps/"+encodeURIComponent(SITEMAP),token).then(r=>r.json()).then(s=>({status:"submitted",lastSubmitted:s.lastSubmitted||null,lastDownloaded:s.lastDownloaded||null,errors:Number(s.errors)||0,warnings:Number(s.warnings)||0,isPending:s.isPending===true})).catch(e=>({status:e instanceof Error&&e.message==="google-not-found"?"not-found":"unavailable"}))
+  google(ROOT+encodeURIComponent(site)+"/sitemaps/"+encodeURIComponent(SITEMAP),token).then(r=>r.json()).then(s=>({status:"submitted",lastSubmitted:s.lastSubmitted||null,lastDownloaded:s.lastDownloaded||null,errors:Number(s.errors)||0,warnings:Number(s.warnings)||0,isPending:s.isPending===true})).catch(e=>({status:e instanceof Error&&e.message==="google-not-found"?"not-found":"unavailable"})),
+  query(token,site,range.start,range.end,["query","page"],1000).catch(()=>null)
  ]);
- return {enabled:true as const,property:site,...range,generatedAt:new Date().toISOString(),totals:searchConsoleMetrics(total[0]),previous:searchConsoleMetrics(prior[0]),keywords:mergeKeywordRanks(keywords,oldKeywords),daily:daily.filter(r=>r.keys?.[0]).map(r=>({day:r.keys![0],...searchConsoleMetrics(r)})),sitemap,allowSubmit:!oauth&&process.env.GSC_ALLOW_SITEMAP_SUBMIT==="true",limit:1000};
+ return {enabled:true as const,property:site,...range,generatedAt:new Date().toISOString(),totals:searchConsoleMetrics(total[0]),previous:searchConsoleMetrics(prior[0]),keywords:mergeKeywordRanks(keywords,oldKeywords),daily:daily.filter(r=>r.keys?.[0]).map(r=>({day:r.keys![0],...searchConsoleMetrics(r)})),sitemap,pageOpportunityStatus:pageRows===null?"unavailable" as const:"available" as const,pageOpportunities:pageOpportunities(pageRows||[]),allowSubmit:!oauth&&process.env.GSC_ALLOW_SITEMAP_SUBMIT==="true",limit:1000};
 }
 type Report=Awaited<ReturnType<typeof fetchReport>>;
 const cache=new Map<number,{until:number;report:Report}>(),pending=new Map<number,Promise<Report>>();

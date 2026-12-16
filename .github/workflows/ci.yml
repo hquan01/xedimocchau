@@ -41,7 +41,7 @@ jobs:
       - name: Site appearance regression tests
         run: node --experimental-strip-types --test tests/siteAppearance.test.mjs
       - name: SEO audit regression tests
-        run: node --experimental-strip-types --test tests/seoAudit.test.mjs
+        run: node --experimental-strip-types --test tests/seoAudit.test.mjs tests/seoGrowth.test.mjs
       - name: Booking channel analytics regression tests
         run: node --experimental-strip-types --test tests/bookingChannelAnalytics.test.mjs
       - name: Booking draft regression tests
