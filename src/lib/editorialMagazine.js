@@ -1,5 +1,5 @@
 // Editorial magazine groups are independent from legacy booking/explore categories.
-export const MAGAZINE_PATH="/tap-chi-du-lich";
+export {MAGAZINE_PATH} from "./magazineNavigation.js";
 export const MAGAZINE_GROUPS=[
  {id:"an-gi",title:"Ăn gì?",description:"Quán ăn, nhà hàng, cà phê và đặc sản",links:[{title:"Danh mục ăn uống",path:"/kham-pha/an-gi"}]},
  {id:"choi-gi",title:"Chơi gì?",description:"Điểm tham quan, check-in, săn mây và mùa hoa",links:[{title:"Điểm tham quan",path:"/kham-pha/choi-gi"},{title:"Mộc Châu hôm nay",path:"/moc-chau-hom-nay"}]},

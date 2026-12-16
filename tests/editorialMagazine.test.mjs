@@ -8,3 +8,7 @@ test("incomplete CMS yields no article cards and no invented review",()=>{assert
 test("every visible row belongs to one group and source data stays unchanged",()=>{const rows=[row("a","Ăn gì?"),row("b","Lịch trình"),row("c","unknown")];const before=JSON.stringify(rows);assert.equal(magazineCollections(rows,r=>r.id).flatMap(g=>g.articles).length,3);assert.equal(JSON.stringify(rows),before);});
 
 test("malformed category cannot select inherited object properties",()=>{for(const category of ["constructor","__proto__","toString",null]){assert.equal(magazineGroup(row("a","",{category})),"cam-nang");assert.equal(magazineCollections([row("a","",{category})],r=>r.id).find(g=>g.id==="cam-nang").articles.length,1);}});
+
+import {MAGAZINE_NAV,MAGAZINE_PATH} from "../src/lib/magazineNavigation.js";
+import {MAGAZINE_PATH as editorialPath} from "../src/lib/editorialMagazine.js";
+test("lightweight home navigation matches canonical editorial groups and order",()=>{assert.deepEqual(MAGAZINE_NAV,MAGAZINE_GROUPS.map(g=>[g.id,g.title]));assert.equal(MAGAZINE_PATH,editorialPath);});
