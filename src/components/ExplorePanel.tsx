@@ -1,6 +1,6 @@
 import React,{useState,useEffect,Suspense,lazy} from "react";
 import {Search,MapPin,Heart,ChevronDown} from "lucide-react";
-import {EXPLORE_CATEGORIES,exploreGroup,exploreMatches,type ExploreId,type ExploreBanner} from "../lib/exploreCategories";
+import {EXPLORE_CATEGORIES,normalizeExploreBanners,exploreGroup,exploreMatches,type ExploreId,type ExploreBanner} from "../lib/exploreCategories";
 import {EMPTY_EXPLORE_FILTERS,passesExploreFilters,subtype,coordinates,kmBetween,mapLink,type ExploreDetails,type ExploreFilters} from "../lib/exploreDetails";
 import {publicImage} from "../lib/publicMedia";
 import type {ExploreItem} from "../data/ecosystem";
@@ -19,7 +19,7 @@ type Props={
 export default function ExplorePanel({ecosystem,managedDestinations,exploreError,serviceCat,setServiceCat,exploreQuery,setExploreQuery,exploreFilters,setExploreFilters,exploreFavorites,toggleFavorite,favoriteError,banners,zalo,saveCatalogPlaces,notify,switchTab,handleSelectService,requestService}:Props){
  const [serviceLimit,setServiceLimit]=useState(0),[destinationLimit,setDestinationLimit]=useState(0);
  useEffect(()=>{setServiceLimit(0);setDestinationLimit(0)},[serviceCat,exploreQuery,exploreFilters]);
- const servicePage=serviceCat==="play"?6:4,destinationPage=6;
+ const preview=normalizeExploreBanners(banners);const servicePage=preview.find(b=>b.id===serviceCat)?.previewLimit??(serviceCat==="play"?6:4),destinationPage=preview.find(b=>b.id==="play")?.previewLimit??6;
  const category=EXPLORE_CATEGORIES.find(x=>x.id===serviceCat);
             const baseCards=ecosystem.filter(ec=>(serviceCat==='all'||serviceCat==='featured'&&ec.featured||exploreGroup(ec)===serviceCat)&&exploreMatches(ec,exploreQuery));
             const baseDestinations=serviceCat==='all'||serviceCat==='play'?managedDestinations.filter(d=>exploreMatches(d,exploreQuery)):[];
