@@ -81,16 +81,15 @@ function PremiumHero({content,onTarget}:{content:SiteContent;onTarget:(target:st
  const [index,setIndex]=useState(0),[failed,setFailed]=useState<string[]>([]),[paused,setPaused]=useState(false),[reduced,setReduced]=useState(false),[hidden,setHidden]=useState(false),[focused,setFocused]=useState(false);
  const available=slides.filter(b=>!failed.includes(publicImage(b.imageUrl))),total=available.length,slide=available[index%Math.max(total,1)];
  const url=publicImage(slide?.imageUrl),slideId=slide?.id||"";
- const [shown,setShown]=useState<{id:string;url:string}|null>(null),[previous,setPrevious]=useState("");
+ const [shown,setShown]=useState<{id:string;url:string}|null>(null);
  // Keep the link bound to the image actually displayed, including while the next image loads.
  const displayed=shown&&available.find(b=>b.id===shown.id&&publicImage(b.imageUrl)===shown.url);
  const active=displayed||slide, currentImage=displayed?shown!.url:"";
  useEffect(()=>{setIndex(0);setFailed([])},[slides]);
  useEffect(()=>{const q=matchMedia("(prefers-reduced-motion: reduce)");const update=()=>setReduced(q.matches);update();q.addEventListener?.("change",update);return()=>q.removeEventListener?.("change",update)},[]);
  useEffect(()=>{const update=()=>setHidden(document.hidden);update();document.addEventListener("visibilitychange",update);return()=>document.removeEventListener("visibilitychange",update)},[]);
- useEffect(()=>{if(!url){setShown(null);setPrevious("");return}if(shown?.id===slideId&&shown.url===url)return;if(currentImage===url){setShown({id:slideId,url});setPrevious("");return}let live=true;const im=new Image();im.onload=()=>{if(live){setPrevious(currentImage);setShown({id:slideId,url})}};im.onerror=()=>{if(live)setFailed(v=>[...v,url])};im.src=url;return()=>{live=false;im.onload=null;im.onerror=null}},[url,slideId,shown,currentImage]);
+ useEffect(()=>{if(!url){setShown(null);return}if(shown?.id===slideId&&shown.url===url)return;if(currentImage===url){setShown({id:slideId,url});return}let live=true;const im=new Image();im.onload=()=>{if(live){setShown({id:slideId,url})}};im.onerror=()=>{if(live)setFailed(v=>[...v,url])};im.src=url;return()=>{live=false;im.onload=null;im.onerror=null}},[url,slideId,shown,currentImage]);
  useEffect(()=>{if(total<2||paused||reduced||hidden||focused)return;const id=window.setInterval(()=>setIndex(v=>(v+1)%total),5500);return()=>window.clearInterval(id)},[total,paused,reduced,hidden,focused]);
- const move=(n:number)=>setIndex(v=>(v+n+total)%total);
  const activeTarget=active?resolveExploreBannerTarget(active.target,active.title):"";
  const external=externalBannerUrl(activeTarget);
  const href=external||(activeTarget.startsWith("article:")?"/?bai-viet="+encodeURIComponent(activeTarget.slice(8))+"#guide":"");
@@ -99,20 +98,14 @@ function PremiumHero({content,onTarget}:{content:SiteContent;onTarget:(target:st
  const linkClass="absolute inset-0 z-10 w-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300";
  const ad=active?.advertising?<span className="absolute top-2 left-2 rounded bg-emerald-950/80 px-2 py-1 text-[10px] text-white">Quảng cáo</span>:null;
  return <>
- <style>{'@keyframes qtHeroFade{from{opacity:0}to{opacity:1}}@media(prefers-reduced-motion:reduce){.qt-hero-fade{animation:none!important}}'}</style>
- <div data-premium-banner className="relative isolate w-full min-w-0 overflow-hidden rounded-t-2xl sm:rounded-t-[24px] bg-gradient-to-r from-emerald-950 via-emerald-800 to-emerald-950 aspect-[2/1] sm:aspect-[2.25/1] lg:aspect-[2.65/1] max-h-[440px]" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={()=>setFocused(false)}>
-  {previous&&currentImage&&available.some(b=>publicImage(b.imageUrl)===previous)&&<img src={previous} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain"/>}
-  {(currentImage||url)&&<img key={currentImage||url} src={currentImage||url} alt={active?.title||""} fetchPriority="high" decoding="async" className="pointer-events-none qt-hero-fade absolute inset-0 h-full w-full object-contain object-center" style={{animation:currentImage&&previous&&!reduced?"qtHeroFade 450ms ease both":undefined}} onError={e=>{e.currentTarget.hidden=true}}/>}
+ <style>{'@keyframes qtHeroFade{from{opacity:.75}to{opacity:1}}@media(prefers-reduced-motion:reduce){.qt-hero-fade{animation:none!important}}'}</style>
+ <div data-premium-banner className="relative isolate w-full min-w-0 overflow-hidden rounded-t-2xl sm:rounded-t-[24px] bg-[#075844] aspect-[2.12/1] sm:aspect-[2.35/1] lg:aspect-[2.8/1] max-h-[390px]" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={()=>setFocused(false)}>
+  {(currentImage||url)&&<img key={currentImage||url} src={currentImage||url} alt={active?.title||""} fetchPriority="high" decoding="async" className="pointer-events-none qt-hero-fade absolute inset-0 h-full w-full object-contain object-center" style={{animation:currentImage&&!reduced?"qtHeroFade 250ms ease both":undefined}} onError={e=>{e.currentTarget.hidden=true}}/>}
   {active&&(href?<a data-banner-link data-banner-target={activeTarget} aria-label={label} href={href} target={external?"_blank":undefined} rel={external?"noopener noreferrer":undefined} onClick={click} className={linkClass}>{ad}</a>:<button data-banner-link data-banner-target={activeTarget} type="button" aria-label={label} onClick={()=>onTarget(activeTarget)} className={linkClass}>{ad}</button>)}
  </div>
- <div data-slogan-strip aria-label="Điều khiển banner" className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto] items-center gap-0.5 px-3 sm:px-5 pt-2 pb-3 sm:pb-8 text-white bg-[#075844] rounded-b-2xl sm:rounded-b-[24px]" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false)}}>
- <h2 className="min-w-0 text-center lg:text-left leading-snug flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-center lg:justify-start sm:gap-x-2"><span className="text-sm sm:text-base font-bold">Đặt QT Limousine</span><span className="text-sm sm:text-lg font-bold italic" style={{fontFamily:"Georgia, 'Times New Roman', serif"}}>An tâm lên xe, <em className="text-amber-300">thảnh thơi khám phá!</em></span></h2>
- {total>1&&<div data-banner-controls className="justify-self-center lg:justify-self-end flex items-center gap-0.5 text-white">
- <button type="button" aria-label="Banner trước" onClick={()=>move(-1)} className="grid place-items-center w-11 h-11 rounded-full hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"><ChevronLeft size={18}/></button>
- <span aria-label="Vị trí banner" className="text-[11px] tabular-nums">{index%total+1}/{total}</span>
- <button type="button" aria-label="Banner sau" onClick={()=>move(1)} className="grid place-items-center w-11 h-11 rounded-full hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"><ChevronRight size={18}/></button>
- {!reduced&&<button type="button" aria-label={paused?"Phát banner":"Tạm dừng banner"} aria-pressed={paused} onClick={()=>setPaused(v=>!v)} className="grid place-items-center w-11 h-11 rounded-full hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">{paused?<Play size={15}/>:<Pause size={15}/>}</button>}
- </div>}
+ <div data-slogan-strip className="relative flex items-center justify-center gap-1 px-2 sm:px-5 pt-1.5 pb-5 sm:pt-2 sm:pb-8 text-white bg-[#075844] rounded-b-2xl sm:rounded-b-[24px]" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false)}}>
+ <h2 className="min-w-0 flex-1 text-center sm:text-left leading-tight text-[11px] sm:text-[15px]"><span className="font-bold">Đặt QT Limousine</span><span className="font-bold italic" style={{fontFamily:"Georgia, 'Times New Roman', serif"}}>{" · "}An tâm lên xe, <em className="text-amber-300">thảnh thơi khám phá!</em></span></h2>
+ {total>1&&!reduced&&<button data-banner-controls type="button" aria-label={paused?"Phát banner":"Tạm dừng banner"} aria-pressed={paused} onClick={()=>setPaused(v=>!v)} className="shrink-0 grid place-items-center w-8 h-8 sm:w-10 sm:h-10 rounded-full text-white/85 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">{paused?<Play size={13}/>:<Pause size={13}/>}</button>}
  </div>
  </>;
 }
@@ -1504,7 +1497,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
         <main className="max-w-6xl mx-auto px-3 sm:px-5 pt-3 sm:pt-5 space-y-5 sm:space-y-7">
           <section aria-label="Chào mừng đến Mộc Châu" className="relative isolate w-full min-w-0">
             <PremiumHero content={appearance} onTarget={openBannerTarget}/>
-          <section aria-label="Tìm chuyến xe" id="home-booking-card" className="relative z-10 -mt-2 sm:-mt-6 mx-1 sm:mx-7 rounded-xl sm:rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-xl space-y-2 scroll-mt-20">
+          <section aria-label="Tìm chuyến xe" id="home-booking-card" className="relative z-10 -mt-3 sm:-mt-6 mx-1 sm:mx-7 rounded-xl sm:rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-xl space-y-2 scroll-mt-20">
             <h1 className="sr-only">Đặt xe Hà Nội – Mộc Châu</h1>
             <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(serviceType!=="limousine")setIsRoundTrip(false);else if(isRoundTrip)setRetSeats(outSeats);setOutTimeBand("ALL");setOutTime("09:00");setTripRefresh(n=>n+1);switchTab("booking");}}>
               <div className="grid grid-cols-3 gap-2">{[{id:"limousine",label:"Limousine",icon:Bus},{id:"shared",label:"Xe ghép",icon:Car},{id:"charter",label:"Bao xe riêng",icon:Car}].map(item=><button key={item.id} type="button" aria-pressed={serviceType===item.id} onClick={()=>handleSelectService(item.id)} className={`min-h-[48px] flex items-center justify-center gap-1.5 border-b-[3px] px-1 text-[11px] sm:text-sm font-extrabold transition ${serviceType===item.id?"bg-emerald-50 text-emerald-900 border-emerald-700":"bg-white text-stone-600 border-stone-100 hover:bg-emerald-50"}`}><item.icon size={17}/>{item.label}</button>)}</div>
