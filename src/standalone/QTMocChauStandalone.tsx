@@ -20,7 +20,7 @@ const CommunityReview = lazy(() => import('../components/CommunityReview'));
 const GuideLibrary=lazy(()=>import('../components/GuideLibrary'));
 import {MAGAZINE_PATH} from '../lib/magazineNavigation.js';
 const HomeBanner=lazy(()=>import('../components/HomeBanner'));
-import {exploreBannerDestination,type ExploreId} from '../lib/exploreCategories';
+import {exploreBannerDestination,resolveExploreBannerTarget,type ExploreId} from '../lib/exploreCategories';
 const ExplorePanel=lazy(()=>import('../components/ExplorePanel'));
 import {EMPTY_EXPLORE_FILTERS,coordinates,parseFavorites,FAVORITE_KEY,mapLink} from '../lib/exploreDetails';
 import {INITIAL_ECOSYSTEM,type ExploreItem} from '../data/ecosystem';
@@ -534,6 +534,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const tabFromPath = () => standaloneTabFromLocation(window.location.pathname,window.location.hash,window.location.search);
   const [activeTab, setActiveTab] = useState(tabFromPath);
   const [globalSearchOpen,setGlobalSearchOpen]=useState(false);
+  const [promoOpen,setPromoOpen]=useState(false);
   const [guideArticleId,setGuideArticleId]=useState<string|null>(()=>new URLSearchParams(window.location.search).get('bai-viet'));
   const clearGuideArticle=()=>{setGuideArticleId(null);const u=new URL(window.location.href);if(u.searchParams.has('bai-viet')){u.searchParams.delete('bai-viet');window.history.replaceState({},'',u.pathname+u.search+u.hash)}};
   useEffect(() => { if((role === 'admin' || ownerLoginHint) && activeTab === 'member') {setActiveTab('admin');window.history.replaceState({},'', '/admin');} }, [role,ownerLoginHint,activeTab]);
@@ -819,7 +820,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     if(target==='travel_plan'||target==='ai'||target==='trip'){switchTab('travel_plan');return;}
     if(target==='trust_check'){switchTab('trust_check');return;}
     if(target==='hot'){switchTab('guide');return;}
-    const category=exploreBannerDestination(target);setServiceCat(category||'all');setExploreQuery('');setExploreFilters({...EMPTY_EXPLORE_FILTERS});setExploreSubTab('services');switchTab('explore');
+    const category=exploreBannerDestination(target);setServiceCat(category||'all');setExploreQuery('');setExploreFilters({...EMPTY_EXPLORE_FILTERS});setExploreSubTab('services');switchTab('explore');if(category&&category!=='all')window.history.replaceState({},'', '/?explore='+category+'#explore');
   };
 
   const activeCustomer = useMemo(
@@ -1478,8 +1479,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             {[{label:"Ăn gì?",icon:Utensils,color:"bg-orange-100 text-orange-900",go:()=>openBannerTarget("explore_food")},{label:"Chơi gì?",icon:Mountain,color:"bg-emerald-100 text-emerald-900",go:()=>openBannerTarget("explore_play")},{label:"Ở đâu?",icon:House,color:"bg-amber-100 text-amber-900",go:()=>openBannerTarget("explore_stay")},{label:"Đi bằng gì?",icon:Bus,color:"bg-sky-100 text-sky-900",go:()=>openBannerTarget("explore_transport")},{label:"Mua gì?",icon:ShoppingBag,color:"bg-rose-100 text-rose-900",go:()=>openBannerTarget("explore_shopping")},{label:"Tra cứu vé",icon:Ticket,color:"bg-emerald-100 text-emerald-900",go:()=>switchTab("account")},{label:"Bản đồ",icon:MapPin,color:"bg-sky-100 text-sky-900",go:()=>switchTab("map")},{label:"Lịch trình",icon:Calendar,color:"bg-violet-100 text-violet-900",go:()=>switchTab("travel_plan")},{label:"Thời tiết",icon:Sun,color:"bg-orange-100 text-orange-900",go:()=>document.getElementById("home-weather")?.scrollIntoView({block:"start"})},{label:"Cẩm nang",icon:Star,color:"bg-lime-100 text-lime-900",go:()=>switchTab("guide")},{label:"Cộng đồng",icon:MessageCircle,color:"bg-rose-100 text-rose-900",go:()=>switchTab("review")},{label:"Check uy tín",icon:ShieldCheck,color:"bg-teal-100 text-teal-900",go:()=>switchTab("trust_check")}].map(item=><button key={item.label} type="button" onClick={item.go} className="flex min-w-0 flex-col items-center justify-start gap-1.5 min-h-[72px] text-center rounded-xl border border-stone-100 bg-white px-1 py-2 hover:border-emerald-300 focus-visible:ring-2 focus-visible:ring-emerald-700"><span className={"w-9 h-9 rounded-xl grid place-items-center "+item.color}><item.icon size={19}/></span><span className="text-[11px] sm:text-xs font-bold text-stone-800 leading-tight break-words">{item.label}</span></button>)}
             </div>
           </section>
-          {appearance.heroVisible!==false&&appearance.heroTarget&&appearance.heroTitle&&<button type="button" onClick={()=>openBannerTarget(appearance.heroTarget!)} className="w-full min-h-[44px] flex items-center justify-between rounded-xl border border-emerald-100 bg-white px-3 py-2 text-xs font-bold text-emerald-900"><span>{appearance.heroAdvertising?"Quảng cáo · ":""}{appearance.heroTitle}</span><span>{appearance.heroCtaLabel||"Xem chi tiết"} →</span></button>}
-          {!!appearance.heroSlides?.some(slide=>slide.visible)&&<details className="rounded-xl border border-emerald-100 bg-white p-3"><summary className="cursor-pointer text-xs font-bold text-emerald-900">Ưu đãi & thông tin nổi bật</summary><Suspense fallback={null}><HomeBanner onTarget={openBannerTarget}/></Suspense></details>}
+          {appearance.heroVisible!==false&&appearance.heroTarget&&appearance.heroTitle&&<button type="button" onClick={()=>openBannerTarget(resolveExploreBannerTarget(appearance.heroTarget!,appearance.heroTitle))} className="w-full min-h-[44px] flex items-center justify-between rounded-xl border border-emerald-100 bg-white px-3 py-2 text-xs font-bold text-emerald-900"><span>{appearance.heroAdvertising?"Quảng cáo · ":""}{appearance.heroTitle}</span><span>{appearance.heroCtaLabel||"Xem chi tiết"} →</span></button>}
+          {!!appearance.heroSlides?.some(slide=>slide.visible)&&<details onToggle={e=>setPromoOpen(e.currentTarget.open)} className="rounded-xl border border-emerald-100 bg-white p-3"><summary className="cursor-pointer text-xs font-bold text-emerald-900">Ưu đãi & thông tin nổi bật</summary>{promoOpen&&<Suspense fallback={null}><HomeBanner onTarget={openBannerTarget}/></Suspense>}</details>}
           <section aria-label="Đặt xe Mộc Châu" className="rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="text-base sm:text-xl font-black tracking-tight text-emerald-950">Xe Đi Mộc Châu – QT Limousine</h2><p className="text-xs sm:text-sm text-stone-600 mt-1">Hà Nội ↔ Mộc Châu · Chọn chuyến, xem giá và đặt xe.</p></div>
