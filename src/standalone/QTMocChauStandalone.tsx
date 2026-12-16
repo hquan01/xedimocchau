@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import {planId,planBudgetAmount,nextPlanDay,savePlanPhoto,deletePlanPhoto} from '../lib/travelPlanLocal';
 import {PLAN_ACTIVITY_TYPES,PLAN_BUDGET_GROUPS,vietnamDay,tripStatus,planDate,validActivity,sortPlanItems,movePlanDay,planProgress,planBudgetSummary} from '../lib/travelPlanSmart';
 import {MAP_TRIP_STORAGE,mapSelectedIds,publicMapPlaces,appendPlanPlaces,tripBookingDraft,type PlanPlace,type PlanActivity} from '../lib/travelPlanIntegration';
@@ -79,6 +79,9 @@ function PremiumHero({content,onTarget}:{content:SiteContent;onTarget:(target:st
   return [first,...(content.heroSlides||[])].filter(b=>bannerInSeason(b)&&!!publicImage(b.imageUrl)&&validBannerTarget(b.target)).filter((b,i,list)=>list.findIndex(x=>x.id===b.id)===i);
  },[content]);
  const [index,setIndex]=useState(0),[failed,setFailed]=useState<string[]>([]),[paused,setPaused]=useState(false),[reduced,setReduced]=useState(false),[hidden,setHidden]=useState(false),[focused,setFocused]=useState(false);
+ const [interacting,setInteracting]=useState(false),[rotationEpoch,setRotationEpoch]=useState(0);
+ const gesture=useRef<{id:number;x:number;y:number;moved:boolean}|null>(null);
+ const suppressClickUntil=useRef(0);
  const available=slides.filter(b=>!failed.includes(publicImage(b.imageUrl))),total=available.length,slide=available[index%Math.max(total,1)];
  const url=publicImage(slide?.imageUrl),slideId=slide?.id||"";
  const [shown,setShown]=useState<{id:string;url:string}|null>(null);
@@ -89,19 +92,47 @@ function PremiumHero({content,onTarget}:{content:SiteContent;onTarget:(target:st
  useEffect(()=>{const q=matchMedia("(prefers-reduced-motion: reduce)");const update=()=>setReduced(q.matches);update();q.addEventListener?.("change",update);return()=>q.removeEventListener?.("change",update)},[]);
  useEffect(()=>{const update=()=>setHidden(document.hidden);update();document.addEventListener("visibilitychange",update);return()=>document.removeEventListener("visibilitychange",update)},[]);
  useEffect(()=>{if(!url){setShown(null);return}if(shown?.id===slideId&&shown.url===url)return;if(currentImage===url){setShown({id:slideId,url});return}let live=true;const im=new Image();im.onload=()=>{if(live){setShown({id:slideId,url})}};im.onerror=()=>{if(live)setFailed(v=>[...v,url])};im.src=url;return()=>{live=false;im.onload=null;im.onerror=null}},[url,slideId,shown,currentImage]);
- useEffect(()=>{if(total<2||paused||reduced||hidden||focused)return;const id=window.setInterval(()=>setIndex(v=>(v+1)%total),5500);return()=>window.clearInterval(id)},[total,paused,reduced,hidden,focused]);
+ useEffect(()=>{if(total<2||paused||reduced||hidden||focused||interacting)return;const id=window.setInterval(()=>setIndex(v=>(v+1)%total),5500);return()=>window.clearInterval(id)},[total,paused,reduced,hidden,focused,interacting,rotationEpoch]);
+ const move=(delta:number)=>{
+  if(total<2)return;
+  // Start from the visible image, not an image still loading.
+  const visibleIndex=available.findIndex(b=>b.id===active?.id);
+  setIndex(v=>((visibleIndex>=0?visibleIndex:v)+delta+total)%total);
+  setRotationEpoch(v=>v+1);
+ };
+ const pointerDown=(e:React.PointerEvent<HTMLDivElement>)=>{
+  if(total<2||!e.isPrimary||e.button!==0)return;
+  suppressClickUntil.current=0;
+  gesture.current={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+  setInteracting(true);
+ };
+ const pointerMove=(e:React.PointerEvent<HTMLDivElement>)=>{
+  const g=gesture.current;if(!g||g.id!==e.pointerId)return;
+  const dx=e.clientX-g.x,dy=e.clientY-g.y;
+  if(Math.abs(dx)>10||Math.abs(dy)>10)g.moved=true;
+  if(Math.abs(dx)>10&&Math.abs(dx)>Math.abs(dy)*1.2&&!e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.setPointerCapture(e.pointerId);
+ };
+ const pointerEnd=(e:React.PointerEvent<HTMLDivElement>,cancel=false)=>{
+  const g=gesture.current;if(!g||g.id!==e.pointerId)return;
+  const dx=e.clientX-g.x,dy=e.clientY-g.y;
+  if(g.moved||Math.abs(dx)>10||Math.abs(dy)>10||cancel)suppressClickUntil.current=Date.now()+700;
+  if(!cancel&&Math.abs(dx)>=40&&Math.abs(dx)>Math.abs(dy)*1.2)move(dx<0?1:-1);
+  gesture.current=null;
+  setInteracting(false);setRotationEpoch(v=>v+1);
+  if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+ };
  const activeTarget=active?resolveExploreBannerTarget(active.target,active.title):"";
  const external=externalBannerUrl(activeTarget);
  const href=external||(activeTarget.startsWith("article:")?"/?bai-viet="+encodeURIComponent(activeTarget.slice(8))+"#guide":"");
  const label=(active?.title||"Xem banner")+" – Xem chi tiết";
  const click=(e:React.MouseEvent<HTMLAnchorElement>)=>{if(external||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();onTarget(activeTarget)};
- const linkClass="absolute inset-0 z-10 w-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300";
+ const linkClass="absolute inset-0 z-10 w-full cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300";
  const ad=active?.advertising?<span className="absolute top-2 left-2 rounded bg-emerald-950/80 px-2 py-1 text-[10px] text-white">Quảng cáo</span>:null;
  return <>
  <style>{'@keyframes qtHeroFade{from{opacity:.75}to{opacity:1}}@media(prefers-reduced-motion:reduce){.qt-hero-fade{animation:none!important}}'}</style>
- <div data-premium-banner className="relative isolate w-full min-w-0 overflow-hidden rounded-t-2xl sm:rounded-t-[24px] bg-[#075844] aspect-[2.12/1] sm:aspect-[2.35/1] lg:aspect-[2.8/1] max-h-[390px]" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={()=>setFocused(false)}>
-  {(currentImage||url)&&<img key={currentImage||url} src={currentImage||url} alt={active?.title||""} fetchPriority="high" decoding="async" className="pointer-events-none qt-hero-fade absolute inset-0 h-full w-full object-contain object-center" style={{animation:currentImage&&!reduced?"qtHeroFade 250ms ease both":undefined}} onError={e=>{e.currentTarget.hidden=true}}/>}
-  {active&&(href?<a data-banner-link data-banner-target={activeTarget} aria-label={label} href={href} target={external?"_blank":undefined} rel={external?"noopener noreferrer":undefined} onClick={click} className={linkClass}>{ad}</a>:<button data-banner-link data-banner-target={activeTarget} type="button" aria-label={label} onClick={()=>onTarget(activeTarget)} className={linkClass}>{ad}</button>)}
+ <div data-premium-banner className="relative isolate w-full min-w-0 overflow-hidden rounded-t-2xl sm:rounded-t-[24px] bg-[#075844] aspect-[2.12/1] sm:aspect-[2.35/1] lg:aspect-[2.8/1] max-h-[390px] select-none" style={{touchAction:"pan-y pinch-zoom"}} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={e=>pointerEnd(e)} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={e=>pointerEnd(e,true)} onPointerLeave={e=>{if(e.pointerType==="mouse"&&!e.currentTarget.hasPointerCapture(e.pointerId))pointerEnd(e,true)}} onDragStart={e=>e.preventDefault()} onClickCapture={e=>{if(e.detail!==0&&Date.now()<suppressClickUntil.current){e.preventDefault();e.stopPropagation()}}} onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();move(e.key==="ArrowRight"?1:-1)}}} onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={()=>setFocused(false)}>
+  {(currentImage||url)&&<img draggable={false} key={currentImage||url} src={currentImage||url} alt={active?.title||""} fetchPriority="high" decoding="async" className="pointer-events-none qt-hero-fade absolute inset-0 h-full w-full object-contain object-center" style={{animation:currentImage&&!reduced?"qtHeroFade 250ms ease both":undefined}} onError={e=>{e.currentTarget.hidden=true}}/>}
+  {active&&(href?<a draggable={false} data-banner-link data-banner-target={activeTarget} aria-label={label} href={href} target={external?"_blank":undefined} rel={external?"noopener noreferrer":undefined} onClick={click} className={linkClass}>{ad}</a>:<button data-banner-link data-banner-target={activeTarget} type="button" aria-label={label} onClick={()=>onTarget(activeTarget)} className={linkClass}>{ad}</button>)}
  </div>
  <div data-slogan-strip className="relative flex items-center justify-center gap-1 px-2 sm:px-5 pt-1.5 pb-5 sm:pt-2 sm:pb-8 text-white bg-[#075844] rounded-b-2xl sm:rounded-b-[24px]" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false)}}>
  <h2 className="min-w-0 flex-1 text-center sm:text-left leading-tight text-[11px] sm:text-[15px]"><span className="font-bold">Đặt QT Limousine</span><span className="font-bold italic" style={{fontFamily:"Georgia, 'Times New Roman', serif"}}>{" · "}An tâm lên xe, <em className="text-amber-300">thảnh thơi khám phá!</em></span></h2>
