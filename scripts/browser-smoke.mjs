@@ -216,6 +216,7 @@ try{
   const {ctx,page,errors,requests}=await newPage({width:390,height:844});
   try{
    await page.goto(origin+"/?explore=food#explore",{waitUntil:"domcontentloaded"});
+   const cards=page.locator('[aria-label="Khám phá theo nhu cầu"]');await cards.getByRole("button",{name:/Ăn gì/}).waitFor();assert.ok(await cards.getByRole("button").count()>0);assert.equal(await cards.locator('img[src="/mocchau-tea-v5.jpg"],img[src="/mocchau-stay-v5.jpg"],img[src="/mocchau-flower-v5.jpg"]').count(),0);
    const results=page.locator("#explore-results");
    await results.getByRole("heading",{name:/Ăn gì/}).waitFor({timeout:20000});
    const card=results.locator("article").first();await card.waitFor();
