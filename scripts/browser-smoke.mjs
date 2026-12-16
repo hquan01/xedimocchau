@@ -18,8 +18,8 @@ async function scenario(name,fn){
  try{await fn();results.push({name,ok:true});console.log("PASS "+name)}
  catch(error){results.push({name,ok:false});console.error("FAIL "+name+": "+error.message)}
 }
-async function newPage(viewport,withTrips=false){
- const ctx=await browser.newContext({viewport,serviceWorkers:"block"});
+async function newPage(viewport,withTrips=false,touch=false){
+ const ctx=await browser.newContext({viewport,serviceWorkers:"block",hasTouch:touch,isMobile:touch});
  const errors=[],requests=[];
  await ctx.route("**/*",async route=>{
   const u=new URL(route.request().url());
@@ -133,7 +133,7 @@ try{
  }
  for(const viewport of [{width:320,height:740},{width:1440,height:900}]){
  await scenario("CMS banner image links and responsive controls "+viewport.width,async()=>{
-  const {ctx,page,errors,requests}=await newPage(viewport);
+  const {ctx,page,errors,requests}=await newPage(viewport,false,viewport.width<400);
   try{
    // Local fixture only: no production CMS changes or external browsing.
    await ctx.route("**/api/public-content/site",route=>route.fulfill({status:200,json:{content:{heroTitle:"Banner đặt xe kiểm thử",heroTarget:"booking",heroImageUrl:"/mocchau-hero-v5.jpg",heroVisible:true,heroSlides:[{id:"article-test",title:"Banner bài viết kiểm thử",imageUrl:"/mocchau-flower-v5.jpg",description:"",target:"article:guide-4",visible:true},{id:"external-test",title:"Banner liên kết kiểm thử",imageUrl:"/mocchau-tea-v5.jpg",description:"",target:"https://example.com/banner-test",visible:true}]}}}));
@@ -146,6 +146,7 @@ try{
    await hero.getByRole("button",{name:"Tạm dừng banner",exact:true}).click();
    const artwork=hero.locator("[data-premium-banner]");
    const gesture=async(direction)=>{
+    await artwork.scrollIntoViewIfNeeded();
     const b=await artwork.boundingBox(),y=b.y+b.height/2,x=b.x+b.width/2,dx=Math.min(85,b.width/4)*direction;
     if(viewport.width<400){
      // Chromium CDP touch events exercise native pointer/touch behavior.
