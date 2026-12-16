@@ -18,6 +18,7 @@ import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
 const NotificationCenter = lazy(() => import('../components/NotificationCenter'));
 const CommunityReview = lazy(() => import('../components/CommunityReview'));
 import GuideLibrary from '../components/GuideLibrary';
+import {MAGAZINE_PATH,MAGAZINE_GROUPS} from '../lib/editorialMagazine.js';
 import HomeBanner from '../components/HomeBanner';
 import {exploreBannerDestination,type ExploreId} from '../lib/exploreCategories';
 const ExplorePanel=lazy(()=>import('../components/ExplorePanel'));
@@ -1474,6 +1475,16 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
             {[{label:"Tra cứu vé",icon:Ticket,color:"bg-emerald-100 text-emerald-900",go:()=>switchTab("account")},{label:"Bản đồ",icon:MapPin,color:"bg-sky-100 text-sky-900",go:()=>switchTab("map")},{label:"Khám phá",icon:Compass,color:"bg-amber-100 text-amber-900",go:()=>switchTab("explore")},{label:"Lịch trình",icon:Calendar,color:"bg-violet-100 text-violet-900",go:()=>switchTab("travel_plan")},{label:"Thời tiết",icon:Sun,color:"bg-orange-100 text-orange-900",go:()=>document.getElementById("home-weather")?.scrollIntoView({block:"start"})},{label:"Cẩm nang",icon:Star,color:"bg-lime-100 text-lime-900",go:()=>switchTab("guide")},{label:"Cộng đồng",icon:MessageCircle,color:"bg-rose-100 text-rose-900",go:()=>switchTab("review")},{label:"Check uy tín",icon:ShieldCheck,color:"bg-teal-100 text-teal-900",go:()=>switchTab("trust_check")}].map(item=><button key={item.label} type="button" onClick={item.go} className="flex min-w-0 flex-col items-center justify-start gap-2 min-h-[86px] text-center rounded-2xl border border-stone-100 bg-white px-1 py-2.5 hover:border-emerald-300 focus-visible:ring-2 focus-visible:ring-emerald-700"><span className={"w-10 h-10 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center "+item.color}><item.icon size={22}/></span><span className="text-[11px] sm:text-xs font-bold text-stone-800 leading-tight break-words">{item.label}</span></button>)}
             </div>
+          </section>
+          <section aria-label="Tạp chí du lịch" className="rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-sm space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0"><h2 className="font-black text-lg sm:text-xl text-emerald-950">Tạp chí du lịch Mộc Châu</h2><p className="text-xs text-stone-600 mt-1">Tìm thông tin theo nhu cầu chuyến đi.</p></div>
+              <a href={MAGAZINE_PATH} className="shrink-0 min-h-[44px] inline-flex items-center text-xs font-bold text-emerald-800 underline">Xem tạp chí →</a>
+            </div>
+            <nav aria-label="8 chuyên mục tạp chí" className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+              {MAGAZINE_GROUPS.map(g=><a key={g.id} href={MAGAZINE_PATH+"#"+g.id} className="min-w-0 min-h-[48px] flex items-center justify-center text-center text-xs sm:text-sm font-bold leading-tight rounded-xl border border-emerald-100 bg-emerald-50/60 px-1.5 py-2 text-emerald-950 hover:bg-emerald-100 focus-visible:ring-2 focus-visible:ring-emerald-700">{g.title}</a>)}
+            </nav>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-emerald-800"><a href="/moc-chau-hom-nay" className="min-h-[44px] inline-flex items-center">Mộc Châu hôm nay</a><a href="/lap-lich-trinh-moc-chau" className="min-h-[44px] inline-flex items-center">Tính chi phí chuyến đi</a></div>
           </section>
           <HomeBanner onTarget={openBannerTarget}/>
           <section aria-label="Đặt xe Mộc Châu" className="rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-sm">

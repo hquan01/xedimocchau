@@ -73,6 +73,15 @@ try{
     assert.equal(await weather.locator("#weather-expanded").count(),0);
     const quick=page.getByRole("region",{name:"Lối vào nhanh"});
     assert.equal(await quick.getByRole("button").count(),8);
+    const magazine=page.getByRole("region",{name:"Tạp chí du lịch",exact:true});
+    await magazine.getByRole("link",{name:"Xem tạp chí →",exact:true}).waitFor();
+    assert.equal(await magazine.getByRole("link",{name:"Xem tạp chí →",exact:true}).getAttribute("href"),"/tap-chi-du-lich");
+    const groupNav=magazine.getByRole("navigation",{name:"8 chuyên mục tạp chí"});
+    assert.equal(await groupNav.getByRole("link").count(),8);
+    for(const [name,id] of [["Ăn gì?","an-gi"],["Chơi gì?","choi-gi"],["Ở đâu?","o-dau"],["Đi bằng gì?","di-bang-gi"],["Mua gì?","mua-gi"],["Cẩm nang","cam-nang"],["Lịch trình","lich-trinh"],["Review","review"]]){
+      assert.equal(await groupNav.getByRole("link",{name,exact:true}).getAttribute("href"),"/tap-chi-du-lich#"+id);
+    }
+    assert.ok(await magazine.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+1),"magazine overflows viewport");
     await page.getByRole("region",{name:"Tìm chuyến xe"}).getByRole("button",{name:"Xe ghép",exact:true}).click();
     assert.equal(await page.getByRole("region",{name:"Tìm chuyến xe"}).getByRole("button",{name:"Xe ghép",exact:true}).getAttribute("aria-pressed"),"true");
     await page.getByRole("region",{name:"Tìm chuyến xe"}).getByRole("button",{name:"Limousine",exact:true}).click();
