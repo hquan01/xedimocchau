@@ -118,3 +118,5 @@ import "./contentPerformance.test.mjs";
 import "./seoArticleEngagement.test.mjs";
 
 import "./contentAttribution.test.mjs";
+
+import "./smartTravel.test.mjs";
