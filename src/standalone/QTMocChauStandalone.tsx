@@ -538,7 +538,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [guideArticleId,setGuideArticleId]=useState<string|null>(()=>new URLSearchParams(window.location.search).get('bai-viet'));
   const clearGuideArticle=()=>{setGuideArticleId(null);const u=new URL(window.location.href);if(u.searchParams.has('bai-viet')){u.searchParams.delete('bai-viet');window.history.replaceState({},'',u.pathname+u.search+u.hash)}};
   useEffect(() => { if((role === 'admin' || ownerLoginHint) && activeTab === 'member') {setActiveTab('admin');window.history.replaceState({},'', '/admin');} }, [role,ownerLoginHint,activeTab]);
-  useEffect(() => { const sync = () => {setActiveTab(tabFromPath());setGuideArticleId(new URLSearchParams(window.location.search).get('bai-viet'))}; window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
+  useEffect(() => { const sync = () => {setActiveTab(tabFromPath());setGuideArticleId(new URLSearchParams(window.location.search).get('bai-viet'));setServiceCat(readExploreCategory());setExploreQuery('');setExploreFilters({...EMPTY_EXPLORE_FILTERS})}; window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
   useEffect(() => {
     if (activeTab === 'admin' || activeTab === 'member' || role === 'admin') return;
     const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
@@ -558,7 +558,13 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   }, [activeTab, guideArticleId, role]);
 
   const [exploreSubTab, setExploreSubTab] = useState(()=>tabFromPath()==='travel_plan'?'plan':tabFromPath()==='trust_check'?'trust':'services'); // services | plan | trust
-  const [serviceCat, setServiceCat] = useState<ExploreId|'all'|'featured'|'other'>(()=>{const c=new URLSearchParams(window.location.search).get('explore');return ['food','play','stay','transport','combo','shopping'].includes(c||'')?c as ExploreId:'all'});
+  const readExploreCategory=():ExploreId|'all'|'featured'|'other'=>{const c=new URLSearchParams(window.location.search).get('explore');return ['food','play','stay','transport','combo','shopping'].includes(c||'')?c as ExploreId:'all'};
+  const [serviceCat, setServiceCat] = useState(readExploreCategory);
+  const selectExploreCategory=(c:ExploreId|'all'|'featured'|'other')=>{
+    setServiceCat(c);
+    const url=c==='all'?'/#explore':'/?explore='+encodeURIComponent(c)+'#explore';
+    if(window.location.pathname+window.location.search+window.location.hash!==url)window.history.pushState({},'',url);
+  };
   const [exploreQuery,setExploreQuery]=useState('');
   const [exploreFilters,setExploreFilters]=useState({...EMPTY_EXPLORE_FILTERS});
   const [exploreFavorites,setExploreFavorites]=useState<string[]>(()=>{try{return parseFavorites(localStorage.getItem(FAVORITE_KEY))}catch{return []}});
@@ -791,6 +797,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       resetTransientInputs(false);
       setRecentTicketCodes([]);
     }
+    if(nextTab==="explore"){setServiceCat("all");setExploreQuery("");setExploreFilters({...EMPTY_EXPLORE_FILTERS});}
     setActiveTab(nextTab);
     setGuideArticleId(null);
     const url = standaloneTabUrl(nextTab);
@@ -820,7 +827,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     if(target==='travel_plan'||target==='ai'||target==='trip'){switchTab('travel_plan');return;}
     if(target==='trust_check'){switchTab('trust_check');return;}
     if(target==='hot'){switchTab('guide');return;}
-    const category=exploreBannerDestination(target);setServiceCat(category||'all');setExploreQuery('');setExploreFilters({...EMPTY_EXPLORE_FILTERS});setExploreSubTab('services');switchTab('explore');if(category&&category!=='all')window.history.replaceState({},'', '/?explore='+category+'#explore');
+    const category=exploreBannerDestination(target);switchTab('explore');setServiceCat(category||'all');setExploreQuery('');setExploreFilters({...EMPTY_EXPLORE_FILTERS});setExploreSubTab('services');if(category&&category!=='all')window.history.replaceState({},'', '/?explore='+category+'#explore');
   };
 
   const activeCustomer = useMemo(
@@ -1456,8 +1463,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             <div className="text-center text-white space-y-2"><p className="text-[10px] sm:text-xs font-bold tracking-[.16em] text-emerald-100">QT LIMOUSINE · MỘC CHÂU TRAVEL</p><h2 className="font-black text-2xl sm:text-4xl leading-tight">Mộc Châu, mình đi thôi!</h2><p className="text-xs sm:text-sm text-white/95">Chọn chuyến xe, khám phá cao nguyên theo cách của bạn.</p></div>
           <section aria-label="Tìm chuyến xe" id="home-booking-card" className="relative mx-auto max-w-5xl rounded-2xl bg-white p-3 sm:p-5 shadow-xl space-y-3 scroll-mt-20">
             <div><h1 className="text-xl sm:text-2xl font-black tracking-tight text-emerald-950">Đặt xe Hà Nội – Mộc Châu</h1><p className="text-sm text-stone-600 mt-1">Chọn loại xe, ngày đi và số ghế để xem chuyến phù hợp.</p></div>
-            <form className="space-y-3" onSubmit={e=>{e.preventDefault();setIsRoundTrip(false);setOutTimeBand("ALL");setOutTime("09:00");setTripRefresh(n=>n+1);switchTab("booking");}}>
+            <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(serviceType!=="limousine")setIsRoundTrip(false);else if(isRoundTrip)setRetSeats(outSeats);setOutTimeBand("ALL");setOutTime("09:00");setTripRefresh(n=>n+1);switchTab("booking");}}>
               <div className="grid grid-cols-3 gap-2">{[{id:"limousine",label:"Limousine",icon:Bus},{id:"shared",label:"Xe ghép",icon:User},{id:"charter",label:"Bao xe riêng",icon:ShieldCheck}].map(item=><button key={item.id} type="button" aria-pressed={serviceType===item.id} onClick={()=>handleSelectService(item.id)} className={`min-h-[64px] flex flex-col items-center justify-center gap-1 rounded-2xl border px-1.5 text-xs sm:text-sm font-extrabold transition ${serviceType===item.id?"bg-[#064E3B] text-white border-[#064E3B]":"bg-white text-emerald-950 border-emerald-100 hover:bg-emerald-50"}`}><item.icon size={21}/>{item.label}</button>)}</div>
+              {serviceType==="limousine"&&<div className="flex flex-wrap gap-2" aria-label="Loại hành trình">{[{label:"Một chiều",round:false},{label:"Khứ hồi",round:true}].map(x=><button key={x.label} type="button" aria-pressed={isRoundTrip===x.round} onClick={()=>{setIsRoundTrip(x.round);if(x.round){setRetSeats(outSeats);if(retDate<outDate)setRetDate(outDate);}}} className={"min-h-[44px] px-4 rounded-full border text-xs font-bold "+(isRoundTrip===x.round?"bg-emerald-100 border-emerald-500 text-emerald-950":"bg-white border-stone-200 text-stone-600")}>{x.label}</button>)}</div>}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {serviceType!=="charter"?<div className="col-span-2 grid grid-cols-[1fr_auto_1fr] items-end gap-2">
                   <div className="min-w-0"><span className="block text-xs font-bold text-stone-600 mb-1">Điểm đi</span><div className="rounded-xl border border-stone-200 min-h-[48px] px-3 flex items-center text-sm font-bold text-emerald-950">{outDirection==="HN_MC"?"Hà Nội":"Mộc Châu"}</div></div>
@@ -1467,6 +1475,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                 <label className="text-xs font-bold text-stone-600 min-w-0">Ngày đi<input required type="date" min={getTodayStr()} value={outDate} onChange={e=>{setOutDate(e.target.value);if(retDate<e.target.value)setRetDate(e.target.value);}} className="block mt-1 w-full min-h-[48px] rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950"/></label>
                 {serviceType!=="charter"?<label className="text-xs font-bold text-stone-600">Số ghế<select value={outSeats} onChange={e=>setOutSeats(Number(e.target.value))} className="block mt-1 w-full min-h-[48px] rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950">{Array.from({length:serviceType==="shared"?6:9},(_,i)=>i+1).map(n=><option key={n} value={n}>{n} ghế</option>)}</select></label>:<div className="text-xs text-stone-600 flex items-end pb-2">Chọn loại xe và nhận báo giá</div>}
               </div>
+              {serviceType==="limousine"&&isRoundTrip&&<label className="block text-xs font-bold text-stone-600">Ngày về<input required type="date" min={outDate} value={retDate} onChange={e=>setRetDate(e.target.value)} className="block mt-1 w-full min-h-[48px] rounded-xl border border-stone-200 bg-white px-3 text-sm font-bold text-emerald-950"/></label>}
               <button type="submit" className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-amber-300 hover:bg-amber-400 text-emerald-950 text-base font-black"><Search size={20}/>{serviceType==="charter"?"YÊU CẦU BÁO GIÁ":"TÌM CHUYẾN XE"}</button>
             </form>
             <div className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-xs font-bold text-stone-600"><span className="flex items-center gap-1"><Ticket size={15} className="text-emerald-700"/> Vé điện tử</span><span className="flex items-center gap-1"><Phone size={15} className="text-emerald-700"/> Hỗ trợ đặt xe</span><span className="flex items-center gap-1"><Calendar size={15} className="text-emerald-700"/> Lịch xe từ máy chủ</span></div>
@@ -1941,7 +1950,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           </div>
 
           {/* 3A: DỊCH VỤ & LƯU TRÚ (KHÔNG CÓ STK TỰ BỊA) */}
-          {activeTab === 'explore' && <Suspense fallback={<div role="status" className="p-4 text-sm">Đang tải Khám phá…</div>}><ExplorePanel ecosystem={ecosystem} managedDestinations={managedDestinations} exploreError={exploreError} serviceCat={serviceCat} setServiceCat={setServiceCat} exploreQuery={exploreQuery} setExploreQuery={setExploreQuery} exploreFilters={exploreFilters} setExploreFilters={setExploreFilters} exploreFavorites={exploreFavorites} toggleFavorite={toggleFavorite} favoriteError={favoriteError} banners={appearance.exploreBanners} zalo={customerContact.zalo} saveCatalogPlaces={saveCatalogPlaces} notify={message=>showToast('success',message)} switchTab={switchTab} handleSelectService={handleSelectService} requestService={setServiceRequest}/></Suspense>}
+          {activeTab === 'explore' && <Suspense fallback={<div role="status" className="p-4 text-sm">Đang tải Khám phá…</div>}><ExplorePanel ecosystem={ecosystem} managedDestinations={managedDestinations} exploreError={exploreError} serviceCat={serviceCat} setServiceCat={selectExploreCategory} exploreQuery={exploreQuery} setExploreQuery={setExploreQuery} exploreFilters={exploreFilters} setExploreFilters={setExploreFilters} exploreFavorites={exploreFavorites} toggleFavorite={toggleFavorite} favoriteError={favoriteError} banners={appearance.exploreBanners} zalo={customerContact.zalo} saveCatalogPlaces={saveCatalogPlaces} notify={message=>showToast('success',message)} switchTab={switchTab} handleSelectService={handleSelectService} requestService={setServiceRequest}/></Suspense>}
           {/* 3B: TRAVEL PLAN MỘC CHÂU (PASTEL MOBILE APP • THÊM/SỬA/XÓA • LƯỚI 3×3 • STORY 9:16) */}
           {activeTab === 'travel_plan' && (
             <div className="max-w-3xl mx-auto space-y-3">
