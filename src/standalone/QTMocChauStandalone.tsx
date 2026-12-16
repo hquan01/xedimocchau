@@ -7,6 +7,7 @@ const GlobalTravelSearch = lazy(() => import('../components/GlobalTravelSearch')
 import {useSiteContent} from '../lib/siteContent';
 import {publicImage} from '../lib/publicMedia';
 import {publicContact} from '../lib/siteAppearance';
+import {bannerInSeason} from '../lib/appearanceTime';
 import {BOOKING_DRAFT_KEY,sanitizeBookingDraft,isFutureTripTime,validTripDay,type BookingDraft} from '../lib/bookingDraft';
 import {PUBLIC_NAV,publicNavGroup,standaloneTabFromLocation,standaloneTabUrl} from '../lib/standaloneNavigation';
 import { auth } from '../firebase';
@@ -1489,7 +1490,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             </div>
           </section>
           {appearance.heroVisible!==false&&appearance.heroTarget&&appearance.heroTitle&&<button type="button" onClick={()=>openBannerTarget(resolveExploreBannerTarget(appearance.heroTarget!,appearance.heroTitle))} className="w-full min-h-[44px] flex items-center justify-between rounded-xl border border-emerald-100 bg-white px-3 py-2 text-xs font-bold text-emerald-900"><span>{appearance.heroAdvertising?"Quảng cáo · ":""}{appearance.heroTitle}</span><span>{appearance.heroCtaLabel||"Xem chi tiết"} →</span></button>}
-          {!!appearance.heroSlides?.some(slide=>slide.visible)&&<details onToggle={e=>setPromoOpen(e.currentTarget.open)} className="rounded-xl border border-emerald-100 bg-white p-3"><summary className="cursor-pointer text-xs font-bold text-emerald-900">Ưu đãi & thông tin nổi bật</summary>{promoOpen&&<Suspense fallback={null}><HomeBanner onTarget={openBannerTarget}/></Suspense>}</details>}
+          {!!appearance.heroSlides?.some(slide=>bannerInSeason(slide))&&<details onToggle={e=>setPromoOpen(e.currentTarget.open)} className="rounded-xl border border-emerald-100 bg-white p-3"><summary className="cursor-pointer text-xs font-bold text-emerald-900">Ưu đãi & thông tin nổi bật</summary>{promoOpen&&<Suspense fallback={null}><HomeBanner onTarget={openBannerTarget}/></Suspense>}</details>}
           <section aria-label="Đặt xe Mộc Châu" className="rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="text-base sm:text-xl font-black tracking-tight text-emerald-950">Xe Đi Mộc Châu – QT Limousine</h2><p className="text-xs sm:text-sm text-stone-600 mt-1">Hà Nội ↔ Mộc Châu · Chọn chuyến, xem giá và đặt xe.</p></div>
