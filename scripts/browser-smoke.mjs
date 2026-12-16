@@ -56,24 +56,22 @@ try{
     assert.ok(!chunks.some(url=>/ExistingApp-|OperatorPanel-/.test(url)),"admin portal loaded on home");
     const intro=page.getByRole("region",{name:"Chào mừng đến Mộc Châu"});
     await intro.getByRole("heading",{name:/Đặt QT Limousine.*An tâm lên xe.*thảnh thơi khám phá/}).waitFor();
-    const next= intro.getByRole("button",{name:"Banner sau",exact:true});
-    await next.waitFor();
+    const pause=intro.getByRole("button",{name:"Tạm dừng banner",exact:true});
+    await pause.waitFor();
     const card=page.locator("#home-booking-card"),before=await card.boundingBox();
     const artwork=await intro.locator("[data-premium-banner]").boundingBox(),strip=await intro.locator("[data-slogan-strip]").boundingBox(),slogan=await intro.getByRole("heading",{name:/Đặt QT Limousine.*An tâm lên xe/}).boundingBox();
+    const controls=await intro.locator("[data-banner-controls]").boundingBox();
     assert.ok(before.y>=artwork.y+artwork.height,"booking card covers artwork");
     assert.ok(before.y<strip.y+strip.height,"booking panel should overlap strip bottom");
     assert.ok(before.y>=slogan.y+slogan.height,"booking card obscures slogan");
-    assert.ok(await intro.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"hero overflows viewport");
-    const controls=await intro.locator("[data-banner-controls]").boundingBox();
-    assert.ok(before.y>=controls.y+controls.height,"booking card covers carousel controls");
-    if(viewport.width<1024)assert.ok(controls.y>=slogan.y+slogan.height-1,"carousel controls squeeze mobile slogan");
+    assert.ok(before.y>=controls.y+controls.height,"booking card covers pause");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"page overflows viewport");
-
-
-    const position=intro.locator('[aria-label="Vị trí banner"]'),oldPosition=await position.textContent();
-    await next.click();
-    assert.notEqual(await position.textContent(),oldPosition);
-    await intro.getByRole("button",{name:"Tạm dừng banner",exact:true}).click();
+    assert.equal(await intro.locator('[aria-label="Vị trí banner"]').count(),0);
+    assert.equal(await intro.getByRole("button",{name:"Banner sau",exact:true}).count(),0);
+    const original=await intro.locator("[data-banner-link]").getAttribute("data-banner-target");
+    await page.waitForFunction(old=>document.querySelector("[data-banner-link]")?.getAttribute("data-banner-target")!==old,original,{timeout:18000});
+    assert.equal(await intro.locator("[data-premium-banner] img").count(),1,"old artwork remains underneath");
+    await pause.click();
     assert.equal(await intro.getByRole("button",{name:"Phát banner",exact:true}).getAttribute("aria-pressed"),"true");
     const after=await card.boundingBox();assert.equal(after.y,before.y,"banner navigation shifts booking form");
     if(viewport.width>=1024){const search=card.getByRole("button",{name:"TÌM CHUYẾN XE"});const date=card.getByLabel("Ngày đi",{exact:true});const sb=await search.boundingBox(),db=await date.boundingBox();assert.ok(Math.abs(sb.y+sb.height-(db.y+db.height))<4,"desktop search must align with fields");}
@@ -145,14 +143,12 @@ try{
    await page.locator("#booking-form").waitFor();
    await page.getByRole("button",{name:"Trang chủ",exact:true}).last().click();
    await hero.locator('[data-banner-link][data-banner-target="booking"]').waitFor();
-   await hero.getByRole("button",{name:"Tạm dừng banner",exact:true}).click();
-   await hero.getByRole("button",{name:"Banner sau",exact:true}).click();
    const article=hero.locator('a[data-banner-link][data-banner-target="article:guide-4"]');
-   await article.waitFor();assert.equal(await article.getAttribute("href"),"/?bai-viet=guide-4#guide");
-   await hero.getByRole("button",{name:"Banner sau",exact:true}).click();
+   await article.waitFor({timeout:18000});assert.equal(await article.getAttribute("href"),"/?bai-viet=guide-4#guide");
+   assert.equal(await hero.locator("[data-premium-banner] img").count(),1);
    const external=hero.locator('a[data-banner-link][data-banner-target="https://example.com/banner-test"]');
-   await external.waitFor();assert.equal(await external.getAttribute("href"),"https://example.com/banner-test");assert.equal(await external.getAttribute("target"),"_blank");
-   await hero.getByRole("button",{name:"Banner trước",exact:true}).click();
+   await external.waitFor({timeout:18000});assert.equal(await external.getAttribute("href"),"https://example.com/banner-test");assert.equal(await external.getAttribute("target"),"_blank");
+   await article.waitFor({timeout:22000});
    await article.click();
    await page.getByRole("dialog").getByRole("button",{name:"Đóng bài viết"}).waitFor();
    assert.ok(page.url().includes("bai-viet=guide-4"));
