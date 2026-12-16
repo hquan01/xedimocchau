@@ -17,7 +17,7 @@ const ServiceRequestForm=lazy(()=>import('../components/ServiceOrderPanel').then
 import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
 const NotificationCenter = lazy(() => import('../components/NotificationCenter'));
 const CommunityReview = lazy(() => import('../components/CommunityReview'));
-import GuideLibrary from '../components/GuideLibrary';
+const GuideLibrary=lazy(()=>import('../components/GuideLibrary'));
 import {MAGAZINE_PATH,MAGAZINE_NAV} from '../lib/magazineNavigation.js';
 import HomeBanner from '../components/HomeBanner';
 import {exploreBannerDestination,type ExploreId} from '../lib/exploreCategories';
@@ -1497,11 +1497,11 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             </nav>
           </section>
           <div id="home-weather" className="scroll-mt-20"><Suspense fallback={<div role="status" className="rounded-2xl border bg-white p-4 text-xs text-stone-600">Đang tải dự báo thời tiết…</div>}><TravelWeatherCard/></Suspense></div>
-          <GuideLibrary onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>
+          <Suspense fallback={<p role="status" className="p-4 text-sm">Đang tải tạp chí…</p>}><GuideLibrary onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/></Suspense>
           <section className="border-t border-emerald-100 pt-4 pb-2 text-sm text-stone-600 space-y-2"><h2 className="font-bold text-emerald-950">Đồng hành cùng QT Limousine</h2><p>QT Limousine phục vụ tuyến Hà Nội – Mộc Châu và chiều ngược lại. Chọn Limousine, xe ghép hoặc gửi yêu cầu bao xe riêng; kiểm tra giá, giờ chạy và điểm đón trả trước khi xác nhận.</p><nav aria-label="Khám phá và lập lịch trình" className="flex flex-wrap gap-x-4 gap-y-2 text-emerald-800 font-medium"><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/dia-diem-ban-do">Địa điểm trên bản đồ</a><a href="/cam-nang">Cẩm nang du lịch</a><a href="/dich-vu">Dịch vụ xe</a><a href="/dia-diem-du-lich">Điểm đến</a><a href="/luu-tru">Lưu trú</a><a href="/kham-pha/destinations">Điểm đến mới</a><a href="/kham-pha/explore">Dịch vụ &amp; đối tác</a></nav></section>
         </main>
       )}
-      {activeTab==="guide"&&<GuideLibrary all openArticleId={guideArticleId} onArticleClosed={clearGuideArticle} onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>}
+      {activeTab==="guide"&&<Suspense fallback={<p role="status" className="p-4 text-sm">Đang tải tạp chí…</p>}><GuideLibrary all openArticleId={guideArticleId} onArticleClosed={clearGuideArticle} onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/></Suspense>}
 
       {/* =============================================================== */}
       {/* TAB 2: ĐẶT VÉ XE (GỌN THẺ VÉ SAU ĐẶT + STICKY BOTTOM BAR)       */}
