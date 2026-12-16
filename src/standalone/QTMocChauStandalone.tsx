@@ -7,7 +7,7 @@ const GlobalTravelSearch = lazy(() => import('../components/GlobalTravelSearch')
 import {useSiteContent} from '../lib/siteContent';
 import {publicImage} from '../lib/publicMedia';
 import {publicContact} from '../lib/siteAppearance';
-import {BOOKING_DRAFT_KEY,sanitizeBookingDraft,isFutureTripTime,type BookingDraft} from '../lib/bookingDraft';
+import {BOOKING_DRAFT_KEY,sanitizeBookingDraft,isFutureTripTime,validTripDay,type BookingDraft} from '../lib/bookingDraft';
 import {PUBLIC_NAV,publicNavGroup,standaloneTabFromLocation,standaloneTabUrl} from '../lib/standaloneNavigation';
 import { auth } from '../firebase';
 import { trackSitePageView } from '../lib/siteAnalytics';
@@ -649,7 +649,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [serviceType, setServiceType] = useState<string>(() => { const s = new URLSearchParams(window.location.search).get('service'); return window.location.hash === '#booking' && (s === 'shared' || s === 'charter') ? s : 'limousine'; });
   const [isRoundTrip, setIsRoundTrip] = useState(false);
   const [outDirection, setOutDirection] = useState<string>(() => window.location.hash === '#booking' && new URLSearchParams(window.location.search).get('direction') === 'MC_HN' ? 'MC_HN' : 'HN_MC');
-  const [outDate, setOutDate] = useState(TODAY);
+  const [outDate, setOutDate] = useState(()=>{const d=new URLSearchParams(window.location.search).get("date");return window.location.hash==="#booking"&&validTripDay(d)&&d>=TODAY?d:TODAY});
   const [outTime, setOutTime] = useState('09:00');
   const [outTimeBand, setOutTimeBand] = useState('ALL');
   const [outSeats, setOutSeats] = useState(1);
@@ -1833,8 +1833,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                   <div className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3">
                     <h2 className="text-sm font-black text-[#064E3B] border-b border-stone-100 pb-2">3. Thông tin hành khách & Xác thực</h2>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <input type="text" placeholder="Họ và tên *" value={passengerName} onChange={(e) => setPassengerName(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
-                      <input type="tel" placeholder="Số điện thoại (Zalo) *" value={passengerPhone} onChange={(e) => setPassengerPhone(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
+                      <input type="text" aria-label="Họ và tên hành khách" autoComplete="name" placeholder="Họ và tên *" value={passengerName} onChange={(e) => setPassengerName(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
+                      <input type="tel" aria-label="Số điện thoại hành khách" autoComplete="tel" inputMode="tel" placeholder="Số điện thoại (Zalo) *" value={passengerPhone} onChange={(e) => setPassengerPhone(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
                     </div>
                     {serviceType !== 'charter' && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
