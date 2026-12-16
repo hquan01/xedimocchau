@@ -72,16 +72,14 @@ try{
     await weather.getByRole("button",{name:"Thu gọn dự báo"}).click();
     assert.equal(await weather.locator("#weather-expanded").count(),0);
     const quick=page.getByRole("region",{name:"Lối vào nhanh"});
-    assert.equal(await quick.getByRole("button").count(),8);
-    const magazine=page.getByRole("region",{name:"Tạp chí du lịch",exact:true});
-    await magazine.getByRole("link",{name:"Xem tạp chí →",exact:true}).waitFor();
-    assert.equal(await magazine.getByRole("link",{name:"Xem tạp chí →",exact:true}).getAttribute("href"),"/tap-chi-du-lich");
-    const groupNav=magazine.getByRole("navigation",{name:"8 chuyên mục tạp chí"});
-    assert.equal(await groupNav.getByRole("link").count(),8);
-    for(const [name,id] of [["Ăn gì?","an-gi"],["Chơi gì?","choi-gi"],["Ở đâu?","o-dau"],["Đi bằng gì?","di-bang-gi"],["Mua gì?","mua-gi"],["Cẩm nang","cam-nang"],["Lịch trình","lich-trinh"],["Review","review"]]){
-      assert.equal(await groupNav.getByRole("link",{name,exact:true}).getAttribute("href"),"/tap-chi-du-lich#"+id);
-    }
-    assert.ok(await magazine.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+1),"magazine overflows viewport");
+    assert.equal(await quick.getByRole("button").count(),12);
+    assert.equal(await quick.getByRole("link",{name:"Tạp chí du lịch →"}).getAttribute("href"),"/tap-chi-du-lich");
+    for(const name of ["Ăn gì?","Chơi gì?","Ở đâu?","Đi bằng gì?","Mua gì?","Tra cứu vé","Bản đồ","Lịch trình","Thời tiết","Cẩm nang","Cộng đồng","Check uy tín"])assert.equal(await quick.getByRole("button",{name,exact:true}).count(),1);
+    assert.equal(await page.getByRole("region",{name:"Tạp chí du lịch",exact:true}).count(),0);
+    assert.equal(await intro.locator("#home-booking-card").count(),1,"booking must be inside the hero");
+    assert.ok(!chunks.some(url=>/GuideLibrary-/.test(url)),"home eagerly loaded article feed");
+    assert.ok(!requests.some(r=>r.path==="/api/map/content"),"home eagerly fetched catalogs");
+    assert.ok(await quick.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+1),"navigation overflows viewport");
     await page.getByRole("region",{name:"Tìm chuyến xe"}).getByRole("button",{name:"Xe ghép",exact:true}).click();
     assert.equal(await page.getByRole("region",{name:"Tìm chuyến xe"}).getByRole("button",{name:"Xe ghép",exact:true}).getAttribute("aria-pressed"),"true");
     await page.getByRole("region",{name:"Tìm chuyến xe"}).getByRole("button",{name:"Limousine",exact:true}).click();
@@ -217,6 +215,10 @@ try{
   const {ctx,page,errors,requests}=await newPage(viewport);
   try{
    await page.goto(origin+"/?explore=all#explore",{waitUntil:"domcontentloaded"});
+   const chooser=page.locator('[aria-label="Khám phá theo nhu cầu"]');await chooser.getByRole("button",{name:/Ăn gì/}).waitFor();
+   assert.equal(await page.locator("#explore-results").count(),0,"results must not be mounted until selected");
+   assert.equal(await page.getByText("Bộ lọc chi tiết",{exact:true}).count(),0);
+   await page.getByRole("searchbox",{name:"Tìm trong danh mục khám phá"}).fill("mộc châu");
    const results=page.locator("#explore-results");
    const service=results.getByRole("region",{name:"Dịch vụ và địa điểm"});
    await service.locator("article").first().waitFor();
