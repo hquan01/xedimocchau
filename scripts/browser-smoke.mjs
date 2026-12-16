@@ -111,6 +111,35 @@ try{
    }finally{await ctx.close()}
   });
  }
+ await scenario("Home round trip preserves dates and selected seats; category back and forward",async()=>{
+  const {ctx,page,errors,requests}=await newPage({width:390,height:844},true);
+  try{
+   await page.goto(origin+"/",{waitUntil:"domcontentloaded"});
+   const home=page.locator("#home-booking-card");await home.waitFor();
+   const day=new Date(Date.now()+7*36000000/10+86400000).toISOString().slice(0,10);
+   const back=new Date(Date.now()+7*36000000/10+3*86400000).toISOString().slice(0,10);
+   await home.getByRole("button",{name:"Khứ hồi",exact:true}).click();
+   await home.getByLabel("Ngày đi",{exact:true}).fill(day);
+   await home.getByLabel("Ngày về",{exact:true}).fill(back);
+   await home.getByLabel("Số ghế",{exact:true}).selectOption("3");
+   await home.getByRole("button",{name:"TÌM CHUYẾN XE"}).click();
+   const form=page.locator("#booking-form");await form.waitFor();
+   assert.ok((await form.locator('input[type="date"]').evaluateAll(els=>els.map(e=>e.value))).includes(back));
+   assert.equal(await form.locator('input[type="date"]').first().inputValue(),day);
+   await page.getByRole("button",{name:"Trang chủ",exact:true}).last().click();
+   const quick=page.getByRole("region",{name:"Lối vào nhanh"});
+   await quick.getByRole("button",{name:"Ăn gì?",exact:true}).click();
+   const results=page.locator("#explore-results");await results.getByRole("heading",{name:/Ăn gì/}).waitFor();
+   const chooser=page.locator('[aria-label="Khám phá theo nhu cầu"]');
+   await chooser.getByRole("button",{name:/Chơi gì/}).click();
+   await results.getByRole("heading",{name:/Chơi gì/}).waitFor();
+   assert.ok(page.url().includes("explore=play"));
+   await page.goBack();await results.getByRole("heading",{name:/Ăn gì/}).waitFor();
+   await page.goForward();await results.getByRole("heading",{name:/Chơi gì/}).waitFor();
+   await page.reload();await results.getByRole("heading",{name:/Chơi gì/}).waitFor();
+   assert.ok(!requests.some(r=>r.method==="POST"&&r.path.startsWith("/api/bookings/")));assert.deepEqual(errors,[]);
+  }finally{await ctx.close()}
+ });
  await scenario("Booking alternatives and unavailable seats on mobile",async()=>{
   const {ctx,page,errors,requests}=await newPage({width:390,height:844},true);
   try{
