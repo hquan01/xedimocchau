@@ -1,5 +1,5 @@
 import {createSign,createHash,randomBytes,timingSafeEqual} from "node:crypto";
-import {pageOpportunities} from "../lib/seoGrowth";
+import {pageOpportunities} from "../lib/seoGrowth.ts";
 const ROOT="https://www.googleapis.com/webmasters/v3/sites/";
 const SITEMAP="https://xedimocchau.com/sitemap.xml";
 const PT="America/Los_Angeles";
