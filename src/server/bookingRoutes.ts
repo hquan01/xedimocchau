@@ -1066,7 +1066,8 @@ function getTripDefaultCapacity(store: BookingEngineStore, op?: TripOperationCon
 export function computeTripSeatMetrics(
   store: BookingEngineStore,
   tripKey: string,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  candidates?: Booking[]
 ): {
   tripKey: string;
   capacity: number;
@@ -1083,7 +1084,7 @@ export function computeTripSeatMetrics(
   let confirmedSeats = 0;
   let heldSeats = 0;
 
-  for (const bk of Object.values(store.bookings)) {
+  for (const bk of candidates ?? Object.values(store.bookings)) {
     if (bk.type !== "limousine") continue;
     const key = buildTripKey(
       bk.travelDate || "",
@@ -1283,21 +1284,34 @@ bookingRouter.post("/locations/calculate-surcharge", async (req: Request, res: R
 });
 
 bookingRouter.get("/trips/availability", async (req: Request, res: Response) => {
-  const date = String(req.query.date || "").trim() || toVietnamDateYYYYMMDD();
-  const route = normalizeRouteLabel(String(req.query.route || "Hà Nội ➔ Mộc Châu"));
+  res.set("Cache-Control", "no-store");
+  const today = toVietnamDateYYYYMMDD();
+  const date = req.query.date === undefined ? today : req.query.date;
+  const rawRoute = req.query.route === undefined ? "HN_MC" : req.query.route;
+  const service = req.query.service === undefined ? "limousine" : req.query.service;
+  if (!validTripDay(date)) return res.status(400).json({error:"Ngày đi không hợp lệ."});
+  if (typeof rawRoute !== "string" || !["HN_MC","MC_HN","Hà Nội ➔ Mộc Châu","Mộc Châu ➔ Hà Nội","Hà Nội → Mộc Châu","Mộc Châu → Hà Nội","Hà Nội - Mộc Châu","Mộc Châu - Hà Nội","Hà Nội – Mộc Châu","Mộc Châu – Hà Nội"].includes(rawRoute.trim())) return res.status(400).json({error:"Tuyến xe không hợp lệ."});
+  if (service !== "limousine" && service !== "shared") return res.status(400).json({error:"Loại dịch vụ không hợp lệ."});
+  const route = normalizeRouteLabel(rawRoute);
   const store = loadStoreFromDisk();
   const nowMs = Date.now();
-
-  const isShared = req.query.service === "shared";
-  res.set("Cache-Control", "no-store");
+  const isShared = service === "shared";
+  // Index only this day's bookings once, rather than scanning the whole store for every departure.
+  const byTime = new Map<string, Booking[]>();
+  for (const b of Object.values(store.bookings)) {
+    if (b.type !== (isShared ? "shared_car" : "limousine") || b.travelDate !== date || normalizeRouteLabel(b.routeSelection) !== route) continue;
+    const time = b.departureTime || "07:00";
+    const list = byTime.get(time) || [];
+    list.push(b); byTime.set(time,list);
+  }
   if (isShared) {
     const trips = Array.from({length:24}, (_, hour) => {
       const time = String(hour).padStart(2,"0") + ":00";
-      const matches = Object.values(store.bookings).filter(b => b.type === "shared_car" && b.travelDate === date && b.departureTime === time && normalizeRouteLabel(b.routeSelection) === route);
+      const matches = byTime.get(time) || [];
       const confirmedSeats = matches.filter(b => ["confirmed","completed"].includes(normalizeBookingStatus(b.status,b.paymentReported))).reduce((sum,b)=>sum+Number(b.seatCount || 1),0);
       const heldSeats = matches.filter(b => !["confirmed","completed"].includes(normalizeBookingStatus(b.status,b.paymentReported)) && isHoldingSeats(b, nowMs)).reduce((sum,b)=>sum+Number(b.seatCount || 1),0);
       const remainingSeats = Math.max(0, 6 - confirmedSeats - heldSeats);
-      return {tripKey: "shared__" + buildTripKey(date,route,time),travelDate:date,routeSelection:route,departureTime:time,capacity:6,confirmedSeats,heldSeats,remainingSeats,tripStatus:remainingSeats ? "open" : "full",driverPublished:false};
+      return {tripKey: "shared__" + buildTripKey(date,route,time),travelDate:date,routeSelection:route,departureTime:time,capacity:6,confirmedSeats,heldSeats,remainingSeats,tripStatus:!isFutureTripTime(date,time,nowMs)?"departed":remainingSeats ? "open" : "full",driverPublished:false};
     });
     return res.json({date,route,trips,unitFare:resolveSharedCarPrice(date, store.sharedCarConfig),mocChauZones:store.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES,staticQrUrl:STATIC_BANK_INFO.staticQrPath});
   }
@@ -1316,7 +1330,7 @@ bookingRouter.get("/trips/availability", async (req: Request, res: Response) => 
 
   const trips = times.map((time) => {
     const tripKey = buildTripKey(date, route, time);
-    const metrics = computeTripSeatMetrics(store, tripKey, nowMs);
+    const metrics = computeTripSeatMetrics(store, tripKey, nowMs, byTime.get(time) || []);
     const vehicle = metrics.op?.vehicleId ? store.vehicles[metrics.op.vehicleId] : undefined;
     const baseItem = {
       tripKey,
@@ -1327,7 +1341,7 @@ bookingRouter.get("/trips/availability", async (req: Request, res: Response) => 
       confirmedSeats: metrics.confirmedSeats,
       heldSeats: metrics.heldSeats,
       remainingSeats: metrics.remainingSeats,
-      tripStatus: metrics.tripStatus,
+      tripStatus: metrics.tripStatus === "cancelled" || isFutureTripTime(date,time,nowMs) ? metrics.tripStatus : "departed",
       driverPublished: Boolean(metrics.op?.driverPublished),
     };
     if (metrics.op?.driverPublished) {
