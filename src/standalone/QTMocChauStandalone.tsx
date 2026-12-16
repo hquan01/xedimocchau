@@ -92,17 +92,14 @@ function PremiumHero({content,onTarget}:{content:SiteContent;onTarget:(target:st
  const active=available.find(b=>publicImage(b.imageUrl)===shown)||slide;
  return <>
  <style>{'@keyframes qtHeroFade{from{opacity:0}to{opacity:1}}@media(prefers-reduced-motion:reduce){.qt-hero-fade{animation:none!important}}'}</style>
- <div aria-hidden="true" className="absolute inset-0 -z-20 overflow-hidden bg-emerald-900">
-  {previous&&currentImage&&available.some(b=>publicImage(b.imageUrl)===previous)&&<img src={previous} alt="" className="absolute inset-0 h-full w-full object-cover"/>}
-  {(currentImage||url)&&<img key={currentImage||url} src={currentImage||url} alt="" fetchPriority="high" decoding="async" className="qt-hero-fade absolute inset-0 h-full w-full object-cover object-center" style={{animation:currentImage&&previous&&!reduced?"qtHeroFade 850ms ease both":undefined}} onError={e=>{e.currentTarget.hidden=true}}/>}
+ <div data-premium-banner className="relative isolate overflow-hidden rounded-t-2xl sm:rounded-t-[24px] bg-emerald-900 aspect-[2.18/1] sm:aspect-[2.85/1] lg:aspect-[4.35/1]">
+  {(currentImage||url)&&<img src={currentImage||url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover blur-xl opacity-50 scale-110"/>}
+  {previous&&currentImage&&available.some(b=>publicImage(b.imageUrl)===previous)&&<img src={previous} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-contain"/>}
+  {(currentImage||url)&&<img key={currentImage||url} src={currentImage||url} alt="" fetchPriority="high" decoding="async" className="qt-hero-fade absolute inset-0 h-full w-full object-contain object-center" style={{animation:currentImage&&previous&&!reduced?"qtHeroFade 850ms ease both":undefined}} onError={e=>{e.currentTarget.hidden=true}}/>}
+  {active&&<button type="button" aria-label={active.title||"Xem quảng cáo"} onClick={()=>onTarget(resolveExploreBannerTarget(active.target,active.title))} className="absolute inset-0 w-full focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-amber-300">{active.advertising&&<span className="absolute top-2 left-2 rounded bg-emerald-950/80 px-2 py-1 text-[10px] text-white">Quảng cáo</span>}</button>}
  </div>
- <div className="absolute inset-0 -z-10 bg-gradient-to-b from-emerald-950/75 via-emerald-950/30 to-emerald-950/30"/>
- <div className="text-center text-white pt-3 sm:pt-5 lg:pt-7 pb-2" style={{textShadow:"0 2px 8px #062e24"}}>
- <p className="text-[10px] sm:text-xs font-extrabold tracking-[.2em]">HÀ NỘI · MỘC CHÂU</p>
- <h2 className="mt-3 sm:mt-4 leading-tight"><span className="block text-2xl sm:text-3xl lg:text-4xl font-medium">Đặt <strong className="font-black">QT Limousine</strong></span><span className="block mt-2 text-[26px] sm:text-4xl lg:text-[46px] font-bold italic" style={{fontFamily:"Georgia, 'Times New Roman', serif"}}>An tâm lên xe, <em className="block sm:inline text-amber-300">thảnh thơi khám phá!</em></span></h2>
- </div>
- <div aria-label="Điều khiển banner" className="flex min-h-[44px] items-center justify-between gap-1 mt-2 sm:mt-7 text-white" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false)}}>
- {active&&<button type="button" onClick={()=>onTarget(resolveExploreBannerTarget(active.target,active.title))} className="min-w-0 max-w-[52%] truncate rounded-full bg-emerald-950/70 px-3 py-2 text-[11px] sm:text-xs font-bold text-white">{active.advertising?"Quảng cáo · ":""}{active.title} →</button>}
+ <div data-slogan-strip aria-label="Điều khiển banner" className="flex min-h-[72px] items-center justify-between gap-2 px-3 sm:px-5 pt-2 pb-4 sm:pb-7 text-white bg-[#075844] rounded-b-2xl sm:rounded-b-[24px]" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false)}}>
+ <h2 className="min-w-0 flex flex-col lg:flex-row lg:items-baseline lg:gap-3 leading-snug"><span className="text-xs sm:text-base font-bold">Đặt QT Limousine</span><span className="text-[13px] sm:text-lg font-bold italic" style={{fontFamily:"Georgia, 'Times New Roman', serif"}}>An tâm lên xe, <em className="text-amber-300">thảnh thơi khám phá!</em></span></h2>
  {total>1&&<div className="ml-auto flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-950/75 px-1">
  <button type="button" aria-label="Banner trước" onClick={()=>move(-1)} className="grid place-items-center w-9 h-11"><ChevronLeft size={19}/></button>
  <span aria-label="Vị trí banner" className="text-xs tabular-nums">{index%total+1}/{total}</span>
@@ -1498,9 +1495,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {activeTab==="review"&&<Suspense fallback={<div role="status" className="p-3 text-xs text-stone-500">Đang tải…</div>}><CommunityReview onHome={()=>switchTab("home")} onMap={()=>switchTab("map")}/></Suspense>}
       {activeTab === 'home' && (
         <main className="max-w-6xl mx-auto px-3 sm:px-5 pt-3 sm:pt-5 space-y-5 sm:space-y-7">
-          <section aria-label="Chào mừng đến Mộc Châu" className="relative isolate overflow-hidden rounded-2xl sm:rounded-[24px] bg-[#064e3b] px-2 py-3 sm:px-7 sm:pt-7 sm:pb-5 space-y-3 sm:space-y-4">
+          <section aria-label="Chào mừng đến Mộc Châu" className="relative isolate">
             <PremiumHero content={appearance} onTarget={openBannerTarget}/>
-          <section aria-label="Tìm chuyến xe" id="home-booking-card" className="relative mx-auto max-w-6xl rounded-xl sm:rounded-2xl bg-white p-3 sm:p-4 shadow-xl space-y-2 scroll-mt-20">
+          <section aria-label="Tìm chuyến xe" id="home-booking-card" className="relative z-10 -mt-2 sm:-mt-6 mx-1 sm:mx-7 rounded-xl sm:rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-xl space-y-2 scroll-mt-20">
             <h1 className="sr-only">Đặt xe Hà Nội – Mộc Châu</h1>
             <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(serviceType!=="limousine")setIsRoundTrip(false);else if(isRoundTrip)setRetSeats(outSeats);setOutTimeBand("ALL");setOutTime("09:00");setTripRefresh(n=>n+1);switchTab("booking");}}>
               <div className="grid grid-cols-3 gap-2">{[{id:"limousine",label:"Limousine",icon:Bus},{id:"shared",label:"Xe ghép",icon:Car},{id:"charter",label:"Bao xe riêng",icon:Car}].map(item=><button key={item.id} type="button" aria-pressed={serviceType===item.id} onClick={()=>handleSelectService(item.id)} className={`min-h-[48px] flex items-center justify-center gap-1.5 border-b-[3px] px-1 text-[11px] sm:text-sm font-extrabold transition ${serviceType===item.id?"bg-emerald-50 text-emerald-900 border-emerald-700":"bg-white text-stone-600 border-stone-100 hover:bg-emerald-50"}`}><item.icon size={17}/>{item.label}</button>)}</div>
