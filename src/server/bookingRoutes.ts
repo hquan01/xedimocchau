@@ -702,6 +702,7 @@ function validSiteCms(data:any){
  if(!safeCmsImage(data.logoUrl)||!safeCmsImage(data.heroImageUrl)||data.socialImageUrl&&!safeCmsImage(data.socialImageUrl))return false;
  if(data.exploreBanners!==undefined&&(!Array.isArray(data.exploreBanners)||data.exploreBanners.length>8||data.exploreBanners.some((b:any)=>!b||!["food","play","stay","transport","combo","shopping","guide","trust"].includes(b.id)||typeof b.visible!=="boolean"||!Number.isInteger(b.order)||b.previewLimit!==undefined&&(!Number.isInteger(b.previewLimit)||b.previewLimit<2||b.previewLimit>8)||typeof b.image!=="string"||b.image&&!safeCmsImage(b.image))||new Set(data.exploreBanners.map((b:any)=>b.id)).size!==data.exploreBanners.length))return false;
  if([...data.stories,...(data.heroSlides||[])].some((r:any)=>!r||typeof r.id!=="string"||!safeCmsImage(r.imageUrl)))return false;
+ if((data.heroSlides||[]).some((r:any)=>[r.startDate,r.endDate].some(d=>d!==undefined&&d!==""&&!validTripDay(d))||(r.startDate&&r.endDate&&r.startDate>r.endDate)))return false;
  return Buffer.byteLength(JSON.stringify(data))<=650000;
 }
 function publicCmsData(kind:string,raw:any){
