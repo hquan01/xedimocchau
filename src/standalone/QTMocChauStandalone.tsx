@@ -18,8 +18,8 @@ import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
 const NotificationCenter = lazy(() => import('../components/NotificationCenter'));
 const CommunityReview = lazy(() => import('../components/CommunityReview'));
 const GuideLibrary=lazy(()=>import('../components/GuideLibrary'));
-import {MAGAZINE_PATH,MAGAZINE_NAV} from '../lib/magazineNavigation.js';
-import HomeBanner from '../components/HomeBanner';
+import {MAGAZINE_PATH} from '../lib/magazineNavigation.js';
+const HomeBanner=lazy(()=>import('../components/HomeBanner'));
 import {exploreBannerDestination,type ExploreId} from '../lib/exploreCategories';
 const ExplorePanel=lazy(()=>import('../components/ExplorePanel'));
 import {EMPTY_EXPLORE_FILTERS,coordinates,parseFavorites,FAVORITE_KEY,mapLink} from '../lib/exploreDetails';
@@ -60,6 +60,7 @@ import {
   Star,
   Bus,
   Compass,
+  Utensils, Mountain, House, ShoppingBag,
   Ticket,
   User,
   Settings,
@@ -589,8 +590,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const restoreHistory=t=>setHiddenHistory(p=>{const n=p.filter(id=>id!==t.id);try{localStorage.setItem('qt-hidden-ticket-history',JSON.stringify(n))}catch{}return n});
   const [customers, setCustomers] = useState([]);
   const [promos, setPromos] = useState([]);
-  const {items:ecosystem,error:exploreError}=useManagedContent<ExploreItem>('explore',INITIAL_ECOSYSTEM);
-  const {items:managedDestinations}=useManagedContent('destinations',INITIAL_DESTINATIONS);
+  const {items:ecosystem,error:exploreError}=useManagedContent<ExploreItem>('explore',INITIAL_ECOSYSTEM,false,activeTab==='explore');
+  const {items:managedDestinations}=useManagedContent('destinations',INITIAL_DESTINATIONS,false,activeTab==='explore');
   const [trustPartners, setTrustPartners] = useState(saved?.trustPartners || INITIAL_TRUST_PARTNERS);
   const [zaloGroups] = useState(INITIAL_ZALO_GROUPS);
   const [readingArticle, setReadingArticle] = useState(null);
@@ -1448,12 +1449,11 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {activeTab==="review"&&<Suspense fallback={<div role="status" className="p-3 text-xs text-stone-500">Đang tải…</div>}><CommunityReview onHome={()=>switchTab("home")} onMap={()=>switchTab("map")}/></Suspense>}
       {activeTab === 'home' && (
         <main className="max-w-6xl mx-auto px-3 sm:px-5 pt-3 sm:pt-5 space-y-5 sm:space-y-7">
-          <section aria-label="Chào mừng đến Mộc Châu" className="relative overflow-hidden rounded-[26px] bg-[#064e3b] text-white p-4 sm:p-7 grid grid-cols-[minmax(0,1fr)_minmax(100px,34%)] sm:grid-cols-[minmax(0,1fr)_minmax(170px,34%)] items-center gap-3">
-            <div className="min-w-0"><p className="text-[10px] sm:text-xs font-bold tracking-wider text-emerald-100">QT LIMOUSINE · MỘC CHÂU TRAVEL</p><h2 className="font-black text-xl sm:text-4xl leading-tight mt-1">Mộc Châu,<br/>mình đi thôi!</h2><p className="text-xs sm:text-sm text-emerald-50 mt-2">Đặt xe dễ dàng, khám phá cao nguyên theo cách của bạn.</p></div>
-            <img src="/qt-journey.svg" alt="" width={320} height={174} className="w-full h-auto rounded-2xl" decoding="async"/>
-          </section>
-          <button type="button" onClick={()=>setGlobalSearchOpen(true)} className="w-full flex items-center gap-3 min-h-[50px] rounded-2xl border border-emerald-200 bg-white px-4 text-left text-sm text-stone-600 shadow-sm focus-visible:ring-2 focus-visible:ring-emerald-700"><Search size={20} className="text-emerald-800 shrink-0"/><span className="flex-1 min-w-0">Tìm xe, địa điểm, homestay, cẩm nang…</span><span className="hidden sm:inline font-bold text-emerald-800">Tìm kiếm →</span></button>
-          <section aria-label="Tìm chuyến xe" id="home-booking-card" className="rounded-[24px] border border-emerald-200 bg-white p-4 sm:p-6 shadow-sm space-y-4 scroll-mt-20">
+          <section aria-label="Chào mừng đến Mộc Châu" className="relative isolate overflow-hidden rounded-[28px] bg-[#064e3b] px-3 py-5 sm:px-8 sm:py-9 space-y-4">
+            {appearance.heroVisible!==false&&publicImage(appearance.heroImageUrl)&&<img src={publicImage(appearance.heroImageUrl)} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover" fetchPriority="high" decoding="async" onError={e=>{e.currentTarget.hidden=true}}/>}
+            <div className="absolute inset-0 -z-10 bg-gradient-to-b from-emerald-950/80 via-emerald-950/45 to-emerald-950/85"/>
+            <div className="text-center text-white space-y-2"><p className="text-[10px] sm:text-xs font-bold tracking-[.16em] text-emerald-100">QT LIMOUSINE · MỘC CHÂU TRAVEL</p><h2 className="font-black text-2xl sm:text-4xl leading-tight">Mộc Châu, mình đi thôi!</h2><p className="text-xs sm:text-sm text-white/95">Chọn chuyến xe, khám phá cao nguyên theo cách của bạn.</p></div>
+          <section aria-label="Tìm chuyến xe" id="home-booking-card" className="relative mx-auto max-w-5xl rounded-2xl bg-white p-3 sm:p-5 shadow-xl space-y-3 scroll-mt-20">
             <div><h1 className="text-xl sm:text-2xl font-black tracking-tight text-emerald-950">Đặt xe Hà Nội – Mộc Châu</h1><p className="text-sm text-stone-600 mt-1">Chọn loại xe, ngày đi và số ghế để xem chuyến phù hợp.</p></div>
             <form className="space-y-3" onSubmit={e=>{e.preventDefault();setIsRoundTrip(false);setOutTimeBand("ALL");setOutTime("09:00");setTripRefresh(n=>n+1);switchTab("booking");}}>
               <div className="grid grid-cols-3 gap-2">{[{id:"limousine",label:"Limousine",icon:Bus},{id:"shared",label:"Xe ghép",icon:User},{id:"charter",label:"Bao xe riêng",icon:ShieldCheck}].map(item=><button key={item.id} type="button" aria-pressed={serviceType===item.id} onClick={()=>handleSelectService(item.id)} className={`min-h-[64px] flex flex-col items-center justify-center gap-1 rounded-2xl border px-1.5 text-xs sm:text-sm font-extrabold transition ${serviceType===item.id?"bg-[#064E3B] text-white border-[#064E3B]":"bg-white text-emerald-950 border-emerald-100 hover:bg-emerald-50"}`}><item.icon size={21}/>{item.label}</button>)}</div>
@@ -1466,27 +1466,20 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                 <label className="text-xs font-bold text-stone-600 min-w-0">Ngày đi<input required type="date" min={getTodayStr()} value={outDate} onChange={e=>{setOutDate(e.target.value);if(retDate<e.target.value)setRetDate(e.target.value);}} className="block mt-1 w-full min-h-[48px] rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950"/></label>
                 {serviceType!=="charter"?<label className="text-xs font-bold text-stone-600">Số ghế<select value={outSeats} onChange={e=>setOutSeats(Number(e.target.value))} className="block mt-1 w-full min-h-[48px] rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950">{Array.from({length:serviceType==="shared"?6:9},(_,i)=>i+1).map(n=><option key={n} value={n}>{n} ghế</option>)}</select></label>:<div className="text-xs text-stone-600 flex items-end pb-2">Chọn loại xe và nhận báo giá</div>}
               </div>
-              <button type="submit" className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-base font-black"><Search size={20}/>{serviceType==="charter"?"YÊU CẦU BÁO GIÁ":"TÌM CHUYẾN XE"}</button>
+              <button type="submit" className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-amber-300 hover:bg-amber-400 text-emerald-950 text-base font-black"><Search size={20}/>{serviceType==="charter"?"YÊU CẦU BÁO GIÁ":"TÌM CHUYẾN XE"}</button>
             </form>
             <div className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-xs font-bold text-stone-600"><span className="flex items-center gap-1"><Ticket size={15} className="text-emerald-700"/> Vé điện tử</span><span className="flex items-center gap-1"><Phone size={15} className="text-emerald-700"/> Hỗ trợ đặt xe</span><span className="flex items-center gap-1"><Calendar size={15} className="text-emerald-700"/> Lịch xe từ máy chủ</span></div>
           </section>
+          </section>
+          <button type="button" onClick={()=>setGlobalSearchOpen(true)} className="w-full flex items-center gap-3 min-h-[50px] rounded-2xl border border-emerald-200 bg-white px-4 text-left text-sm text-stone-600 shadow-sm focus-visible:ring-2 focus-visible:ring-emerald-700"><Search size={20} className="text-emerald-800 shrink-0"/><span className="flex-1 min-w-0">Tìm xe, địa điểm, homestay, cẩm nang…</span><span className="hidden sm:inline font-bold text-emerald-800">Tìm kiếm →</span></button>
           <section aria-label="Lối vào nhanh" className="space-y-3">
-            <div className="flex items-end justify-between gap-2"><div><h2 className="text-lg sm:text-2xl font-black text-emerald-950">Bạn muốn làm gì?</h2><p className="text-xs sm:text-sm text-stone-600">Mọi thứ cho chuyến đi trong vài thao tác.</p></div></div>
-            <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-            {[{label:"Tra cứu vé",icon:Ticket,color:"bg-emerald-100 text-emerald-900",go:()=>switchTab("account")},{label:"Bản đồ",icon:MapPin,color:"bg-sky-100 text-sky-900",go:()=>switchTab("map")},{label:"Khám phá",icon:Compass,color:"bg-amber-100 text-amber-900",go:()=>switchTab("explore")},{label:"Lịch trình",icon:Calendar,color:"bg-violet-100 text-violet-900",go:()=>switchTab("travel_plan")},{label:"Thời tiết",icon:Sun,color:"bg-orange-100 text-orange-900",go:()=>document.getElementById("home-weather")?.scrollIntoView({block:"start"})},{label:"Cẩm nang",icon:Star,color:"bg-lime-100 text-lime-900",go:()=>switchTab("guide")},{label:"Cộng đồng",icon:MessageCircle,color:"bg-rose-100 text-rose-900",go:()=>switchTab("review")},{label:"Check uy tín",icon:ShieldCheck,color:"bg-teal-100 text-teal-900",go:()=>switchTab("trust_check")}].map(item=><button key={item.label} type="button" onClick={item.go} className="flex min-w-0 flex-col items-center justify-start gap-2 min-h-[86px] text-center rounded-2xl border border-stone-100 bg-white px-1 py-2.5 hover:border-emerald-300 focus-visible:ring-2 focus-visible:ring-emerald-700"><span className={"w-10 h-10 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center "+item.color}><item.icon size={22}/></span><span className="text-[11px] sm:text-xs font-bold text-stone-800 leading-tight break-words">{item.label}</span></button>)}
+            <div className="flex items-center justify-between gap-2"><div><h2 className="text-lg sm:text-2xl font-black text-emerald-950">Khám phá & tiện ích</h2><p className="text-xs sm:text-sm text-stone-600">Chọn nhu cầu của bạn.</p></div><a href={MAGAZINE_PATH} className="shrink-0 min-h-[44px] inline-flex items-center text-xs font-bold text-emerald-800">Tạp chí du lịch →</a></div>
+            <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-1.5 sm:gap-2">
+            {[{label:"Ăn gì?",icon:Utensils,color:"bg-orange-100 text-orange-900",go:()=>openBannerTarget("explore_food")},{label:"Chơi gì?",icon:Mountain,color:"bg-emerald-100 text-emerald-900",go:()=>openBannerTarget("explore_play")},{label:"Ở đâu?",icon:House,color:"bg-amber-100 text-amber-900",go:()=>openBannerTarget("explore_stay")},{label:"Đi bằng gì?",icon:Bus,color:"bg-sky-100 text-sky-900",go:()=>openBannerTarget("explore_transport")},{label:"Mua gì?",icon:ShoppingBag,color:"bg-rose-100 text-rose-900",go:()=>openBannerTarget("explore_shopping")},{label:"Tra cứu vé",icon:Ticket,color:"bg-emerald-100 text-emerald-900",go:()=>switchTab("account")},{label:"Bản đồ",icon:MapPin,color:"bg-sky-100 text-sky-900",go:()=>switchTab("map")},{label:"Lịch trình",icon:Calendar,color:"bg-violet-100 text-violet-900",go:()=>switchTab("travel_plan")},{label:"Thời tiết",icon:Sun,color:"bg-orange-100 text-orange-900",go:()=>document.getElementById("home-weather")?.scrollIntoView({block:"start"})},{label:"Cẩm nang",icon:Star,color:"bg-lime-100 text-lime-900",go:()=>switchTab("guide")},{label:"Cộng đồng",icon:MessageCircle,color:"bg-rose-100 text-rose-900",go:()=>switchTab("review")},{label:"Check uy tín",icon:ShieldCheck,color:"bg-teal-100 text-teal-900",go:()=>switchTab("trust_check")}].map(item=><button key={item.label} type="button" onClick={item.go} className="flex min-w-0 flex-col items-center justify-start gap-1.5 min-h-[72px] text-center rounded-xl border border-stone-100 bg-white px-1 py-2 hover:border-emerald-300 focus-visible:ring-2 focus-visible:ring-emerald-700"><span className={"w-9 h-9 rounded-xl grid place-items-center "+item.color}><item.icon size={19}/></span><span className="text-[11px] sm:text-xs font-bold text-stone-800 leading-tight break-words">{item.label}</span></button>)}
             </div>
           </section>
-          <section aria-label="Tạp chí du lịch" className="rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-sm space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0"><h2 className="font-black text-lg sm:text-xl text-emerald-950">Tạp chí du lịch Mộc Châu</h2><p className="text-xs text-stone-600 mt-1">Tìm thông tin theo nhu cầu chuyến đi.</p></div>
-              <a href={MAGAZINE_PATH} className="shrink-0 min-h-[44px] inline-flex items-center text-xs font-bold text-emerald-800 underline">Xem tạp chí →</a>
-            </div>
-            <nav aria-label="8 chuyên mục tạp chí" className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
-              {MAGAZINE_NAV.map(([id,title])=><a key={id} href={MAGAZINE_PATH+"#"+id} className="min-w-0 min-h-[48px] flex items-center justify-center text-center text-xs sm:text-sm font-bold leading-tight rounded-xl border border-emerald-100 bg-emerald-50/60 px-1.5 py-2 text-emerald-950 hover:bg-emerald-100 focus-visible:ring-2 focus-visible:ring-emerald-700">{title}</a>)}
-            </nav>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-emerald-800"><a href="/moc-chau-hom-nay" className="min-h-[44px] inline-flex items-center">Mộc Châu hôm nay</a><a href="/lap-lich-trinh-moc-chau" className="min-h-[44px] inline-flex items-center">Tính chi phí chuyến đi</a></div>
-          </section>
-          <HomeBanner onTarget={openBannerTarget}/>
+          {appearance.heroVisible!==false&&appearance.heroTarget&&appearance.heroTitle&&<button type="button" onClick={()=>openBannerTarget(appearance.heroTarget!)} className="w-full min-h-[44px] flex items-center justify-between rounded-xl border border-emerald-100 bg-white px-3 py-2 text-xs font-bold text-emerald-900"><span>{appearance.heroAdvertising?"Quảng cáo · ":""}{appearance.heroTitle}</span><span>{appearance.heroCtaLabel||"Xem chi tiết"} →</span></button>}
+          {!!appearance.heroSlides?.some(slide=>slide.visible)&&<details className="rounded-xl border border-emerald-100 bg-white p-3"><summary className="cursor-pointer text-xs font-bold text-emerald-900">Ưu đãi & thông tin nổi bật</summary><Suspense fallback={null}><HomeBanner onTarget={openBannerTarget}/></Suspense></details>}
           <section aria-label="Đặt xe Mộc Châu" className="rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="text-base sm:text-xl font-black tracking-tight text-emerald-950">Xe Đi Mộc Châu – QT Limousine</h2><p className="text-xs sm:text-sm text-stone-600 mt-1">Hà Nội ↔ Mộc Châu · Chọn chuyến, xem giá và đặt xe.</p></div>
@@ -1497,7 +1490,6 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             </nav>
           </section>
           <div id="home-weather" className="scroll-mt-20"><Suspense fallback={<div role="status" className="rounded-2xl border bg-white p-4 text-xs text-stone-600">Đang tải dự báo thời tiết…</div>}><TravelWeatherCard/></Suspense></div>
-          <Suspense fallback={<p role="status" className="p-4 text-sm">Đang tải tạp chí…</p>}><GuideLibrary onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/></Suspense>
           <section className="border-t border-emerald-100 pt-4 pb-2 text-sm text-stone-600 space-y-2"><h2 className="font-bold text-emerald-950">Đồng hành cùng QT Limousine</h2><p>QT Limousine phục vụ tuyến Hà Nội – Mộc Châu và chiều ngược lại. Chọn Limousine, xe ghép hoặc gửi yêu cầu bao xe riêng; kiểm tra giá, giờ chạy và điểm đón trả trước khi xác nhận.</p><nav aria-label="Khám phá và lập lịch trình" className="flex flex-wrap gap-x-4 gap-y-2 text-emerald-800 font-medium"><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/dia-diem-ban-do">Địa điểm trên bản đồ</a><a href="/cam-nang">Cẩm nang du lịch</a><a href="/dich-vu">Dịch vụ xe</a><a href="/dia-diem-du-lich">Điểm đến</a><a href="/luu-tru">Lưu trú</a><a href="/kham-pha/destinations">Điểm đến mới</a><a href="/kham-pha/explore">Dịch vụ &amp; đối tác</a></nav></section>
         </main>
       )}
