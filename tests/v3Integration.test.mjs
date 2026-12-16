@@ -117,3 +117,9 @@ test("content analytics requires admin and excludes hidden or fabricated counts"
  if(r.status===503){assert.match((await r.json()).error,/đồng bộ|báo cáo/);return;}
  assert.equal(r.status,200);const report=await r.json();assert.equal(report.totals.view,4);assert.equal(report.totals.booking_click,1);assert.equal(report.periodDays,7);assert.doesNotMatch(JSON.stringify(report),/PRIVATE_REPORT_TEST|PRIVATE_FINGERPRINT_TEST|99999/);
 });
+
+test("public article booking CTA has bounded article identity and external event script",async()=>{
+ resetStoreForTest();
+ await withStoreLock(s=>{s.managedTravel={articles:{cta_test:{id:"cta_test",title:"Bài kiểm thử CTA",content:["Nội dung"],isPublished:true}}};});
+ const r=await get("/map/seo-article/cta_test");assert.equal(r.status,200);const html=await r.text();assert.match(html,/href="\/#booking" data-seo-booking-article="cta_test"/);assert.match(html,/src="\/seo-article-engagement.js"/);
+});

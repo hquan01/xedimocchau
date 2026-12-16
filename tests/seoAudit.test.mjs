@@ -114,3 +114,5 @@ test("new ID must not shadow a previously reserved canonical URL",()=>{
 });
 
 import "./contentPerformance.test.mjs";
+
+import "./seoArticleEngagement.test.mjs";
