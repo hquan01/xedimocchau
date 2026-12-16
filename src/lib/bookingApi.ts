@@ -212,17 +212,24 @@ export interface CreateBookingResponse {
 
 // Keep only the pending request in memory, never in localStorage. Retrying the
 // identical payload after an ambiguous network failure reuses the same key.
-const pendingBookingCreates=new Map<string,{body:string;key:string}>();
+const pendingBookingCreates=new Map<string,{body:string;signature:string;key:string}>();
 async function retryableBookingCreate<T>(url:string,payload:unknown):Promise<T>{
  const attribution=initialMarketingAttribution||captureMarketingAttribution();
- const body=JSON.stringify(attribution?{...(payload as object),marketingAttribution:attribution}:payload);
+ const original=attribution?{...(payload as object),marketingAttribution:attribution}:payload;
+ const signature=JSON.stringify(original);
  let pending=pendingBookingCreates.get(url);
- if(!pending||pending.body!==body){
-  const bytes=new Uint8Array(32);globalThis.crypto.getRandomValues(bytes);
-  pending={body,key:Date.now()+"."+Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")};
-  pendingBookingCreates.set(url,pending);
+ if(!pending||pending.signature!==signature){
+  let contentArticleId:string|null=null;
+  try{contentArticleId=(await import("./contentAttribution.js")).browserContentArticleId();}catch{}
+  pending=pendingBookingCreates.get(url);
+  if(!pending||pending.signature!==signature){
+   const body=JSON.stringify(contentArticleId?{...(original as object),contentArticleId}:original);
+   const bytes=new Uint8Array(32);globalThis.crypto.getRandomValues(bytes);
+   pending={body,signature,key:Date.now()+"."+Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")};
+   pendingBookingCreates.set(url,pending);
+  }
  }
- const response=await apiJson<T>(url,{method:"POST",body,headers:{"Idempotency-Key":pending.key}});
+ const response=await apiJson<T>(url,{method:"POST",body:pending.body,headers:{"Idempotency-Key":pending.key}});
  if(pendingBookingCreates.get(url)===pending)pendingBookingCreates.delete(url);
  return response;
 }
@@ -957,9 +964,9 @@ export type VerifiedBackupInfo={id:string;verified:boolean;bytes:number;sha256:s
 export function fetchVerifiedBackupsApi(){return apiJson<{snapshots:VerifiedBackupInfo[];checkedDays:string[];readOnly:boolean}>("/api/admin/verified-backups",{},true);}
 export function createVerifiedBackupApi(){return apiJson<{snapshot:VerifiedBackupInfo}>("/api/admin/verified-backups",{method:"POST",body:JSON.stringify({confirm:true})},true);}
 
-export function fetchCampaignReportApi(days:7|30|90){return apiJson<ReturnType<typeof import("./marketingAttribution").campaignSummary>>("/api/admin/marketing/campaigns?days="+days,{},true);}
+export function fetchCampaignReportApi(days:7|30|90){return apiJson<ReturnType<typeof import("./marketingAttribution").campaignSummary>&{sources:ReturnType<typeof import("./contentAttribution.js").sourceTotals>}>("/api/admin/marketing/campaigns?days="+days,{},true);}
 
-export function fetchContentPerformanceApi(days:7|30){return apiJson<ReturnType<typeof import("./contentPerformance.js").contentPerformance>>("/api/admin/analytics/content?days="+days,{},true);}
+export function fetchContentPerformanceApi(days:7|30){return apiJson<ReturnType<typeof import("./contentPerformance.js").contentPerformance>&{linked:ReturnType<typeof import("./contentAttribution.js").articleBookingSummary>}>("/api/admin/analytics/content?days="+days,{},true);}
 export function fetchBusinessAnalyticsApi(days:7|30|90){return apiJson<ReturnType<typeof import("./businessAnalytics").businessAnalytics>>("/api/admin/analytics/business?days="+days,{},true);}
 
 export type SearchConsoleReport=Awaited<ReturnType<typeof import("../server/searchConsole").getSearchConsoleReport>>|{enabled:false;reason:string};

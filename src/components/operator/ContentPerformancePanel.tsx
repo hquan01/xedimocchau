@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from "react";
 import {fetchContentPerformanceApi} from "../../lib/bookingApi";
+import {contentReviewHint} from "../../lib/contentAttribution.js";
 type Report=Awaited<ReturnType<typeof fetchContentPerformanceApi>>;
 export default function ContentPerformancePanel(){
  const [days,setDays]=useState<7|30>(7),[report,setReport]=useState<Report|null>(null),[error,setError]=useState(""),[revision,setRevision]=useState(0);
@@ -10,7 +11,8 @@ export default function ContentPerformancePanel(){
  <p className="text-xs text-stone-600">{report.start} – {report.end} (UTC) · {report.items.length} bài đang công khai · {report.articlesWithEvents} bài có tương tác ghi nhận.</p>
  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">{([["view","Lượt đọc ghi nhận"],["like","Thích"],["save","Lưu"],["share","Chia sẻ"],["booking_click","Bấm đặt xe"]] as const).map(([key,label])=><div key={key} className="rounded-xl border bg-stone-50 p-3"><p className="text-xs text-stone-600">{label}</p><b className="text-lg text-emerald-950">{report.totals[key].toLocaleString("vi-VN")}</b></div>)}</div>
  <p className="text-xs text-stone-600">Ghi nhận tương tác trong cẩm nang ứng dụng và lượt bấm nút đặt xe chính trên bài SEO (từ khi bật). Lượt xem trang SEO theo Vercel Web Analytics là chỉ số riêng. Bấm đặt xe không đồng nghĩa đã đặt vé thành công. Không tính tỷ lệ chuyển đổi từ các bộ đếm độc lập; số 0 chỉ là chưa có sự kiện được lưu trong kỳ.</p>
- <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr>{["Bài viết","Đọc","Thích","Lưu","Chia sẻ","Bấm đặt xe"].map(h=><th key={h} className="p-2 border-b text-left">{h}</th>)}</tr></thead><tbody>{report.items.map(r=><tr key={r.id} className="border-b"><td className="p-2 min-w-[180px]">{r.title}<span className="block text-stone-500">{r.category}</span></td>{[r.view,r.like,r.save,r.share,r.booking_click].map((n,i)=><td key={i} className="p-2">{n.toLocaleString("vi-VN")}</td>)}</tr>)}</tbody></table></div>
+ <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr>{["Bài viết","Đọc","Thích","Lưu","Chia sẻ","Bấm đặt xe","Mã vé gắn bài","Xác nhận/hoàn tất","Gợi ý rà soát"].map(h=><th key={h} className="p-2 border-b text-left">{h}</th>)}</tr></thead><tbody>{report.items.map(r=><tr key={r.id} className="border-b"><td className="p-2 min-w-[180px]">{r.title}<span className="block text-stone-500">{r.category}</span></td>{[r.view,r.like,r.save,r.share,r.booking_click].map((n,i)=><td key={i} className="p-2">{n.toLocaleString("vi-VN")}</td>)}<td className="p-2">{report.linked?.byArticle[r.id]?.issued??"—"}</td><td className="p-2">{report.linked?.byArticle[r.id]?.confirmed??"—"}</td><td className="p-2 min-w-[180px]">{contentReviewHint(r)}</td></tr>)}</tbody></table></div>
+ <p className="text-xs text-stone-600">Mã vé gắn bài dựa trên nút đặt xe chính ở bài SEO trong cùng phiên, tối đa 30 phút; không chứng minh quan hệ nhân quả. Khứ hồi tính từng mã vé. Không hồi tố vé cũ. {report.linked?report.linked.matched+" bản ghi có liên kết bài công khai; "+report.linked.unlinked+" bản ghi online không đối chiếu được.":""}</p>
  <p className="text-xs text-stone-500">{report.excludedDailyRows} dòng thống kê thuộc bài không còn công khai hoặc không đối chiếu được đã loại khỏi báo cáo.</p>
  </>}
  </section>

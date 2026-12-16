@@ -14,6 +14,7 @@ import {SEO_ARTICLE_SLUGS,articleSeoFields,conflictingArticlePath} from "../lib/
 import {renderArticleStory} from "../lib/articleStoryHtml";
 import {articleMedia} from "../lib/articleMedia";
 import {contentPerformance} from "../lib/contentPerformance.js";
+import {normalizeContentArticleId,articleBookingSummary,sourceTotals} from "../lib/contentAttribution.js";
 import {MAGAZINE_PATH,magazineCollections} from "../lib/editorialMagazine.js";
 import {collectArticleReferences} from "../lib/articleReferences.js";
 import {publicManagedRows} from "../lib/managedVisibility";
@@ -1619,7 +1620,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
           userId: authUser?.uid || resolveVerifiedGuestOwner(store,passengerPhone),
           type: "limousine",
           bookingChannel: "online",
-          ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}),
+          ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}), ...(normalizeContentArticleId(req.body?.contentArticleId)?{contentArticleId:normalizeContentArticleId(req.body?.contentArticleId)!}:{}),
           bookingDate: nowIso,
           travelDate: leg.payload.travelDate,
           departureTime: leg.payload.departureTime,
@@ -1768,7 +1769,7 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
       const id = `sh_${now}_${randomBytes(4).toString("hex")}`;
       if(walletVoucher){walletVoucher.status="used";walletVoucher.bookingId=id;}
       const booking: Booking = {
-        id, ticketCode: generateNextTicketCode(store, now), type: "shared_car", bookingChannel:"online", ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}),
+        id, ticketCode: generateNextTicketCode(store, now), type: "shared_car", bookingChannel:"online", ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}), ...(normalizeContentArticleId(req.body?.contentArticleId)?{contentArticleId:normalizeContentArticleId(req.body?.contentArticleId)!}:{}),
         userId: authUser?.uid || resolveVerifiedGuestOwner(store,phone), bookingDate: new Date(now).toISOString(),
         travelDate: date, departureTime: time, routeSelection: route, passengerName: name,
         passengerPhone: phone, passengerEmail: "", pickupPoint: pickup, dropoffPoint: dropoff,
@@ -2132,7 +2133,7 @@ bookingRouter.post("/bookings/charter-request", async (req: Request, res: Respon
       const requestCode = `YC${toVietnamDateYYYYMMDD(nowMs).replace(/-/g, "")}${randomBytes(2).toString("hex").toUpperCase()}`;
       const seats = /limousine/i.test(charterVehicle)?11:Number((charterVehicle.match(/(16|11|9|7|4)/) || [])[1] || 4);
       const bk: Booking = {
-        id, charterRequestCode: requestCode, type: "private_charter", bookingChannel:"online", ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}), bookingDate: nowIso,
+        id, charterRequestCode: requestCode, type: "private_charter", bookingChannel:"online", ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}), ...(normalizeContentArticleId(req.body?.contentArticleId)?{contentArticleId:normalizeContentArticleId(req.body?.contentArticleId)!}:{}), bookingDate: nowIso,
         travelDate, departureTime, routeSelection: "CUSTOM",
         passengerName: passengerName.trim(), passengerPhone: normalizePhoneKey(passengerPhone),
         passengerEmail: "", pickupPoint: pickupPoint.trim(), dropoffPoint: dropoffPoint.trim(),
@@ -3004,7 +3005,9 @@ bookingRouter.get("/admin/analytics/content",async(req,res)=>{
   const catalog=await seoArticles(req);
   if(!catalog.complete)return res.status(503).json({error:"Chưa đồng bộ đầy đủ danh mục bài viết."});
   const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
-  return res.json(contentPerformance(catalog.articles,store.managedTravel?.articleMetrics||{},days));
+  const report=contentPerformance(catalog.articles,store.managedTravel?.articleMetrics||{},days);
+  const linked=articleBookingSummary(catalog.articles,Object.values(store.bookings),report.start,report.end);
+  return res.json({...report,linked});
  }catch{return res.status(503).json({error:"Chưa tải được báo cáo nội dung."});}
 });
 bookingRouter.get("/map/article-metrics",(req,res)=>{
@@ -4395,7 +4398,8 @@ bookingRouter.get("/admin/marketing/campaigns",async(req:Request,res:Response)=>
  const days=Number(req.query.days);if(![7,30,90].includes(days))return res.status(400).json({error:"Khoảng thời gian không hợp lệ."});
  const store=loadStoreFromDisk();
  res.set("Cache-Control","private, no-store");
- return res.json(campaignSummary(Object.values(store.bookings),store.transactions,days));
+ const report=campaignSummary(Object.values(store.bookings),store.transactions,days);
+ return res.json({...report,sources:sourceTotals(report.groups)});
 });
 bookingRouter.get("/admin/finance/report", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);

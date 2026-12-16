@@ -15,7 +15,7 @@ if(typeof document!=="undefined"){
   if(!e.isTrusted)return;
   const articleId=link.getAttribute("data-seo-booking-article");
   if(!bookingClickAllowed({host:location.hostname,path:location.pathname,articleId,privacy:navigator.globalPrivacyControl===true||navigator.doNotTrack==="1"||window.doNotTrack==="1",visible:document.visibilityState==="visible"}))return;
-  let storage;try{storage=window.sessionStorage;}catch{}
+  let storage;try{storage=window.sessionStorage;storage.setItem("qt-content-cta-v1",JSON.stringify({id:articleId,at:Date.now()}));}catch{}
   recordBookingClick(articleId,storage,body=>{
    if(navigator.sendBeacon&&navigator.sendBeacon("/api/map/article-metrics",new Blob([body],{type:"application/json"})))return true;
    void fetch("/api/map/article-metrics",{method:"POST",headers:{"Content-Type":"application/json"},body,keepalive:true}).catch(()=>{});
