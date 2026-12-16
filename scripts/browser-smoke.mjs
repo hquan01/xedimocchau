@@ -55,7 +55,18 @@ try{
     await page.getByRole("heading",{name:"Đặt xe Hà Nội – Mộc Châu"}).waitFor({timeout:20000});
     assert.ok(!chunks.some(url=>/ExistingApp-|OperatorPanel-/.test(url)),"admin portal loaded on home");
     const intro=page.getByRole("region",{name:"Chào mừng đến Mộc Châu"});
-    await intro.getByRole("heading",{name:"Mộc Châu, mình đi thôi!"}).waitFor();
+    await intro.getByRole("heading",{name:/Đặt QT Limousine.*An tâm lên xe.*thảnh thơi khám phá/}).waitFor();
+    const next= intro.getByRole("button",{name:"Banner sau",exact:true});
+    await next.waitFor();
+    const card=page.locator("#home-booking-card"),before=await card.boundingBox();
+    const position=intro.locator('[aria-label="Vị trí banner"]'),oldPosition=await position.textContent();
+    await next.click();
+    assert.notEqual(await position.textContent(),oldPosition);
+    await intro.getByRole("button",{name:"Tạm dừng banner",exact:true}).click();
+    assert.equal(await intro.getByRole("button",{name:"Phát banner",exact:true}).getAttribute("aria-pressed"),"true");
+    const after=await card.boundingBox();assert.equal(after.y,before.y,"banner navigation shifts booking form");
+    if(viewport.width>=1024){const search=card.getByRole("button",{name:"TÌM CHUYẾN XE"});const date=card.getByLabel("Ngày đi",{exact:true});const sb=await search.boundingBox(),db=await date.boundingBox();assert.ok(Math.abs(sb.y+sb.height-(db.y+db.height))<4,"desktop search must align with fields");}
+    
     assert.equal(await page.locator("[data-journey-loading]").count(),0,"loader must disappear when app is ready");
     const weather=page.getByRole("region",{name:"Thời tiết và săn mây Mộc Châu"});
     await weather.getByText("25°C",{exact:true}).waitFor({timeout:10000});
