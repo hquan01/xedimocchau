@@ -212,6 +212,41 @@ try{
    assert.deepEqual(errors,[]);
   }finally{await ctx.close()}
  });
+ for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+ await scenario("Explore compact list, detail disclosure and independent reveal "+viewport.width,async()=>{
+  const {ctx,page,errors,requests}=await newPage(viewport);
+  try{
+   await page.goto(origin+"/?explore=all#explore",{waitUntil:"domcontentloaded"});
+   const results=page.locator("#explore-results");
+   const service=results.getByRole("region",{name:"Dịch vụ và địa điểm"});
+   await service.locator("article").first().waitFor();
+   const initial=await service.locator("article").count();
+   assert.ok(initial>0&&initial<=4,"default service preview exceeds four cards");
+   const destinations=results.getByRole("region",{name:"Điểm tham quan và check-in"});
+   assert.ok(await destinations.locator("article").count()<=6,"default destination preview exceeds six cards");
+   const card=service.locator("article").first(),details=card.locator("details");
+   assert.equal(await details.getAttribute("open"),null);
+   assert.ok(await card.locator("p.line-clamp-2").count()===1);
+   await details.locator("summary").click();
+   assert.equal(await details.evaluate(el=>el.open),true);
+   await card.getByRole("button",{name:"Hỏi đặt dịch vụ"}).waitFor();
+   await details.locator("summary").click();
+   assert.equal(await details.evaluate(el=>el.open),false);
+   const show=service.getByRole("button",{name:/Xem tất cả dịch vụ/});
+   if(await show.count()){
+    const destinationCount=await destinations.locator("article").count();
+    await show.click();
+    assert.ok(await service.locator("article").count()>initial);
+    assert.equal(await destinations.locator("article").count(),destinationCount);
+    await service.getByRole("button",{name:"Thu gọn dịch vụ"}).click();
+    assert.equal(await service.locator("article").count(),initial);
+   }
+   assert.ok(await results.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"catalog overflows viewport");
+   assert.ok(!requests.some(r=>r.method==="POST"&&r.path.startsWith("/api/bookings/")));
+   assert.deepEqual(errors,[]);
+  }finally{await ctx.close()}
+ });
+ }
  await scenario("Explore 5.5 category entry, local favorites and catalog handoff",async()=>{
   const {ctx,page,errors,requests}=await newPage({width:390,height:844});
   try{
