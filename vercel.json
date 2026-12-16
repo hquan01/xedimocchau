@@ -529,5 +529,10 @@
         }
       ]
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "mocchau-v6-combined-ci-20261216": false
+    }
+  }
 }
