@@ -143,12 +143,31 @@ try{
    await page.locator("#booking-form").waitFor();
    await page.getByRole("button",{name:"Trang chủ",exact:true}).last().click();
    await hero.locator('[data-banner-link][data-banner-target="booking"]').waitFor();
+   await hero.getByRole("button",{name:"Tạm dừng banner",exact:true}).click();
+   const artwork=hero.locator("[data-premium-banner]");
+   const gesture=async(direction)=>{
+    const b=await artwork.boundingBox(),y=b.y+b.height/2,x=b.x+b.width/2,dx=Math.min(85,b.width/4)*direction;
+    if(viewport.width<400){
+     // Chromium CDP touch events exercise native pointer/touch behavior.
+     const session=await ctx.newCDPSession(page);
+     await session.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x,y}]});
+     for(let n=1;n<=5;n++)await session.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:x+dx*n/5,y}]});
+     await session.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+     await session.detach();
+    }else{
+     await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx,y,{steps:6});await page.mouse.up();
+    }
+   };
+   await gesture(-1);
    const article=hero.locator('a[data-banner-link][data-banner-target="article:guide-4"]');
-   await article.waitFor({timeout:18000});assert.equal(await article.getAttribute("href"),"/?bai-viet=guide-4#guide");
+   await article.waitFor({timeout:4000});assert.equal(await article.getAttribute("href"),"/?bai-viet=guide-4#guide");
    assert.equal(await hero.locator("[data-premium-banner] img").count(),1);
+   assert.equal(await page.getByRole("dialog").count(),0,"swipe opened article");
+   await gesture(-1);
    const external=hero.locator('a[data-banner-link][data-banner-target="https://example.com/banner-test"]');
-   await external.waitFor({timeout:18000});assert.equal(await external.getAttribute("href"),"https://example.com/banner-test");assert.equal(await external.getAttribute("target"),"_blank");
-   await article.waitFor({timeout:22000});
+   await external.waitFor({timeout:4000});assert.equal(await external.getAttribute("href"),"https://example.com/banner-test");assert.equal(await external.getAttribute("target"),"_blank");
+   assert.equal(ctx.pages().length,1,"drag opened external link");
+   await gesture(1);await article.waitFor({timeout:4000});
    await article.click();
    await page.getByRole("dialog").getByRole("button",{name:"Đóng bài viết"}).waitFor();
    assert.ok(page.url().includes("bai-viet=guide-4"));
