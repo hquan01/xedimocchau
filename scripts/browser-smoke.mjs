@@ -59,6 +59,12 @@ try{
     const next= intro.getByRole("button",{name:"Banner sau",exact:true});
     await next.waitFor();
     const card=page.locator("#home-booking-card"),before=await card.boundingBox();
+    const artwork=await intro.locator("[data-premium-banner]").boundingBox(),strip=await intro.locator("[data-slogan-strip]").boundingBox(),slogan=await intro.getByRole("heading",{name:/Đặt QT Limousine.*An tâm lên xe/}).boundingBox();
+    assert.ok(before.y>=artwork.y+artwork.height,"booking card covers artwork");
+    assert.ok(before.y<strip.y+strip.height,"booking panel should overlap strip bottom");
+    assert.ok(before.y>=slogan.y+slogan.height,"booking card obscures slogan");
+    assert.ok(await intro.evaluate(el=>el.scrollWidth<=el.clientWidth+1),"hero overflows viewport");
+
     const position=intro.locator('[aria-label="Vị trí banner"]'),oldPosition=await position.textContent();
     await next.click();
     assert.notEqual(await position.textContent(),oldPosition);
