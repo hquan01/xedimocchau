@@ -137,3 +137,17 @@ test("new-only draft import is authenticated and preflight does not change data"
  assert.deepEqual((await get("/map/content?kind=articles").then(r=>r.json())).items,[{id:"import-test",isDeleted:true}]);
  assert.equal((await post("/admin/travel-content",{...payload,previewOnly:false},cookie)).status,409);
 });
+
+test("public availability rejects malformed values and marks past departures without changing bookings",async()=>{
+ resetStoreForTest();
+ const day=new Date(Date.now()+8*86400000).toISOString().slice(0,10);
+ for(const query of ["date=invalid","date=2027-02-30","date="+day+"&route=INVALID","date="+day+"&service=INVALID","date="+day+"&date="+day]){
+  const response=await get("/trips/availability?"+query);assert.equal(response.status,400,query);
+ }
+ for(const service of ["limousine","shared"]){
+  const past=await get("/trips/availability?date=2020-01-01&route=HN_MC&service="+service);
+  assert.equal(past.status,200);const data=await past.json();assert.ok(data.trips.length);assert.ok(data.trips.every(t=>t.tripStatus==="departed"||t.tripStatus==="cancelled"));
+  const next=await get("/trips/availability?date="+day+"&route=MC_HN&service="+service);assert.equal(next.status,200);const nextData=await next.json();assert.equal(nextData.route,"Mộc Châu ➔ Hà Nội");assert.ok(nextData.trips.some(t=>t.tripStatus==="open"));
+ }
+ assert.equal(await withStoreLock(s=>Object.keys(s.bookings).length),0);
+});
