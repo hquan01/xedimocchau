@@ -5,7 +5,7 @@ import {MAP_TRIP_STORAGE,mapSelectedIds,publicMapPlaces,appendPlanPlaces,tripBoo
 const PlanLocalPhoto=lazy(()=>import('../components/PlanLocalPhoto'));
 const GlobalTravelSearch = lazy(() => import('../components/GlobalTravelSearch'));
 import {useSiteContent,type SiteContent} from '../lib/siteContent';
-import {publicImage} from '../lib/publicMedia';
+import {publicImage,validBannerTarget} from '../lib/publicMedia';
 import {publicContact} from '../lib/siteAppearance';
 import {bannerInSeason} from '../lib/appearanceTime';
 import {BOOKING_DRAFT_KEY,sanitizeBookingDraft,isFutureTripTime,validTripDay,type BookingDraft} from '../lib/bookingDraft';
@@ -76,35 +76,42 @@ import {
 function PremiumHero({content,onTarget}:{content:SiteContent;onTarget:(target:string)=>void}){
  const slides=useMemo(()=>{
   const first={id:"main",imageUrl:content.heroImageUrl,title:content.heroTitle,target:content.heroTarget||"guide",visible:content.heroVisible!==false,advertising:content.heroAdvertising};
-  return [first,...(content.heroSlides||[])].filter(b=>bannerInSeason(b)&&!!publicImage(b.imageUrl)).filter((b,i,list)=>list.findIndex(x=>x.imageUrl===b.imageUrl)===i);
+  return [first,...(content.heroSlides||[])].filter(b=>bannerInSeason(b)&&!!publicImage(b.imageUrl)&&validBannerTarget(b.target)).filter((b,i,list)=>list.findIndex(x=>x.id===b.id)===i);
  },[content]);
  const [index,setIndex]=useState(0),[failed,setFailed]=useState<string[]>([]),[paused,setPaused]=useState(false),[reduced,setReduced]=useState(false),[hidden,setHidden]=useState(false),[focused,setFocused]=useState(false);
- const available=slides.filter(b=>!failed.includes(b.imageUrl)),total=available.length,slide=available[index%Math.max(total,1)];
- const url=publicImage(slide?.imageUrl);
- const [shown,setShown]=useState(""),[previous,setPrevious]=useState("");
- const currentImage=available.some(b=>publicImage(b.imageUrl)===shown)?shown:"";
+ const available=slides.filter(b=>!failed.includes(publicImage(b.imageUrl))),total=available.length,slide=available[index%Math.max(total,1)];
+ const url=publicImage(slide?.imageUrl),slideId=slide?.id||"";
+ const [shown,setShown]=useState<{id:string;url:string}|null>(null),[previous,setPrevious]=useState("");
+ // Keep the link bound to the image actually displayed, including while the next image loads.
+ const displayed=shown&&available.find(b=>b.id===shown.id&&publicImage(b.imageUrl)===shown.url);
+ const active=displayed||slide, currentImage=displayed?shown!.url:"";
  useEffect(()=>{setIndex(0);setFailed([])},[slides]);
- useEffect(()=>{const q=matchMedia("(prefers-reduced-motion: reduce)");const update=()=>setReduced(q.matches);update();q.addEventListener("change",update);return()=>q.removeEventListener("change",update)},[]);
+ useEffect(()=>{const q=matchMedia("(prefers-reduced-motion: reduce)");const update=()=>setReduced(q.matches);update();q.addEventListener?.("change",update);return()=>q.removeEventListener?.("change",update)},[]);
  useEffect(()=>{const update=()=>setHidden(document.hidden);update();document.addEventListener("visibilitychange",update);return()=>document.removeEventListener("visibilitychange",update)},[]);
- useEffect(()=>{if(!url){setShown("");setPrevious("");return}if(url===shown)return;let live=true;const im=new Image();im.onload=()=>{if(live){setPrevious(currentImage);setShown(url)}};im.onerror=()=>{if(live)setFailed(v=>[...v,url])};im.src=url;return()=>{live=false;im.onload=null;im.onerror=null}},[url,shown,currentImage]);
+ useEffect(()=>{if(!url){setShown(null);setPrevious("");return}if(shown?.id===slideId&&shown.url===url)return;if(currentImage===url){setShown({id:slideId,url});setPrevious("");return}let live=true;const im=new Image();im.onload=()=>{if(live){setPrevious(currentImage);setShown({id:slideId,url})}};im.onerror=()=>{if(live)setFailed(v=>[...v,url])};im.src=url;return()=>{live=false;im.onload=null;im.onerror=null}},[url,slideId,shown,currentImage]);
  useEffect(()=>{if(total<2||paused||reduced||hidden||focused)return;const id=window.setInterval(()=>setIndex(v=>(v+1)%total),5500);return()=>window.clearInterval(id)},[total,paused,reduced,hidden,focused]);
  const move=(n:number)=>setIndex(v=>(v+n+total)%total);
- const active=available.find(b=>publicImage(b.imageUrl)===shown)||slide;
+ const activeTarget=active?resolveExploreBannerTarget(active.target,active.title):"";
+ const external=externalBannerUrl(activeTarget);
+ const href=external||(activeTarget.startsWith("article:")?"/?bai-viet="+encodeURIComponent(activeTarget.slice(8))+"#guide":"");
+ const label=(active?.title||"Xem banner")+" – Xem chi tiết";
+ const click=(e:React.MouseEvent<HTMLAnchorElement>)=>{if(external||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();onTarget(activeTarget)};
+ const linkClass="absolute inset-0 z-10 w-full cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300";
+ const ad=active?.advertising?<span className="absolute top-2 left-2 rounded bg-emerald-950/80 px-2 py-1 text-[10px] text-white">Quảng cáo</span>:null;
  return <>
  <style>{'@keyframes qtHeroFade{from{opacity:0}to{opacity:1}}@media(prefers-reduced-motion:reduce){.qt-hero-fade{animation:none!important}}'}</style>
- <div data-premium-banner className="relative isolate overflow-hidden rounded-t-2xl sm:rounded-t-[24px] bg-emerald-900 aspect-[2.18/1] sm:aspect-[2.85/1] lg:aspect-[4.35/1]">
-  {(currentImage||url)&&<img src={currentImage||url} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover blur-xl opacity-50 scale-110"/>}
-  {previous&&currentImage&&available.some(b=>publicImage(b.imageUrl)===previous)&&<img src={previous} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-contain"/>}
-  {(currentImage||url)&&<img key={currentImage||url} src={currentImage||url} alt="" fetchPriority="high" decoding="async" className="qt-hero-fade absolute inset-0 h-full w-full object-contain object-center" style={{animation:currentImage&&previous&&!reduced?"qtHeroFade 850ms ease both":undefined}} onError={e=>{e.currentTarget.hidden=true}}/>}
-  {active&&<button type="button" aria-label={active.title||"Xem quảng cáo"} onClick={()=>onTarget(resolveExploreBannerTarget(active.target,active.title))} className="absolute inset-0 w-full focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-amber-300">{active.advertising&&<span className="absolute top-2 left-2 rounded bg-emerald-950/80 px-2 py-1 text-[10px] text-white">Quảng cáo</span>}</button>}
+ <div data-premium-banner className="relative isolate w-full min-w-0 overflow-hidden rounded-t-2xl sm:rounded-t-[24px] bg-gradient-to-r from-emerald-950 via-emerald-800 to-emerald-950 aspect-[2/1] sm:aspect-[2.25/1] lg:aspect-[2.65/1] max-h-[440px]" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={()=>setFocused(false)}>
+  {previous&&currentImage&&available.some(b=>publicImage(b.imageUrl)===previous)&&<img src={previous} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain"/>}
+  {(currentImage||url)&&<img key={currentImage||url} src={currentImage||url} alt={active?.title||""} fetchPriority="high" decoding="async" className="pointer-events-none qt-hero-fade absolute inset-0 h-full w-full object-contain object-center" style={{animation:currentImage&&previous&&!reduced?"qtHeroFade 450ms ease both":undefined}} onError={e=>{e.currentTarget.hidden=true}}/>}
+  {active&&(href?<a data-banner-link data-banner-target={activeTarget} aria-label={label} href={href} target={external?"_blank":undefined} rel={external?"noopener noreferrer":undefined} onClick={click} className={linkClass}>{ad}</a>:<button data-banner-link data-banner-target={activeTarget} type="button" aria-label={label} onClick={()=>onTarget(activeTarget)} className={linkClass}>{ad}</button>)}
  </div>
- <div data-slogan-strip aria-label="Điều khiển banner" className="flex min-h-[72px] items-center justify-between gap-2 px-3 sm:px-5 pt-2 pb-4 sm:pb-7 text-white bg-[#075844] rounded-b-2xl sm:rounded-b-[24px]" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false)}}>
- <h2 className="min-w-0 flex flex-col lg:flex-row lg:items-baseline lg:gap-3 leading-snug"><span className="text-xs sm:text-base font-bold">Đặt QT Limousine</span><span className="text-[13px] sm:text-lg font-bold italic" style={{fontFamily:"Georgia, 'Times New Roman', serif"}}>An tâm lên xe, <em className="text-amber-300">thảnh thơi khám phá!</em></span></h2>
- {total>1&&<div className="ml-auto flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-950/75 px-1">
- <button type="button" aria-label="Banner trước" onClick={()=>move(-1)} className="grid place-items-center w-9 h-11"><ChevronLeft size={19}/></button>
- <span aria-label="Vị trí banner" className="text-xs tabular-nums">{index%total+1}/{total}</span>
- <button type="button" aria-label="Banner sau" onClick={()=>move(1)} className="grid place-items-center w-9 h-11"><ChevronRight size={19}/></button>
- {!reduced&&<button type="button" aria-label={paused?"Phát banner":"Tạm dừng banner"} aria-pressed={paused} onClick={()=>setPaused(v=>!v)} className="grid place-items-center w-9 h-11">{paused?<Play size={16}/>:<Pause size={16}/>}</button>}
+ <div data-slogan-strip aria-label="Điều khiển banner" className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto] items-center gap-0.5 px-3 sm:px-5 pt-2 pb-3 sm:pb-8 text-white bg-[#075844] rounded-b-2xl sm:rounded-b-[24px]" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false)}}>
+ <h2 className="min-w-0 text-center lg:text-left leading-snug flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline sm:justify-center lg:justify-start sm:gap-x-2"><span className="text-sm sm:text-base font-bold">Đặt QT Limousine</span><span className="text-sm sm:text-lg font-bold italic" style={{fontFamily:"Georgia, 'Times New Roman', serif"}}>An tâm lên xe, <em className="text-amber-300">thảnh thơi khám phá!</em></span></h2>
+ {total>1&&<div data-banner-controls className="justify-self-center lg:justify-self-end flex items-center gap-0.5 text-white">
+ <button type="button" aria-label="Banner trước" onClick={()=>move(-1)} className="grid place-items-center w-11 h-11 rounded-full hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"><ChevronLeft size={18}/></button>
+ <span aria-label="Vị trí banner" className="text-[11px] tabular-nums">{index%total+1}/{total}</span>
+ <button type="button" aria-label="Banner sau" onClick={()=>move(1)} className="grid place-items-center w-11 h-11 rounded-full hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"><ChevronRight size={18}/></button>
+ {!reduced&&<button type="button" aria-label={paused?"Phát banner":"Tạm dừng banner"} aria-pressed={paused} onClick={()=>setPaused(v=>!v)} className="grid place-items-center w-11 h-11 rounded-full hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">{paused?<Play size={15}/>:<Pause size={15}/>}</button>}
  </div>}
  </div>
  </>;
@@ -1495,7 +1502,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {activeTab==="review"&&<Suspense fallback={<div role="status" className="p-3 text-xs text-stone-500">Đang tải…</div>}><CommunityReview onHome={()=>switchTab("home")} onMap={()=>switchTab("map")}/></Suspense>}
       {activeTab === 'home' && (
         <main className="max-w-6xl mx-auto px-3 sm:px-5 pt-3 sm:pt-5 space-y-5 sm:space-y-7">
-          <section aria-label="Chào mừng đến Mộc Châu" className="relative isolate">
+          <section aria-label="Chào mừng đến Mộc Châu" className="relative isolate w-full min-w-0">
             <PremiumHero content={appearance} onTarget={openBannerTarget}/>
           <section aria-label="Tìm chuyến xe" id="home-booking-card" className="relative z-10 -mt-2 sm:-mt-6 mx-1 sm:mx-7 rounded-xl sm:rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-xl space-y-2 scroll-mt-20">
             <h1 className="sr-only">Đặt xe Hà Nội – Mộc Châu</h1>
@@ -1508,9 +1515,9 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                   <button type="button" aria-label="Đảo chiều tuyến xe" onClick={()=>setOutDirection(v=>v==="HN_MC"?"MC_HN":"HN_MC")} className="rounded-xl border border-emerald-200 bg-emerald-50 w-10 h-12 text-emerald-900 font-black text-xl">⇄</button>
                   <div className="min-w-0"><span className="block text-xs font-bold text-stone-600 mb-1">Điểm đến</span><div className="rounded-xl border border-stone-200 min-h-[48px] px-3 flex items-center text-sm font-bold text-emerald-950">{outDirection==="HN_MC"?"Mộc Châu":"Hà Nội"}</div></div>
                 </div>:<div className="col-span-2 lg:col-span-1 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900 flex items-center">Bao xe theo điểm đón/trả và lịch trình riêng. Nhập chi tiết ở bước tiếp theo.</div>}
-                <label className="text-xs font-bold text-stone-600 min-w-0">Ngày đi<input required type="date" min={getTodayStr()} value={outDate} onChange={e=>{setOutDate(e.target.value);if(retDate<e.target.value)setRetDate(e.target.value);}} className="block mt-1 w-full min-h-[48px] rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950"/></label>
-                {serviceType!=="charter"?<label className="min-w-0 text-xs font-bold text-stone-600">Số ghế<select aria-label="Số ghế" value={outSeats} onChange={e=>setOutSeats(Number(e.target.value))} className="block mt-1 w-full min-h-[48px] rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950">{Array.from({length:serviceType==="shared"?6:9},(_,i)=>i+1).map(n=><option key={n} value={n}>{n} ghế</option>)}</select></label>:<div className="text-xs text-stone-600 flex items-end pb-2">Chọn loại xe và nhận báo giá</div>}
-              {serviceType==="limousine"&&isRoundTrip&&<label className="block min-w-0 text-xs font-bold text-stone-600">Ngày về<input required type="date" min={outDate} value={retDate} onChange={e=>setRetDate(e.target.value)} className="block mt-1 w-full min-h-[48px] rounded-xl border border-stone-200 bg-white px-3 text-sm font-bold text-emerald-950"/></label>}
+                <label className="text-xs font-bold text-stone-600 min-w-0">Ngày đi<input required type="date" min={getTodayStr()} value={outDate} onChange={e=>{setOutDate(e.target.value);if(retDate<e.target.value)setRetDate(e.target.value);}} className="block mt-1 w-full min-w-0 max-w-full h-12 min-h-[48px] box-border appearance-none rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950"/></label>
+                {serviceType!=="charter"?<label className="min-w-0 text-xs font-bold text-stone-600">Số ghế<select aria-label="Số ghế" value={outSeats} onChange={e=>setOutSeats(Number(e.target.value))} className="block mt-1 w-full min-w-0 max-w-full h-12 min-h-[48px] box-border appearance-none rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950">{Array.from({length:serviceType==="shared"?6:9},(_,i)=>i+1).map(n=><option key={n} value={n}>{n} ghế</option>)}</select></label>:<div className="text-xs text-stone-600 flex items-end pb-2">Chọn loại xe và nhận báo giá</div>}
+              {serviceType==="limousine"&&isRoundTrip&&<label className="block min-w-0 text-xs font-bold text-stone-600">Ngày về<input required type="date" min={outDate} value={retDate} onChange={e=>setRetDate(e.target.value)} className="block mt-1 w-full min-w-0 max-w-full h-12 min-h-[48px] box-border appearance-none rounded-xl border border-stone-200 bg-white px-3 text-sm font-bold text-emerald-950"/></label>}
               <button type="submit" className="col-span-2 lg:col-span-1 w-full min-h-[48px] flex items-center justify-center gap-1.5 rounded-xl bg-amber-300 hover:bg-amber-400 text-emerald-950 text-xs sm:text-sm font-black"><Search size={20}/>{serviceType==="charter"?"YÊU CẦU BÁO GIÁ":"TÌM CHUYẾN XE"}</button>
               </div>
             </form>
