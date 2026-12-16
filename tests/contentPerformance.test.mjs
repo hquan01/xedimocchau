@@ -1,0 +1,9 @@
+import test from "node:test";import assert from "node:assert/strict";import {contentPerformance} from "../src/lib/contentPerformance.js";
+const now=Date.parse("2026-12-16T08:00:00Z");
+const articles=[{id:"a",title:"A",views:9000},{id:"b",title:"B"},{id:"draft",title:"Draft",isPublished:false},{id:"deleted",title:"Deleted",isDeleted:true}];
+const metrics={today:{id:"a",day:"2026-12-16",view:4,booking_click:1,seen:["private"]},old:{id:"a",day:"2026-12-08",view:8},draft:{id:"draft",day:"2026-12-16",view:9},deleted:{id:"deleted",day:"2026-12-16",view:9},future:{id:"a",day:"2026-12-17",view:100},bad:{id:"b",day:"2026-12-16",view:-2,like:"4",share:1.5}};
+test("7-day report counts only actual in-window public events",()=>{const r=contentPerformance(articles,metrics,7,now);assert.equal(r.start,"2026-12-10");assert.equal(r.end,"2026-12-16");assert.equal(r.totals.view,4);assert.equal(r.totals.booking_click,1);assert.equal(r.items.length,2);assert.equal(r.articlesWithEvents,1);assert.equal(r.excludedDailyRows,2);});
+test("30-day report includes earlier event and excludes future",()=>{const r=contentPerformance(articles,metrics,30,now);assert.equal(r.totals.view,12);assert.equal(r.totals.like,0);assert.equal(r.totals.share,0);assert.equal(r.includedDailyRows,3);});
+test("no stored events is not replaced by seeded views",()=>{const r=contentPerformance(articles,{},7,now);assert.equal(r.totals.view,0);assert.equal(r.articlesWithEvents,0);assert.equal(r.items.length,2);});
+test("report never returns fingerprints or private article titles",()=>{const s=JSON.stringify(contentPerformance(articles,metrics,30,now));assert.doesNotMatch(s,/private|seen|Draft|Deleted|9000/);});
+test("invalid period falls back to retained 30 days",()=>{assert.equal(contentPerformance(articles,metrics,90,now).periodDays,30);});

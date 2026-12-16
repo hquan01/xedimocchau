@@ -959,6 +959,7 @@ export function createVerifiedBackupApi(){return apiJson<{snapshot:VerifiedBacku
 
 export function fetchCampaignReportApi(days:7|30|90){return apiJson<ReturnType<typeof import("./marketingAttribution").campaignSummary>>("/api/admin/marketing/campaigns?days="+days,{},true);}
 
+export function fetchContentPerformanceApi(days:7|30){return apiJson<ReturnType<typeof import("./contentPerformance.js").contentPerformance>>("/api/admin/analytics/content?days="+days,{},true);}
 export function fetchBusinessAnalyticsApi(days:7|30|90){return apiJson<ReturnType<typeof import("./businessAnalytics").businessAnalytics>>("/api/admin/analytics/business?days="+days,{},true);}
 
 export type SearchConsoleReport=Awaited<ReturnType<typeof import("../server/searchConsole").getSearchConsoleReport>>|{enabled:false;reason:string};

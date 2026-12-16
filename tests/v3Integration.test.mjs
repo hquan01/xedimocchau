@@ -104,3 +104,16 @@ test("magazine hub contains eight groups and does not expose incomplete CMS or d
  assert.match(html,/rel="canonical" href="https:\/\/xedimocchau\.com\/tap-chi-du-lich"/);
  if(r.headers.get("x-robots-tag")?.includes("noindex")){const sitemap=await get("/map/seo-sitemap");assert.doesNotMatch(await sitemap.text(),/<loc>https:\/\/xedimocchau\.com\/tap-chi-du-lich<\/loc>/);}
 });
+
+test("content analytics requires admin and excludes hidden or fabricated counts",async()=>{
+ resetStoreForTest();
+ const day=new Date().toISOString().slice(0,10);
+ await withStoreLock(s=>{s.managedTravel={articles:{report:{id:"report",title:"Bài kiểm thử",content:["Nội dung"],views:99999,isPublished:true},hidden:{id:"hidden",title:"PRIVATE_REPORT_TEST",content:["Nội dung"],isPublished:false}},articleMetrics:{a:{id:"report",day,view:4,booking_click:1,seen:["PRIVATE_FINGERPRINT_TEST"]},b:{id:"hidden",day,view:99}}};});
+ assert.equal((await get("/admin/analytics/content?days=7")).status,401);
+ const login=await post("/admin/auth/login",{password:process.env.GITHUB_ADMIN_PASSWORD});assert.equal(login.status,200);
+ const cookie=(login.headers.get("set-cookie")||"").match(/qt_admin_session=[^;]+/)?.[0];assert.ok(cookie);
+ const r=await fetch(base+"/admin/analytics/content?days=7",{headers:{Cookie:cookie,"X-Admin-Session":"1"}});
+ assert.match(r.headers.get("cache-control"),/no-store/);
+ if(r.status===503){assert.match((await r.json()).error,/đồng bộ|báo cáo/);return;}
+ assert.equal(r.status,200);const report=await r.json();assert.equal(report.totals.view,4);assert.equal(report.totals.booking_click,1);assert.equal(report.periodDays,7);assert.doesNotMatch(JSON.stringify(report),/PRIVATE_REPORT_TEST|PRIVATE_FINGERPRINT_TEST|99999/);
+});

@@ -13,6 +13,7 @@ import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
 import {SEO_ARTICLE_SLUGS,articleSeoFields,conflictingArticlePath} from "../lib/articleSeo";
 import {renderArticleStory} from "../lib/articleStoryHtml";
 import {articleMedia} from "../lib/articleMedia";
+import {contentPerformance} from "../lib/contentPerformance.js";
 import {MAGAZINE_PATH,magazineCollections} from "../lib/editorialMagazine.js";
 import {collectArticleReferences} from "../lib/articleReferences.js";
 import {publicManagedRows} from "../lib/managedVisibility";
@@ -2995,6 +2996,17 @@ bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
 // Durable lightweight article counters using the existing encrypted store.
 const contentEvents=["view","like","save","share","booking_click"];
 const contentDay=()=>new Date().toISOString().slice(0,10);
+bookingRouter.get("/admin/analytics/content",async(req,res)=>{
+ res.set("Cache-Control","private, no-store");
+ if(!await requireAdmin(req,res))return;
+ const days=req.query.days==="7"?7:30;
+ try{
+  const catalog=await seoArticles(req);
+  if(!catalog.complete)return res.status(503).json({error:"Chưa đồng bộ đầy đủ danh mục bài viết."});
+  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+  return res.json(contentPerformance(catalog.articles,store.managedTravel?.articleMetrics||{},days));
+ }catch{return res.status(503).json({error:"Chưa tải được báo cáo nội dung."});}
+});
 bookingRouter.get("/map/article-metrics",(req,res)=>{
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  const stats:Record<string,any>={};

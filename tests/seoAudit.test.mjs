@@ -112,3 +112,5 @@ test("draft and deleted article URLs and legacy aliases stay reserved",()=>{
 test("new ID must not shadow a previously reserved canonical URL",()=>{
  assert.equal(conflictingArticlePath({id:"mua-hoa",slug:"bai-moi"},[{id:"original",slug:"mua-hoa"}]),"mua-hoa");
 });
+
+import "./contentPerformance.test.mjs";
