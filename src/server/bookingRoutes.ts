@@ -19,6 +19,7 @@ import {normalizeContentArticleId,articleBookingSummary,sourceTotals} from "../l
 import {MAGAZINE_PATH,magazineCollections} from "../lib/editorialMagazine.js";
 import {collectArticleReferences} from "../lib/articleReferences.js";
 import {publicManagedRows} from "../lib/managedVisibility";
+import {planAutoSeo,applyAutoSeo} from "../lib/autoArticleSeo";
 import {selectRelatedArticles} from "../lib/relatedArticleSeo";
 import {safeSearchHref,type TravelSearchItem} from "../lib/travelSearch";
 import {auditSeoEntries,uniqueSitemapEntries,type SeoAuditEntry} from "../lib/seoAudit";
@@ -551,7 +552,7 @@ function decodeCms(v:any):any{
 }
 function decodeCmsFields(fields:any):any{return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,decodeCms(v)]));}
 async function cmsFileRequest(name:string,method:"GET"|"PUT",body?:any){
- if(!/^(site|community|articles|destinations|cms_image_[a-f0-9]{64}|private_gsc_oauth_v1)$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
+ if(!/^(site|community|articles|destinations|cms_image_[a-f0-9]{64}|private_gsc_oauth_v1|private_auto_seo_v1)$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
  const cfg=getGitHubStoreConfig();
  const url="https://api.github.com/repos/"+cfg.repo+"/contents/github-data/cms-v2/"+name+".json"+(method==="GET"?"?ref="+encodeURIComponent(cfg.branch):"");
  return fetch(url,{method,headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"QT-CMS"},signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{})});
@@ -2686,7 +2687,7 @@ function seoDate(value:unknown):string{
 function seoBreadcrumb(items:Array<{name:string,url:string}>){
  return {"@type":"BreadcrumbList","itemListElement":items.map((item,index)=>({"@type":"ListItem",position:index+1,name:item.name,item:item.url}))};
 }
-async function seoArticles(req:Request){
+async function seoArticles(req:Request,raw=false){
  const rows=new Map<string,any>([...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES].map(a=>[a.id,a]));
  let complete=true;
  try{const legacy=await loadCms("articles",false);for(const row of legacy.data.items||[])rows.set(row.id,{...rows.get(row.id),...row});}catch{complete=false;}
@@ -2694,7 +2695,9 @@ async function seoArticles(req:Request){
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  for(const [id,a] of Object.entries(store.managedTravel?.articles||{}))rows.set(id,{...rows.get(id),...a,id});
  const allArticles=[...rows.values()];
- return {complete,baseArticles,allArticles,articles:allArticles.filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content))};
+ let publicRows=allArticles;
+ if(!raw){try{const saved=await readCmsFile("private_auto_seo_v1");if(saved?.data?.enabled!==false&&saved?.data?.patches)publicRows=allArticles.map(a=>applyAutoSeo(a,saved.data.patches[a.id]));}catch{/* Keep original published SEO if overlay unavailable. */}}
+ return {complete,baseArticles,allArticles,articles:publicRows.filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content))};
 }
 function seoImage(a:any){const s=String(a.imageUrl||"");return /^https:\/\//i.test(s)?s:s.startsWith("/")&&!s.startsWith("//")&&!s.includes("\\")?seoBase+s:seoBase+"/og-mocchau-1200x630.jpg";}
 function seoCategoryShell(args:{title:string;description:string;canonical:string;body:string;graph:any;image?:string;noindex?:boolean}){
@@ -2976,6 +2979,40 @@ bookingRouter.get("/map/seo-category/:kind",async(req,res)=>{
   return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(seoCategoryShell({title,description,canonical,body,graph}));
  }catch{return res.status(503).set("Cache-Control","no-store").send("Category temporarily unavailable");}
 });
+// Daily SEO overlay: stored separately from booking and editorial records.
+bookingRouter.get("/cron/auto-seo",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const secret=process.env.CRON_SECRET?.trim()||"",supplied=(req.header("authorization")||"").replace(/^Bearer\s+/i,"");
+ if(!secret||Buffer.byteLength(secret)!==Buffer.byteLength(supplied)||!timingSafeEqual(Buffer.from(secret),Buffer.from(supplied)))return res.status(401).json({error:"Unauthorized"});
+ if(process.env.VERCEL_ENV!=="production")return res.status(403).end();
+ try{
+  const existing=await readCmsFile("private_auto_seo_v1");
+  if(existing?.data?.enabled===false)return res.json({enabled:false,changed:0});
+  const catalog=await seoArticles(req,true);
+  if(!catalog.complete)return res.status(503).json({error:"CMS catalog incomplete; no changes"});
+  const patches=planAutoSeo(catalog.articles);
+  const before=existing?.data?.patches||{};
+  const changed=Object.keys(patches).filter(id=>JSON.stringify(patches[id])!==JSON.stringify(before[id])).length;
+  if(existing&&JSON.stringify(before)===JSON.stringify(patches))return res.json({enabled:true,changed:0,eligible:Object.keys(patches).length});
+  const data={enabled:true,patches,previous:before,updatedAt:new Date().toISOString(),changed,scanned:catalog.articles.length};
+  const sha=await writeCmsFile("private_auto_seo_v1",data,existing?.sha);
+  const verified=await readCmsFile("private_auto_seo_v1");
+  if(verified?.sha!==sha)throw Error("SEO write not verified");
+  return res.json({enabled:true,changed,scanned:data.scanned,eligible:Object.keys(patches).length});
+ }catch{return res.status(503).json({error:"Auto SEO could not verify update"});}
+});
+bookingRouter.get("/admin/auto-seo",async(req,res)=>{
+ res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
+ try{const s=await readCmsFile("private_auto_seo_v1");return res.json({enabled:s?.data?.enabled!==false,updatedAt:s?.data?.updatedAt||null,changed:s?.data?.changed||0,scanned:s?.data?.scanned||0,eligible:Object.keys(s?.data?.patches||{}).length,revision:s?.sha||null});}catch{return res.status(503).json({error:"Không đọc được trạng thái Auto SEO"});}
+});
+bookingRouter.post("/admin/auto-seo",async(req,res)=>{
+ res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
+ if(process.env.VERCEL_ENV!=="production")return res.status(403).end();
+ if(typeof req.body?.enabled!=="boolean")return res.status(400).end();
+ try{const s=await readCmsFile("private_auto_seo_v1");if((s?.sha||null)!==req.body.revision)return res.status(409).end();
+ const data={...(s?.data||{patches:{}}),enabled:req.body.enabled};await writeCmsFile("private_auto_seo_v1",data,s?.sha);return res.json({ok:true});}catch{return res.status(503).end();}
+});
+
 bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
  try{
   const {articles,complete}=await seoArticles(req),slug=req.params.slug;
