@@ -412,6 +412,40 @@ try{
    }
   }finally{await vite.close();}
  });
+
+ await scenario("Admin article editor create, edit, hide, restore, delete and validation on isolated fixture",async()=>{
+ const {createServer}=await import("vite");
+ const entry='/__article_fixture_entry.tsx';
+ const vite=await createServer({configFile:false,plugins:[{name:"article-test-entry",resolveId(id){if(id===entry)return id;},load(id){if(id===entry)return `import React,{useState} from "react";import {createRoot} from "react-dom/client";import Panel from "/src/components/operator/ArticleManagement.tsx";function Fixture(){const [rows,setRows]=useState([{id:"fixture1",title:"Bài kiểm thử gốc",excerpt:"Mô tả gốc",content:["Nội dung gốc"],slug:"fixture1",imageUrl:"/mocchau-hero-v5.jpg",category:"tips",categoryLabel:"Cẩm nang",readTime:"5 phút",date:"17/12/2026",views:0,likes:0,saves:0,isHot:false,isPublished:true}]);return React.createElement(Panel,{articles:rows,onUpdateArticles:async next=>{window.fixtureRows=next;setRows(next);}})}createRoot(document.getElementById("root")).render(React.createElement(Fixture));`;}}],server:{host:"127.0.0.1",port:0},logLevel:"error"});
+ await vite.listen();const local="http://127.0.0.1:"+vite.httpServer.address().port;
+ try{for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+ const ctx=await browser.newContext({viewport,serviceWorkers:"block"});
+ try{await ctx.route("**/*",async route=>{const u=new URL(route.request().url());if(u.origin!==local)return route.abort();if(u.pathname==="/__article_fixture")return route.fulfill({contentType:"text/html",body:'<!doctype html><html><body><div id="root"></div><script type="module">import "/__article_fixture_entry.tsx";</script></body></html>'});if(u.pathname.startsWith("/api/"))return route.fulfill({status:403,json:{error:"isolated fixture"}});return route.continue();});
+ const page=await ctx.newPage();const errors=[];page.on("pageerror",e=>errors.push(e.message));page.on("dialog",d=>d.accept());
+ await page.goto(local+"/__article_fixture");
+ await page.getByRole("button",{name:"Sửa bài viết Bài kiểm thử gốc"}).click();
+ await page.getByRole("textbox",{name:"Tiêu đề bài viết",exact:true}).fill("Bài kiểm thử đã sửa");
+ await page.getByRole("button",{name:"H2",exact:true}).click();
+ await page.getByRole("button",{name:"H3",exact:true}).click();
+ await page.getByRole("button",{name:"Đặt xe",exact:true}).click();
+ await page.getByRole("button",{name:"Bản đồ",exact:true}).click();
+ await page.getByRole("button",{name:"Đăng bài viết",exact:true}).click();
+ await page.getByRole("heading",{name:"Bài kiểm thử đã sửa",exact:true}).waitFor();
+ let rows=await page.evaluate(()=>window.fixtureRows);assert.equal(rows[0].slug,"fixture1");assert.ok(rows[0].content.includes("## Tiêu đề mục"));assert.ok(rows[0].content.includes("[Đặt vé xe](/#booking)"));
+ await page.getByRole("button",{name:"Ẩn",exact:true}).click();await page.getByRole("button",{name:"Hiện",exact:true}).waitFor();assert.equal(await page.evaluate(()=>window.fixtureRows[0].isPublished),false);
+ await page.getByRole("button",{name:"Hiện",exact:true}).click();await page.getByRole("button",{name:"Ẩn",exact:true}).waitFor();
+ await page.getByRole("button",{name:"Viết Bài Mới"}).click();await page.getByRole("button",{name:"Đăng bài viết",exact:true}).click();await page.getByRole("heading",{name:"Biên soạn bài viết"}).waitFor();
+ await page.getByRole("textbox",{name:"Tiêu đề bài viết",exact:true}).fill("Bài mới kiểm thử");
+ await page.getByRole("textbox",{name:"Mô tả ngắn",exact:true}).fill("Mô tả kiểm thử");
+ await page.getByPlaceholder("Nội dung bài viết...").fill("Nội dung kiểm thử");
+ await page.getByRole("button",{name:"Đăng bài viết",exact:true}).click();await page.getByRole("heading",{name:"Bài mới kiểm thử",exact:true}).waitFor();
+ rows=await page.evaluate(()=>window.fixtureRows);assert.equal(rows.length,2);assert.equal(rows[1].seoTitle,"Bài mới kiểm thử");
+ await page.getByRole("button",{name:"Xóa bài viết Bài mới kiểm thử"}).click();await page.getByRole("heading",{name:"Bài mới kiểm thử",exact:true}).waitFor({state:"detached"});
+ await page.getByRole("button",{name:"Viết Bài Mới"}).click();await page.getByRole("button",{name:"Hủy bỏ"}).click();await page.getByRole("heading",{name:"Biên soạn bài viết"}).waitFor({state:"detached"});
+ assert.equal(await page.evaluate(()=>window.fixtureRows.length),1);assert.deepEqual(errors,[]);
+ }finally{await ctx.close();}
+ }}finally{await vite.close();}
+ });
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 console.log(JSON.stringify(results));
 if(results.some(r=>!r.ok))process.exitCode=1;
