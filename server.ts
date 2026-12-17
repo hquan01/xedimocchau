@@ -217,6 +217,9 @@ async function getMocChauWeather(locationId = "moc-chau-center"): Promise<Weathe
 
 // Initialize Express app
 const app = express();
+app.disable("x-powered-by");
+// Private API responses must never enter a shared cache. Public SEO and weather routes retain their own cache policies.
+app.use((req,res,next)=>{if(/^\/api\/(admin|auth|member)(\/|$)/.test(req.path))res.setHeader("Cache-Control","private, no-store");next();});
 const PORT = 3000;
 
 // Middleware for parsing JSON and urlencoded (15mb supports full snapshot JSON import)

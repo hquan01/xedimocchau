@@ -56,6 +56,8 @@ jobs:
         run: npx tsx --test tests/travelWeather.test.mjs
       - name: Smart booking, dispatch and SEO regression tests
         run: npx tsx --test tests/smartBusiness.test.mjs tests/verifiedBackup.test.mjs
+      - name: Security and cache policy regression tests
+        run: node --test tests/securityHeaders.test.mjs
       - name: TypeScript validation
         run: npm run lint
       - name: Production build
