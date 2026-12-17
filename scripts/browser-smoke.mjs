@@ -363,6 +363,55 @@ try{
    assert.deepEqual(errors,[]);
   }finally{await ctx.close()}
  });
+
+ await scenario("Auto SEO admin controls: toggle, refresh, conflict and read failure on desktop and mobile",async()=>{
+  const {createServer}=await import("vite");
+  const vite=await createServer({configFile:false,plugins:[{name:"seo-test-entry",resolveId(id){if(id==="/__seo_fixture_entry.tsx")return id;},load(id){if(id==="/__seo_fixture_entry.tsx")return 'import React from "react";import {createRoot} from "react-dom/client";import Panel from "/src/components/operator/AutoSeoPanel.tsx";createRoot(document.getElementById("root")).render(React.createElement(Panel));';}}],server:{host:"127.0.0.1",port:0},logLevel:"error"});
+  await vite.listen();
+  const local="http://127.0.0.1:"+vite.httpServer.address().port;
+  try{
+   for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+    const ctx=await browser.newContext({viewport,serviceWorkers:"block"});
+    let state={enabled:true,updatedAt:null,changed:0,scanned:12,eligible:5,revision:"r1",coverage:{articles:12,destinations:4,explore:3,map:5,services:6}},failRead=false,conflict=false,posts=0;
+    try{
+     await ctx.route("**/*",async route=>{
+      const u=new URL(route.request().url());
+      if(u.origin!==local)return route.abort();
+      if(u.pathname==="/__seo_fixture")return route.fulfill({contentType:"text/html",body:'<!doctype html><html><body><div id="root"></div><script type="module">import "/__seo_fixture_entry.tsx";</script></body></html>'});
+      if(u.pathname==="/api/admin/auto-seo"){
+       if(route.request().method()==="GET")return route.fulfill({status:failRead?503:200,json:failRead?{error:"fixture"}:state});
+       const body=route.request().postDataJSON();posts++;
+       assert.equal(route.request().headers()["x-admin-session"],"1");
+       assert.equal(body.revision,state.revision);
+       assert.equal(body.enabled,!state.enabled);
+       if(conflict)return route.fulfill({status:409,json:{error:"fixture conflict"}});
+       state={...state,enabled:body.enabled,revision:"r"+(posts+1)};
+       return route.fulfill({status:200,json:{ok:true}});
+      }
+      if(u.pathname.startsWith("/api/"))return route.fulfill({status:403,json:{error:"isolated fixture"}});
+      return route.continue();
+     });
+     const page=await ctx.newPage();const errors=[];page.on("pageerror",e=>errors.push(e.message));
+     await page.goto(local+"/__seo_fixture");
+     await page.getByRole("heading",{name:"Universal Auto SEO 11.2"}).waitFor();
+     await page.getByRole("button",{name:"Đang bật · Tắt",exact:true}).click();
+     await page.getByRole("button",{name:"Đang tắt · Bật",exact:true}).waitFor();
+     await page.getByRole("button",{name:"Đang tắt · Bật",exact:true}).click();
+     await page.getByRole("button",{name:"Đang bật · Tắt",exact:true}).waitFor();
+     conflict=true;await page.getByRole("button",{name:"Đang bật · Tắt",exact:true}).click();
+     await page.getByRole("alert").getByText("Không lưu được cấu hình").waitFor();
+     assert.equal(state.enabled,true);
+     conflict=false;await page.getByRole("button",{name:"Làm mới trạng thái"}).click();
+     await page.getByRole("alert").waitFor({state:"detached"});
+     failRead=true;await page.getByRole("button",{name:"Làm mới trạng thái"}).click();
+     await page.getByRole("alert").getByText("Chưa đọc được trạng thái Auto SEO").waitFor();
+     failRead=false;await page.getByRole("button",{name:"Làm mới trạng thái"}).click();
+     await page.getByRole("alert").waitFor({state:"detached"});
+     assert.equal(posts,3);assert.deepEqual(errors,[]);
+    }finally{await ctx.close();}
+   }
+  }finally{await vite.close();}
+ });
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
 console.log(JSON.stringify(results));
 if(results.some(r=>!r.ok))process.exitCode=1;
