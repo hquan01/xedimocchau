@@ -1,14 +1,15 @@
+import {bannerInSeason} from "../lib/appearanceTime";
 import {resolveExploreBannerTarget} from "../lib/exploreCategories";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import {ArrowRight,ChevronLeft,ChevronRight,Pause,Play,Image as ImageIcon} from "lucide-react";
 import {useSiteContent} from "../lib/siteContent";
 import {publicImage,validBannerTarget} from "../lib/publicMedia";
-type Slide={id:string;imageUrl:string;title:string;description:string;target:string;visible:boolean;ctaLabel?:string;advertising?:boolean};
+type Slide={id:string;imageUrl:string;title:string;description:string;target:string;visible:boolean;ctaLabel?:string;advertising?:boolean;startDate?:string;endDate?:string};
 export default function HomeBanner({onTarget}:{onTarget:(target:string)=>void}){
  const {content,error,ready}=useSiteContent();
  const slides=useMemo<Slide[]>(()=>{
   const first={id:"main",imageUrl:content.heroImageUrl,title:content.heroTitle,description:content.heroDescription,target:content.heroTarget||"guide",visible:content.heroVisible!==false,ctaLabel:content.heroCtaLabel,advertising:content.heroAdvertising};
-  return [first,...(content.heroSlides||[])].filter(s=>s.visible===true&&publicImage(s.imageUrl)&&typeof s.title==="string"&&s.title.trim()&&validBannerTarget(s.target));
+  return [first,...(content.heroSlides||[])].filter(s=>bannerInSeason(s)&&publicImage(s.imageUrl)&&typeof s.title==="string"&&s.title.trim()&&validBannerTarget(s.target));
  },[content]);
  const [index,setIndex]=useState(0),[paused,setPaused]=useState(false),[interacting,setInteracting]=useState(false),[reduced,setReduced]=useState(false),[hidden,setHidden]=useState(false),[failed,setFailed]=useState<string[]>([]);
  const start=useRef<{x:number;y:number}|null>(null),swiped=useRef(false);

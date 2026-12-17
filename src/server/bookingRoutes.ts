@@ -10,7 +10,18 @@ import {INITIAL_ARTICLES} from "../data/articles";
 import {INITIAL_DESTINATIONS} from "../data/destinations";
 import {INITIAL_ECOSYSTEM} from "../data/ecosystem";
 import {NEW_TRAVEL_GUIDES} from "../data/travelGuides";
-import {SEO_ARTICLE_SLUGS,articleSeoFields} from "../lib/articleSeo";
+import {SEO_ARTICLE_SLUGS,articleSeoFields,conflictingArticlePath} from "../lib/articleSeo";
+import {renderArticleStory} from "../lib/articleStoryHtml";
+import {articleMedia} from "../lib/articleMedia";
+import {contentPerformance} from "../lib/contentPerformance.js";
+import {draftImportRows,sameDraftTitle} from "../lib/draftImport.js";
+import {normalizeContentArticleId,articleBookingSummary,sourceTotals} from "../lib/contentAttribution.js";
+import {MAGAZINE_PATH,magazineCollections} from "../lib/editorialMagazine.js";
+import {collectArticleReferences} from "../lib/articleReferences.js";
+import {publicManagedRows} from "../lib/managedVisibility";
+import {universalRelated,publicSchemaType} from "../lib/universalSeo";
+import {planAutoSeo,applyAutoSeo} from "../lib/autoArticleSeo";
+import {selectRelatedArticles} from "../lib/relatedArticleSeo";
 import {safeSearchHref,type TravelSearchItem} from "../lib/travelSearch";
 import {auditSeoEntries,uniqueSitemapEntries,type SeoAuditEntry} from "../lib/seoAudit";
 import {isFutureTripTime,validTripDay} from "../lib/bookingDraft";
@@ -542,7 +553,7 @@ function decodeCms(v:any):any{
 }
 function decodeCmsFields(fields:any):any{return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,decodeCms(v)]));}
 async function cmsFileRequest(name:string,method:"GET"|"PUT",body?:any){
- if(!/^(site|community|articles|destinations|cms_image_[a-f0-9]{64}|private_gsc_oauth_v1)$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
+ if(!/^(site|community|articles|destinations|cms_image_[a-f0-9]{64}|private_gsc_oauth_v1|private_auto_seo_v1)$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
  const cfg=getGitHubStoreConfig();
  const url="https://api.github.com/repos/"+cfg.repo+"/contents/github-data/cms-v2/"+name+".json"+(method==="GET"?"?ref="+encodeURIComponent(cfg.branch):"");
  return fetch(url,{method,headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"QT-CMS"},signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{})});
@@ -691,8 +702,9 @@ function safeCmsImage(value:any){return typeof value==="string"&&(value.startsWi
 function validSiteCms(data:any){
  if(!data||typeof data!=="object"||!Array.isArray(data.tiles)||!Array.isArray(data.stories)||data.heroSlides!==undefined&&!Array.isArray(data.heroSlides))return false;
  if(!safeCmsImage(data.logoUrl)||!safeCmsImage(data.heroImageUrl)||data.socialImageUrl&&!safeCmsImage(data.socialImageUrl))return false;
- if(data.exploreBanners!==undefined&&(!Array.isArray(data.exploreBanners)||data.exploreBanners.length>8||data.exploreBanners.some((b:any)=>!b||!["food","play","stay","transport","combo","shopping","guide","trust"].includes(b.id)||typeof b.visible!=="boolean"||!Number.isInteger(b.order)||typeof b.image!=="string"||b.image&&!safeCmsImage(b.image))||new Set(data.exploreBanners.map((b:any)=>b.id)).size!==data.exploreBanners.length))return false;
+ if(data.exploreBanners!==undefined&&(!Array.isArray(data.exploreBanners)||data.exploreBanners.length>8||data.exploreBanners.some((b:any)=>!b||!["food","play","stay","transport","combo","shopping","guide","trust"].includes(b.id)||typeof b.visible!=="boolean"||!Number.isInteger(b.order)||b.previewLimit!==undefined&&(!Number.isInteger(b.previewLimit)||b.previewLimit<2||b.previewLimit>8)||typeof b.image!=="string"||b.image&&!safeCmsImage(b.image))||new Set(data.exploreBanners.map((b:any)=>b.id)).size!==data.exploreBanners.length))return false;
  if([...data.stories,...(data.heroSlides||[])].some((r:any)=>!r||typeof r.id!=="string"||!safeCmsImage(r.imageUrl)))return false;
+ if((data.heroSlides||[]).some((r:any)=>[r.startDate,r.endDate].some(d=>d!==undefined&&d!==""&&!validTripDay(d))||(r.startDate&&r.endDate&&r.startDate>r.endDate)))return false;
  return Buffer.byteLength(JSON.stringify(data))<=650000;
 }
 function publicCmsData(kind:string,raw:any){
@@ -1057,7 +1069,8 @@ function getTripDefaultCapacity(store: BookingEngineStore, op?: TripOperationCon
 export function computeTripSeatMetrics(
   store: BookingEngineStore,
   tripKey: string,
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  candidates?: Booking[]
 ): {
   tripKey: string;
   capacity: number;
@@ -1074,7 +1087,7 @@ export function computeTripSeatMetrics(
   let confirmedSeats = 0;
   let heldSeats = 0;
 
-  for (const bk of Object.values(store.bookings)) {
+  for (const bk of candidates ?? Object.values(store.bookings)) {
     if (bk.type !== "limousine") continue;
     const key = buildTripKey(
       bk.travelDate || "",
@@ -1274,21 +1287,34 @@ bookingRouter.post("/locations/calculate-surcharge", async (req: Request, res: R
 });
 
 bookingRouter.get("/trips/availability", async (req: Request, res: Response) => {
-  const date = String(req.query.date || "").trim() || toVietnamDateYYYYMMDD();
-  const route = normalizeRouteLabel(String(req.query.route || "Hà Nội ➔ Mộc Châu"));
+  res.set("Cache-Control", "no-store");
+  const today = toVietnamDateYYYYMMDD();
+  const date = req.query.date === undefined ? today : req.query.date;
+  const rawRoute = req.query.route === undefined ? "HN_MC" : req.query.route;
+  const service = req.query.service === undefined ? "limousine" : req.query.service;
+  if (!validTripDay(date)) return res.status(400).json({error:"Ngày đi không hợp lệ."});
+  if (typeof rawRoute !== "string" || !["HN_MC","MC_HN","Hà Nội ➔ Mộc Châu","Mộc Châu ➔ Hà Nội","Hà Nội → Mộc Châu","Mộc Châu → Hà Nội","Hà Nội - Mộc Châu","Mộc Châu - Hà Nội","Hà Nội – Mộc Châu","Mộc Châu – Hà Nội"].includes(rawRoute.trim())) return res.status(400).json({error:"Tuyến xe không hợp lệ."});
+  if (service !== "limousine" && service !== "shared") return res.status(400).json({error:"Loại dịch vụ không hợp lệ."});
+  const route = normalizeRouteLabel(rawRoute);
   const store = loadStoreFromDisk();
   const nowMs = Date.now();
-
-  const isShared = req.query.service === "shared";
-  res.set("Cache-Control", "no-store");
+  const isShared = service === "shared";
+  // Index only this day's bookings once, rather than scanning the whole store for every departure.
+  const byTime = new Map<string, Booking[]>();
+  for (const b of Object.values(store.bookings)) {
+    if (b.type !== (isShared ? "shared_car" : "limousine") || b.travelDate !== date || normalizeRouteLabel(b.routeSelection) !== route) continue;
+    const time = b.departureTime || "07:00";
+    const list = byTime.get(time) || [];
+    list.push(b); byTime.set(time,list);
+  }
   if (isShared) {
     const trips = Array.from({length:24}, (_, hour) => {
       const time = String(hour).padStart(2,"0") + ":00";
-      const matches = Object.values(store.bookings).filter(b => b.type === "shared_car" && b.travelDate === date && b.departureTime === time && normalizeRouteLabel(b.routeSelection) === route);
+      const matches = byTime.get(time) || [];
       const confirmedSeats = matches.filter(b => ["confirmed","completed"].includes(normalizeBookingStatus(b.status,b.paymentReported))).reduce((sum,b)=>sum+Number(b.seatCount || 1),0);
       const heldSeats = matches.filter(b => !["confirmed","completed"].includes(normalizeBookingStatus(b.status,b.paymentReported)) && isHoldingSeats(b, nowMs)).reduce((sum,b)=>sum+Number(b.seatCount || 1),0);
       const remainingSeats = Math.max(0, 6 - confirmedSeats - heldSeats);
-      return {tripKey: "shared__" + buildTripKey(date,route,time),travelDate:date,routeSelection:route,departureTime:time,capacity:6,confirmedSeats,heldSeats,remainingSeats,tripStatus:remainingSeats ? "open" : "full",driverPublished:false};
+      return {tripKey: "shared__" + buildTripKey(date,route,time),travelDate:date,routeSelection:route,departureTime:time,capacity:6,confirmedSeats,heldSeats,remainingSeats,tripStatus:!isFutureTripTime(date,time,nowMs)?"departed":remainingSeats ? "open" : "full",driverPublished:false};
     });
     return res.json({date,route,trips,unitFare:resolveSharedCarPrice(date, store.sharedCarConfig),mocChauZones:store.limousineConfig.mocChauZones || DEFAULT_MOC_CHAU_ZONES,staticQrUrl:STATIC_BANK_INFO.staticQrPath});
   }
@@ -1307,7 +1333,7 @@ bookingRouter.get("/trips/availability", async (req: Request, res: Response) => 
 
   const trips = times.map((time) => {
     const tripKey = buildTripKey(date, route, time);
-    const metrics = computeTripSeatMetrics(store, tripKey, nowMs);
+    const metrics = computeTripSeatMetrics(store, tripKey, nowMs, byTime.get(time) || []);
     const vehicle = metrics.op?.vehicleId ? store.vehicles[metrics.op.vehicleId] : undefined;
     const baseItem = {
       tripKey,
@@ -1318,7 +1344,7 @@ bookingRouter.get("/trips/availability", async (req: Request, res: Response) => 
       confirmedSeats: metrics.confirmedSeats,
       heldSeats: metrics.heldSeats,
       remainingSeats: metrics.remainingSeats,
-      tripStatus: metrics.tripStatus,
+      tripStatus: metrics.tripStatus === "cancelled" || isFutureTripTime(date,time,nowMs) ? metrics.tripStatus : "departed",
       driverPublished: Boolean(metrics.op?.driverPublished),
     };
     if (metrics.op?.driverPublished) {
@@ -1612,7 +1638,7 @@ bookingRouter.post("/bookings/create", async (req: Request, res: Response) => {
           userId: authUser?.uid || resolveVerifiedGuestOwner(store,passengerPhone),
           type: "limousine",
           bookingChannel: "online",
-          ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}),
+          ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}), ...(normalizeContentArticleId(req.body?.contentArticleId)?{contentArticleId:normalizeContentArticleId(req.body?.contentArticleId)!}:{}),
           bookingDate: nowIso,
           travelDate: leg.payload.travelDate,
           departureTime: leg.payload.departureTime,
@@ -1761,7 +1787,7 @@ bookingRouter.post("/bookings/create-shared", async (req: Request, res: Response
       const id = `sh_${now}_${randomBytes(4).toString("hex")}`;
       if(walletVoucher){walletVoucher.status="used";walletVoucher.bookingId=id;}
       const booking: Booking = {
-        id, ticketCode: generateNextTicketCode(store, now), type: "shared_car", bookingChannel:"online", ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}),
+        id, ticketCode: generateNextTicketCode(store, now), type: "shared_car", bookingChannel:"online", ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}), ...(normalizeContentArticleId(req.body?.contentArticleId)?{contentArticleId:normalizeContentArticleId(req.body?.contentArticleId)!}:{}),
         userId: authUser?.uid || resolveVerifiedGuestOwner(store,phone), bookingDate: new Date(now).toISOString(),
         travelDate: date, departureTime: time, routeSelection: route, passengerName: name,
         passengerPhone: phone, passengerEmail: "", pickupPoint: pickup, dropoffPoint: dropoff,
@@ -2125,7 +2151,7 @@ bookingRouter.post("/bookings/charter-request", async (req: Request, res: Respon
       const requestCode = `YC${toVietnamDateYYYYMMDD(nowMs).replace(/-/g, "")}${randomBytes(2).toString("hex").toUpperCase()}`;
       const seats = /limousine/i.test(charterVehicle)?11:Number((charterVehicle.match(/(16|11|9|7|4)/) || [])[1] || 4);
       const bk: Booking = {
-        id, charterRequestCode: requestCode, type: "private_charter", bookingChannel:"online", ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}), bookingDate: nowIso,
+        id, charterRequestCode: requestCode, type: "private_charter", bookingChannel:"online", ...(normalizeMarketingAttribution(req.body?.marketingAttribution)?{marketingAttribution:normalizeMarketingAttribution(req.body?.marketingAttribution)!}:{}), ...(normalizeContentArticleId(req.body?.contentArticleId)?{contentArticleId:normalizeContentArticleId(req.body?.contentArticleId)!}:{}), bookingDate: nowIso,
         travelDate, departureTime, routeSelection: "CUSTOM",
         passengerName: passengerName.trim(), passengerPhone: normalizePhoneKey(passengerPhone),
         passengerEmail: "", pickupPoint: pickupPoint.trim(), dropoffPoint: dropoffPoint.trim(),
@@ -2662,13 +2688,17 @@ function seoDate(value:unknown):string{
 function seoBreadcrumb(items:Array<{name:string,url:string}>){
  return {"@type":"BreadcrumbList","itemListElement":items.map((item,index)=>({"@type":"ListItem",position:index+1,name:item.name,item:item.url}))};
 }
-async function seoArticles(req:Request){
+async function seoArticles(req:Request,raw=false){
  const rows=new Map<string,any>([...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES].map(a=>[a.id,a]));
  let complete=true;
  try{const legacy=await loadCms("articles",false);for(const row of legacy.data.items||[])rows.set(row.id,{...rows.get(row.id),...row});}catch{complete=false;}
+ const baseArticles=[...rows.values()];
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  for(const [id,a] of Object.entries(store.managedTravel?.articles||{}))rows.set(id,{...rows.get(id),...a,id});
- return {complete,articles:[...rows.values()].filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content))};
+ const allArticles=[...rows.values()];
+ let publicRows=allArticles;
+ if(!raw){try{const saved=await readCmsFile("private_auto_seo_v1");if(saved?.data?.enabled!==false&&saved?.data?.patches)publicRows=allArticles.map(a=>applyAutoSeo(a,saved.data.patches[a.id]));}catch{/* Keep original published SEO if overlay unavailable. */}}
+ return {complete,baseArticles,allArticles,articles:publicRows.filter(a=>!a.isDeleted&&a.isPublished!==false&&typeof a.title==="string"&&Array.isArray(a.content))};
 }
 function seoImage(a:any){const s=String(a.imageUrl||"");return /^https:\/\//i.test(s)?s:s.startsWith("/")&&!s.startsWith("//")&&!s.includes("\\")?seoBase+s:seoBase+"/og-mocchau-1200x630.jpg";}
 function seoCategoryShell(args:{title:string;description:string;canonical:string;body:string;graph:any;image?:string;noindex?:boolean}){
@@ -2680,7 +2710,7 @@ function seoCategoryShell(args:{title:string;description:string;canonical:string
  '<meta property="og:title" content="'+seoEscape(args.title)+'"><meta property="og:description" content="'+seoEscape(args.description)+'">'+
  '<meta property="og:image" content="'+seoEscape(args.image||seoBase+"/og-mocchau-1200x630.jpg")+'"><meta name="twitter:card" content="summary_large_image">'+
  '<script type="application/ld+json">'+json+'</script><style>body{font:16px/1.7 system-ui;color:#17382b;background:#f5f9f5;margin:0}header,footer{background:#fff;padding:16px max(18px,calc((100% - 1060px)/2));border-bottom:1px solid #e1eee5}header a{margin-right:16px;color:#176343;text-decoration:none;font-weight:700}main{max-width:1060px;margin:24px auto;padding:20px}h1{font-size:clamp(27px,5vw,40px);line-height:1.25}.lead{font-size:18px;color:#52675b}.crumb{font-size:13px;color:#66786e}.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:24px 0}.card{display:block;padding:18px;border:1px solid #dcebe1;border-radius:16px;background:white;color:inherit;text-decoration:none}.card h2{font-size:19px;margin:0 0 8px}.card p{margin:0;color:#52675b;font-size:14px}.meta{font-size:12px;color:#54715f;margin-bottom:7px}.cta{padding:20px;background:#e7f5eb;border-radius:16px;margin-top:26px}.cta a{display:inline-block;margin:6px 10px 0 0;background:#145b40;color:#fff;padding:10px 16px;border-radius:10px;text-decoration:none;font-weight:700}@media(max-width:650px){main{padding:14px}.cards{grid-template-columns:1fr}}</style><script defer src="/seo-traffic.js"></script></head><body>'+
- '<header><a href="/">Xe Đi Mộc Châu</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/dia-diem-ban-do">Điểm trên bản đồ</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/kham-pha/destinations">Điểm đến mới</a><a href="/kham-pha/explore">Dịch vụ &amp; đối tác</a><a href="/kham-pha/an-gi">Ăn gì?</a><a href="/kham-pha/choi-gi">Chơi gì?</a><a href="/kham-pha/o-dau">Ở đâu?</a><a href="/gioi-thieu">Giới thiệu</a></header><main>'+args.body+
+ '<header><a href="/">Xe Đi Mộc Châu</a><a href="/dich-vu">Dịch vụ xe</a><a href="/cam-nang">Cẩm nang</a><a href="/tap-chi-du-lich">Tạp chí du lịch</a><a href="/ban-do-du-lich/">Bản đồ</a><a href="/dia-diem-ban-do">Điểm trên bản đồ</a><a href="/dia-diem-du-lich">Địa điểm</a><a href="/luu-tru">Lưu trú</a><a href="/an-uong">Ăn uống</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/kham-pha/destinations">Điểm đến mới</a><a href="/kham-pha/explore">Dịch vụ &amp; đối tác</a><a href="/kham-pha/an-gi">Ăn gì?</a><a href="/kham-pha/choi-gi">Chơi gì?</a><a href="/kham-pha/o-dau">Ở đâu?</a><a href="/gioi-thieu">Giới thiệu</a></header><main>'+args.body+
  '</main><footer>Xe Đi Mộc Châu – QT Limousine · <a href="tel:0971050324">0971 050 324</a> · <a href="https://zalo.me/0971050324">Zalo</a></footer></body></html>';
 }
 
@@ -2702,6 +2732,15 @@ async function seoContentRows(req:Request,kind:SeoContentKind){
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  for(const [id,row] of Object.entries(store.managedTravel?.[kind]||{}))rows.set(id,{...rows.get(id),...row,id});
  return {complete,rows:[...rows.values()].filter(row=>!row.isDeleted&&row.isPublished!==false&&typeof row.id==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(row.id)&&seoText(row.name)&&seoText(row.description))};
+}
+async function universalPublicLinks(req:Request,current:{name:string;description:string;path:string;group:string}){
+ try{
+ const [guides,destinations,explore]=await Promise.all([seoArticles(req,true),seoContentRows(req,"destinations"),seoContentRows(req,"explore")]);
+ if(!guides.complete||!destinations.complete||!explore.complete)return "";
+ const rows=[...exploreSeoItems([{kind:"destinations",rows:destinations.rows},{kind:"explore",rows:explore.rows}],seoMapPlaces(req)),...guides.articles.map(a=>({name:a.title,description:seoText(a.excerpt),path:"/cam-nang/"+seoSlug(a),group:"guide"}))];
+ const links=universalRelated(current,rows);
+ return links.length?'<section><h2>Khám phá liên quan</h2><ul>'+links.map(x=>'<li><a href="'+seoEscape(x.path)+'">'+seoEscape(x.name)+'</a></li>').join("")+'</ul></section>':"";
+ }catch{return "";}
 }
 const seoContentLabel=(kind:SeoContentKind)=>kind==="destinations"?"Điểm đến Mộc Châu":"Dịch vụ và đối tác Mộc Châu";
 bookingRouter.get("/map/seo-content/:kind/:slug?",async(req,res)=>{
@@ -2726,8 +2765,9 @@ bookingRouter.get("/map/seo-content/:kind/:slug?",async(req,res)=>{
  const image=seoImage({imageUrl:row.imageUrl||row.image});
  const details=(kind==="destinations"?[["Đặc điểm",row.tag],["Khoảng cách",row.distance],["Thời điểm",row.bestTime],["Lưu ý",row.tips]]:[["Danh mục",row.category],["Giá tham khảo / liên hệ",row.priceText]]).concat([["Khu vực",row.area],["Loại trải nghiệm",row.subcategory],["Giá tham khảo",typeof row.priceVnd==="number"&&row.priceUnit?row.priceVnd.toLocaleString("vi-VN")+"đ/"+row.priceUnit:""]]).filter(([,value])=>seoText(value)).map(([heading,value])=>'<h2>'+seoEscape(heading)+'</h2><p>'+seoEscape(value)+'</p>').join("");
  const relatedGroup=EXPLORE_SEO_GROUPS.find(g=>g.id===editorialExploreGroup(row,kind));
- const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">'+seoEscape(label)+'</a></nav><article><h1>'+seoEscape(name)+'</h1><img style="max-width:100%;height:auto;border-radius:12px" src="'+seoEscape(image)+'" alt="'+seoEscape(name)+'"><p>'+seoEscape(row.description)+'</p>'+details+(relatedGroup?'<p><a href="'+exploreSeoPath(relatedGroup.slug)+'">'+seoEscape(relatedGroup.title)+'</a></p>':'')+'<p>Giá, giờ hoạt động và khả năng phục vụ cần xác nhận trực tiếp trước chuyến đi.</p><div class="cta"><a href="/#booking">Tra cứu chuyến và đặt vé</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/dich-vu">Xem dịch vụ xe</a></div></article>';
- const graph={"@context":"https://schema.org","@graph":[LOCAL_SEO_ORG,localSeoGraph(kind==="destinations"?"destination":"explore",name,description,canonical,typeof (row.imageUrl||row.image)==="string"&&(row.imageUrl||row.image).startsWith("/")?image:undefined),seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name,url:canonical}])]};
+ const crossLinks=await universalPublicLinks(req,{name,description:row.description,path:pathname,group:editorialExploreGroup(row,kind)});
+ const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">'+seoEscape(label)+'</a></nav><article><h1>'+seoEscape(name)+'</h1><img style="max-width:100%;height:auto;border-radius:12px" src="'+seoEscape(image)+'" alt="'+seoEscape(name)+'"><p>'+seoEscape(row.description)+'</p>'+details+(relatedGroup?'<p><a href="'+exploreSeoPath(relatedGroup.slug)+'">'+seoEscape(relatedGroup.title)+'</a></p>':'')+'<p>Giá, giờ hoạt động và khả năng phục vụ cần xác nhận trực tiếp trước chuyến đi.</p><div class="cta"><a href="/#booking">Tra cứu chuyến và đặt vé</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/dich-vu">Xem dịch vụ xe</a></div></article>'+crossLinks;
+ const graph={"@context":"https://schema.org","@graph":[LOCAL_SEO_ORG,{...localSeoGraph(kind==="destinations"?"destination":"explore",name,description,canonical,typeof (row.imageUrl||row.image)==="string"&&(row.imageUrl||row.image).startsWith("/")?image:undefined),"@type":publicSchemaType(row.category,kind==="destinations"?"destination":"explore")},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name,url:canonical}])]};
  return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(seoCategoryShell({title,description,canonical,body,graph,image}));
  }catch{return res.status(503).set("Cache-Control","no-store").send("Content temporarily unavailable");}
 });
@@ -2756,7 +2796,7 @@ bookingRouter.get("/map/seo-explore/:slug",async(req,res)=>{
 bookingRouter.get("/map/seo-not-found",(_req,res)=>res.status(404).set("Cache-Control","no-store").type("html").send('<!doctype html><html lang="vi"><meta charset="utf-8"><title>Không tìm thấy trang | Xe Đi Mộc Châu</title><meta name="robots" content="noindex"><h1>Không tìm thấy trang</h1><p><a href="/">Trang chủ</a> · <a href="/dich-vu">Dịch vụ xe</a> · <a href="/cam-nang">Cẩm nang</a></p></html>'));
 // Render map locations from live data, without generating static files or deploying on each edit.
 function seoMapPlaces(req:Request){return ((requestBookingSnapshots.get(req)||loadStoreFromDisk()).mapPlaces||[]).filter(p=>isIndexableMapPlace(p));}
-bookingRouter.get("/map/seo-places/:slug?",(req,res)=>{
+bookingRouter.get("/map/seo-places/:slug?",async(req,res)=>{
  try{
  const rows=seoMapPlaces(req),hub="/dia-diem-ban-do",slug=req.params.slug;
  const label="Địa điểm trên bản đồ du lịch Mộc Châu – Vân Hồ";
@@ -2777,11 +2817,12 @@ bookingRouter.get("/map/seo-places/:slug?",(req,res)=>{
  const photo=p.photos?.find(ph=>!!mapHttps(ph.url));
  const image=seoImage({imageUrl:photo?.url});
  const details=[["Điểm nổi bật",p.highlights],["Giá tham khảo",p.price],["Giờ mở cửa",p.hours],["Lưu ý",p.condition]].filter(([,v])=>!!v?.trim()).map(([k,v])=>'<h2>'+seoEscape(k)+'</h2><p>'+seoEscape(v)+'</p>').join("");
+ const crossLinks=await universalPublicLinks(req,{name:p.name,description:p.description,path:pathname,group:mapExploreGroup(p.category)});
  const mapsUrl="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(p.lat+","+p.lng);
  const gallery=photo?'<img style="max-width:100%;height:auto;border-radius:12px" src="'+seoEscape(image)+'" alt="'+seoEscape(photo.caption||p.name)+'">':"";
  const related=rows.filter(row=>row.id!==p.id).sort((a,b)=>((a.lat-p.lat)**2+(a.lng-p.lng)**2)-((b.lat-p.lat)**2+(b.lng-p.lng)**2)).slice(0,4);
- const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">Địa điểm trên bản đồ</a></nav><article><h1>'+seoEscape(p.name)+'</h1>'+gallery+'<p>'+seoEscape(p.description)+'</p>'+details+'<p><a href="'+seoEscape(mapsUrl)+'" rel="noopener noreferrer">Xem vị trí và chỉ đường</a> · <a href="/ban-do-du-lich/">Bản đồ Mộc Châu</a></p><p>Thông tin theo mùa và giá tham khảo có thể thay đổi; xác nhận trước khi đi.</p><div class="cta"><a href="/?dat-xe=1">Đặt xe đi Mộc Châu</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a></div></article><h2>Điểm đến lân cận</h2><div class="cards">'+related.map(row=>'<a class="card" href="'+seoEscape(mapPlaceSeoPath(row))+'">'+seoEscape(row.name)+'</a>').join("")+'</div>';
- const graph={"@context":"https://schema.org","@graph":[LOCAL_SEO_ORG,{"@type":"Place","@id":canonical+"#place",name:p.name,description,url:canonical,geo:{"@type":"GeoCoordinates",latitude:p.lat,longitude:p.lng},...(photo?{image}: {})},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name:p.name,url:canonical}])]};
+ const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">Địa điểm trên bản đồ</a></nav><article><h1>'+seoEscape(p.name)+'</h1>'+gallery+'<p>'+seoEscape(p.description)+'</p>'+details+'<p><a href="'+seoEscape(mapsUrl)+'" rel="noopener noreferrer">Xem vị trí và chỉ đường</a> · <a href="/ban-do-du-lich/">Bản đồ Mộc Châu</a></p><p>Thông tin theo mùa và giá tham khảo có thể thay đổi; xác nhận trước khi đi.</p><div class="cta"><a href="/?dat-xe=1">Đặt xe đi Mộc Châu</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a></div></article><h2>Điểm đến lân cận</h2><div class="cards">'+related.map(row=>'<a class="card" href="'+seoEscape(mapPlaceSeoPath(row))+'">'+seoEscape(row.name)+'</a>').join("")+'</div>'+crossLinks;
+ const graph={"@context":"https://schema.org","@graph":[LOCAL_SEO_ORG,{"@type":publicSchemaType(p.category,"map"),"@id":canonical+"#place",name:p.name,description,url:canonical,geo:{"@type":"GeoCoordinates",latitude:p.lat,longitude:p.lng},...(photo?{image}: {})},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name:p.name,url:canonical}])]};
  return res.set("Cache-Control",cache).type("html").send(seoCategoryShell({title,description,canonical,body,graph,image}));
  }catch{return res.status(503).set("Cache-Control","no-store").send("Không tải được địa điểm.");}
 });
@@ -2809,7 +2850,8 @@ async function seoInventory(req:Request){
  const {articles}=guideResult;
  const maps=seoMapPlaces(req);
  const entries:Array<{path:string;lastmod?:string}>=[
-   {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},{path:"/ban-do-du-lich/"},{path:"/dia-diem-ban-do"},
+   {path:"/"},{path:"/cam-nang"},{path:"/dich-vu"},
+   ...(guideResult.complete&&magazineCollections(articles,seoSlug,true).some(g=>g.articles.length)?[{path:MAGAZINE_PATH}]:[]),{path:"/ban-do-du-lich/"},{path:"/dia-diem-ban-do"},
    ...maps.map(p=>({path:mapPlaceSeoPath(p)})),
    ...SEO_SERVICE_PAGES.map(page=>({path:"/dich-vu/"+page.slug})),
    ...SEO_EXTRA_PAGES.map(page=>({path:page.path})),
@@ -2907,6 +2949,23 @@ bookingRouter.get("/admin/seo-audit",async(req,res)=>{
  return res.json({complete,generatedAt:new Date().toISOString(),sitemapCount:entries.length,reviewedCount:rows.length,rows,mapNeedsContent});
  }catch{return res.status(503).json({error:"Không kiểm tra được dữ liệu SEO. Không thay đổi nội dung."});}
 });
+bookingRouter.get("/map/seo-magazine",async(req,res)=>{
+ try{
+  const {articles,complete}=await seoArticles(req);
+  const groups=magazineCollections(articles,seoSlug,complete);
+  const items=groups.flatMap(g=>g.articles);
+  const indexable=complete&&items.length>0;
+  const canonical=seoBase+MAGAZINE_PATH;
+  const title="Tạp chí du lịch Mộc Châu – Vân Hồ | Ăn, chơi, ở và lịch trình";
+  const description="Khám phá tám chuyên mục du lịch Mộc Châu – Vân Hồ: ăn uống, điểm đến, lưu trú, phương tiện, đặc sản, cẩm nang, lịch trình và review.";
+  const nav='<nav class="cards" aria-label="Tám chuyên mục">'+groups.map(g=>'<a class="card" href="#'+g.id+'"><h2>'+seoEscape(g.title)+'</h2><p>'+seoEscape(g.description)+'</p></a>').join("")+'</nav>';
+  const sections=groups.map(g=>'<section id="'+g.id+'" aria-labelledby="mag-'+g.id+'"><h2 id="mag-'+g.id+'">'+seoEscape(g.title)+'</h2><p>'+seoEscape(g.description)+'</p>'+(g.articles.length?'<div class="cards">'+g.articles.map(a=>'<a class="card" href="'+seoEscape(a.path)+'"><h3>'+seoEscape(a.title)+'</h3><p>'+seoEscape(a.description)+'</p></a>').join("")+'</div>':'<p>'+(complete?"Chưa có bài riêng đã xuất bản trong chuyên mục này.":"Chưa đồng bộ được danh mục bài viết.")+'</p>')+(g.links.length?'<ul>'+g.links.map(l=>'<li><a href="'+seoEscape(l.path)+'">'+seoEscape(l.title)+'</a></li>').join("")+'</ul>':'')+'</section>').join("");
+  const body='<nav class="crumb"><a href="/">Trang chủ</a> › Tạp chí du lịch</nav><h1>Tạp chí du lịch Mộc Châu – Vân Hồ</h1><p class="lead">'+seoEscape(description)+'</p>'+nav+sections+'<div class="cta"><a href="/moc-chau-hom-nay">Kiểm tra thời tiết</a><a href="/lap-lich-trinh-moc-chau">Lập lịch và tính chi phí</a><a href="/dich-vu">Tra cứu dịch vụ xe</a></div>';
+  const graph={"@context":"https://schema.org","@graph":[{"@type":"CollectionPage",name:title,description,url:canonical,inLanguage:"vi-VN",mainEntity:{"@type":"ItemList",itemListElement:items.map((a,i)=>({"@type":"ListItem",position:i+1,name:a.title,url:seoBase+a.path}))}},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:"Tạp chí du lịch",url:canonical}])]};
+  if(!indexable)res.set("X-Robots-Tag","noindex, follow");
+  return res.set("Cache-Control",indexable?"public, max-age=0, s-maxage=60":"no-store").type("html").send(seoCategoryShell({title,description,canonical,body,graph,noindex:!indexable}));
+ }catch{return res.status(503).set("Cache-Control","no-store").set("X-Robots-Tag","noindex").send("Tạp chí du lịch tạm thời chưa khả dụng.");}
+});
 bookingRouter.get("/map/seo-category/:kind",async(req,res)=>{
  try{
   const kind=String(req.params.kind||"");
@@ -2932,6 +2991,41 @@ bookingRouter.get("/map/seo-category/:kind",async(req,res)=>{
   return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(seoCategoryShell({title,description,canonical,body,graph}));
  }catch{return res.status(503).set("Cache-Control","no-store").send("Category temporarily unavailable");}
 });
+// Daily SEO overlay: stored separately from booking and editorial records.
+bookingRouter.get("/cron/auto-seo",async(req,res)=>{
+ res.set("Cache-Control","no-store");
+ const secret=process.env.CRON_SECRET?.trim()||"",supplied=(req.header("authorization")||"").replace(/^Bearer\s+/i,"");
+ if(!secret||Buffer.byteLength(secret)!==Buffer.byteLength(supplied)||!timingSafeEqual(Buffer.from(secret),Buffer.from(supplied)))return res.status(401).json({error:"Unauthorized"});
+ if(process.env.VERCEL_ENV!=="production")return res.status(403).end();
+ try{
+  const existing=await readCmsFile("private_auto_seo_v1");
+  if(existing?.data?.enabled===false)return res.json({enabled:false,changed:0});
+  const [catalog,destinations,explore]=await Promise.all([seoArticles(req,true),seoContentRows(req,"destinations"),seoContentRows(req,"explore")]);
+  if(!catalog.complete||!destinations.complete||!explore.complete)return res.status(503).json({error:"CMS catalog incomplete; no changes"});
+  const patches=planAutoSeo(catalog.articles);
+  const before=existing?.data?.patches||{};
+  const coverage={articles:catalog.articles.length,destinations:destinations.rows.length,explore:explore.rows.length,map:seoMapPlaces(req).length,services:SEO_SERVICE_PAGES.length};
+  const changed=Object.keys(patches).filter(id=>JSON.stringify(patches[id])!==JSON.stringify(before[id])).length;
+  if(existing&&JSON.stringify(before)===JSON.stringify(patches)&&JSON.stringify(existing.data.coverage)===JSON.stringify(coverage))return res.json({enabled:true,changed:0,eligible:Object.keys(patches).length});
+  const data={enabled:true,patches,coverage,previous:before,updatedAt:new Date().toISOString(),changed,scanned:catalog.articles.length};
+  const sha=await writeCmsFile("private_auto_seo_v1",data,existing?.sha);
+  const verified=await readCmsFile("private_auto_seo_v1");
+  if(verified?.sha!==sha)throw Error("SEO write not verified");
+  return res.json({enabled:true,changed,scanned:data.scanned,eligible:Object.keys(patches).length});
+ }catch{return res.status(503).json({error:"Auto SEO could not verify update"});}
+});
+bookingRouter.get("/admin/auto-seo",async(req,res)=>{
+ res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
+ try{const s=await readCmsFile("private_auto_seo_v1");return res.json({enabled:s?.data?.enabled!==false,updatedAt:s?.data?.updatedAt||null,changed:s?.data?.changed||0,scanned:s?.data?.scanned||0,eligible:Object.keys(s?.data?.patches||{}).length,revision:s?.sha||null,coverage:s?.data?.coverage||null});}catch{return res.status(503).json({error:"Không đọc được trạng thái Auto SEO"});}
+});
+bookingRouter.post("/admin/auto-seo",async(req,res)=>{
+ res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
+ if(process.env.VERCEL_ENV!=="production")return res.status(403).end();
+ if(typeof req.body?.enabled!=="boolean")return res.status(400).end();
+ try{const s=await readCmsFile("private_auto_seo_v1");if((s?.sha||null)!==req.body.revision)return res.status(409).end();
+ const data={...(s?.data||{patches:{}}),enabled:req.body.enabled};await writeCmsFile("private_auto_seo_v1",data,s?.sha);return res.json({ok:true});}catch{return res.status(503).end();}
+});
+
 bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
  try{
   const {articles,complete}=await seoArticles(req),slug=req.params.slug;
@@ -2939,15 +3033,18 @@ bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
   if(!a)return res.status(complete?404:503).set("Cache-Control","no-store").send(complete?"Không tìm thấy bài viết":"Bài viết đang được đồng bộ");
   const canonical=seoBase+"/cam-nang/"+encodeURIComponent(seoSlug(a));
   if(slug!==seoSlug(a))return res.redirect(301,canonical);
-  const fields=articleSeoFields(a,a),title=fields.seoTitle,desc=fields.metaDescription,image=seoImage(a),published=seoDate(a.date),modified=seoDate(a.updatedAt);
+  const media=articleMedia(a);
+  const citations=collectArticleReferences(a.content);
+  const fields=articleSeoFields(a,a),title=fields.seoTitle,desc=fields.metaDescription,image=media.socialImage,published=seoDate(a.date),modified=seoDate(a.updatedAt);
   const graph={"@context":"https://schema.org","@graph":[
-   {"@type":"Article","@id":canonical+"#article",headline:a.title,name:title,description:desc,image:[image],mainEntityOfPage:canonical,inLanguage:"vi-VN",
+   {"@type":"Article","@id":canonical+"#article",headline:a.title,name:title,description:desc,...(media.images.length?{image:media.images}:{}),...(citations.length?{citation:citations}:{}),mainEntityOfPage:canonical,inLanguage:"vi-VN",
     author:{"@type":"Organization",name:"Xe Đi Mộc Châu"},publisher:{"@type":"Organization",name:"Xe Đi Mộc Châu – QT Limousine",url:seoBase},
     ...(published?{datePublished:published}:{}),...(modified?{dateModified:modified}:{})},
    seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:"Cẩm nang du lịch",url:seoBase+"/cam-nang"},{name:a.title,url:canonical}])
   ]};
-  const body=a.content.filter((p:any)=>typeof p==="string").map((p:string)=>p.startsWith("### ")? "<h3>"+seoEscape(p.slice(4))+"</h3>":p.startsWith("## ")? "<h2>"+seoEscape(p.slice(3))+"</h2>":"<p>"+seoEscape(p)+"</p>").join("");
-  const related=articles.filter(x=>x.id!==a.id).sort((x,y)=>Number(y.category===a.category)-Number(x.category===a.category)).slice(0,4).map(x=>'<li><a href="/cam-nang/'+seoEscape(seoSlug(x))+'">'+seoEscape(x.title)+'</a></li>').join("");
+  const {body,toc}=renderArticleStory(a.content);
+  const crossLinks=await universalPublicLinks(req,{name:a.title,description:seoText(a.excerpt),path:"/cam-nang/"+seoSlug(a),group:"guide"});
+  const related=selectRelatedArticles(a,articles,seoSlug,4).map(x=>'<li><a href="/cam-nang/'+seoEscape(seoSlug(x))+'">'+seoEscape(x.title)+'</a></li>').join("");
   const publishedLabel=a.date?'<p class="meta">Ngày đăng: '+seoEscape(a.date)+'</p>':"";
   const html='<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
    '<title>'+seoEscape(title)+'</title><meta name="description" content="'+seoEscape(desc)+'"><meta name="robots" content="index,follow,max-image-preview:large">'+
@@ -2957,16 +3054,29 @@ bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
    '<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="'+seoEscape(title)+'"><meta name="twitter:description" content="'+seoEscape(desc)+'"><meta name="twitter:image" content="'+seoEscape(image)+'">'+
    (published?'<meta property="article:published_time" content="'+published+'">':"")+(modified?'<meta property="article:modified_time" content="'+modified+'">':"")+
    '<script type="application/ld+json">'+JSON.stringify(graph).replace(/</g,"\\u003c")+'</script>'+
-   '<style>body{font:17px/1.7 system-ui;color:#17382b;background:#f4f8f4;margin:0}header{background:#fff;padding:14px 20px;border-bottom:1px solid #e2eee5}header a{margin-right:14px;color:#075b42;text-decoration:none;font-weight:700}main{max-width:900px;margin:24px auto;padding:clamp(18px,4vw,36px);background:white;border-radius:18px}img{max-width:100%;height:auto;border-radius:12px}a{color:#075b42}h1{line-height:1.3}h2{margin-top:28px}p{overflow-wrap:anywhere;white-space:pre-line}.meta{font-size:13px;color:#65776b}.cta{display:inline-block;background:#064e3b;color:white;padding:12px 20px;border-radius:12px;text-decoration:none;font-weight:700}.related{background:#f4f8f4;padding:16px;border-radius:12px}@media(max-width:600px){main{margin:12px}}</style><script defer src="/seo-traffic.js"></script></head><body>'+
+   '<style>body{font:17px/1.7 system-ui;color:#17382b;background:#f4f8f4;margin:0}header{background:#fff;padding:14px 20px;border-bottom:1px solid #e2eee5}header a{margin-right:14px;color:#075b42;text-decoration:none;font-weight:700}main{max-width:900px;margin:24px auto;padding:clamp(18px,4vw,36px);background:white;border-radius:18px}img{max-width:100%;height:auto;border-radius:12px}a{color:#075b42}h1{line-height:1.3}h2{margin-top:28px}p{overflow-wrap:anywhere;white-space:pre-line}.meta{font-size:13px;color:#65776b}.cta{display:inline-block;background:#064e3b;color:white;padding:12px 20px;border-radius:12px;text-decoration:none;font-weight:700}.related{background:#f4f8f4;padding:16px;border-radius:12px}.article-toc{background:#f4f8f4;padding:16px;border-radius:12px;margin:20px 0}.article-toc summary{cursor:pointer;font-weight:700}.article-toc .toc-sub{margin-left:1em}.article-reference{font-size:14px;overflow-wrap:anywhere;background:#f4f8f4;padding:12px;border-radius:10px}.article-cover{display:block;width:100%;max-height:480px;object-fit:contain;background:#f4f8f4}.article-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.article-gallery img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#f4f8f4}@media(max-width:600px){main{margin:12px}.article-gallery{grid-template-columns:1fr}}</style><script defer src="/seo-traffic.js"></script></head><body>'+
    '<header><a href="/">Trang chủ</a> · <a href="/cam-nang">Cẩm nang du lịch</a> · <a href="/dich-vu">Dịch vụ xe</a></header><main><nav class="meta" aria-label="Đường dẫn"><a href="/">Trang chủ</a> › <a href="/cam-nang">Cẩm nang du lịch</a> › '+seoEscape(a.title)+'</nav>'+
-   '<article><h1>'+seoEscape(a.title)+'</h1>'+publishedLabel+'<p class="lead">'+seoEscape(a.excerpt)+'</p><img src="'+seoEscape(image)+'" alt="'+seoEscape(a.imageAlt||a.title)+'" fetchpriority="high">'+body+
-   '<p><a class="cta" href="/#booking">Kiểm tra lịch xe và đặt vé</a> · <a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xem dịch vụ Limousine</a> · <a href="/dich-vu/xe-ghep-ha-noi-moc-chau">Xe ghép</a> · <a href="/dich-vu/bao-xe-rieng-ha-noi-moc-chau">Bao xe riêng</a></p><h2>Bài viết liên quan</h2><ul>'+related+'</ul><p><a href="/cam-nang">Xem toàn bộ cẩm nang du lịch Mộc Châu</a></p></article></main></body></html>';
+   '<article><h1>'+seoEscape(a.title)+'</h1>'+publishedLabel+'<p class="lead">'+seoEscape(a.excerpt)+'</p>'+media.coverHtml+toc+body+media.galleryHtml+
+   '<p><a class="cta" href="/#booking" data-seo-booking-article="'+seoEscape(a.id)+'">Kiểm tra lịch xe và đặt vé</a> · <a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xem dịch vụ Limousine</a> · <a href="/dich-vu/xe-ghep-ha-noi-moc-chau">Xe ghép</a> · <a href="/dich-vu/bao-xe-rieng-ha-noi-moc-chau">Bao xe riêng</a></p>'+(related?'<h2>Bài viết liên quan</h2><ul>'+related+'</ul>':'')+'<p><a href="/lap-lich-trinh-moc-chau">Lập lịch trình riêng</a></p><p><a href="/cam-nang">Xem toàn bộ cẩm nang du lịch Mộc Châu</a></p></article>'+crossLinks+'</main><script type="module" src="/seo-article-engagement.js"></script></body></html>';
   return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(html);
  }catch{return res.status(503).set("Cache-Control","no-store").send("Article temporarily unavailable");}
 });
 // Durable lightweight article counters using the existing encrypted store.
 const contentEvents=["view","like","save","share","booking_click"];
 const contentDay=()=>new Date().toISOString().slice(0,10);
+bookingRouter.get("/admin/analytics/content",async(req,res)=>{
+ res.set("Cache-Control","private, no-store");
+ if(!await requireAdmin(req,res))return;
+ const days=req.query.days==="7"?7:30;
+ try{
+  const catalog=await seoArticles(req);
+  if(!catalog.complete)return res.status(503).json({error:"Chưa đồng bộ đầy đủ danh mục bài viết."});
+  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+  const report=contentPerformance(catalog.articles,store.managedTravel?.articleMetrics||{},days);
+  const linked=articleBookingSummary(catalog.articles,Object.values(store.bookings),report.start,report.end);
+  return res.json({...report,linked});
+ }catch{return res.status(503).json({error:"Chưa tải được báo cáo nội dung."});}
+});
 bookingRouter.get("/map/article-metrics",(req,res)=>{
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  const stats:Record<string,any>={};
@@ -3013,34 +3123,69 @@ bookingRouter.get("/map/content", (req,res)=>{
  const kind=String(req.query.kind||"");
  if(!managedKinds.includes(kind))return res.status(400).json({error:"Danh mục không hợp lệ."});
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+ // Preserve hiding overrides for client-side merging, without sending draft contents.
+ return res.json({items:publicManagedRows(Object.values(store.managedTravel?.[kind]||{}))});
+});
+bookingRouter.get("/admin/travel-content",async(req,res)=>{
+ res.set("Cache-Control","private, no-store");
+ if(!await requireAdmin(req,res))return;
+ const kind=String(req.query.kind||"");
+ if(!managedKinds.includes(kind))return res.status(400).json({error:"Danh mục không hợp lệ."});
+ const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  return res.json({items:Object.values(store.managedTravel?.[kind]||{})});
 });
 bookingRouter.post("/admin/travel-content",async(req,res)=>{
  const admin=await requireAdmin(req,res);if(!admin)return;
- const {kind,changes}=req.body||{};
+ const {kind,createOnly=false,previewOnly=false}=req.body||{};
+ let changes=req.body?.changes;
+ if((createOnly||previewOnly)&&kind!=="articles"||previewOnly&&!createOnly)return res.status(400).json({error:"Chỉ hỗ trợ nhập mới bản nháp."});
+ if(createOnly){try{changes=draftImportRows(changes);}catch(e:any){return res.status(400).json({error:e.message});}}
  if(!managedKinds.includes(kind)||!Array.isArray(changes)||!changes.length||changes.length>50)return res.status(400).json({error:"Danh mục hoặc thay đổi không hợp lệ."});
  const allowed=kind==="articles"?["id","title","excerpt","content","imageUrl","category","categoryLabel","readTime","date","views","likes","saves","isHot","albumImages","isPublished","isDeleted","seoTitle","metaDescription","slug","imageAlt","albumAlts","updatedAt"]:kind==="destinations"?["id","name","image","tag","distance","description","bestTime","tips","isPublished","isDeleted",...EXPLORE_DETAIL_KEYS]:["id","category","name","priceText","description","featured","imageUrl","isPublished","isDeleted",...EXPLORE_DETAIL_KEYS];
  const clean=[];
  const existingArticles=kind==="articles"?await seoArticles(req):null;
  if(existingArticles&&!existingArticles.complete)return res.status(503).json({error:"Chưa đọc đủ nguồn bài viết để bảo vệ URL cũ. Tải lại trước khi lưu."});
- const occupied=new Map<string,string>((existingArticles?.articles||[]).map(a=>[seoSlug(a),a.id]));
+ const occupied=new Map<string,any>((existingArticles?.allArticles||[]).map(a=>[a.id,a]));
+ const batchIds=new Set<string>();
  for(const row of changes){
   if(!row||typeof row!=="object"||!/^[A-Za-z0-9_-]{1,100}$/.test(row.id||"")||["__proto__","constructor","prototype"].includes(row.id)||Object.keys(row).some(k=>!allowed.includes(k)))return res.status(400).json({error:"Dữ liệu nội dung không hợp lệ."});
+  if(batchIds.has(row.id))return res.status(400).json({error:"Một mục xuất hiện nhiều lần trong cùng yêu cầu."});
+  batchIds.add(row.id);
   if(kind!=="articles"&&!row.isDeleted&&!validExploreDetails(row))return res.status(400).json({error:"Kiểm tra khu vực, loại trải nghiệm, giá kèm đơn vị và cặp tọa độ."});
   if(JSON.stringify(row).length>120000)return res.status(400).json({error:"Ảnh hoặc nội dung quá lớn. Sử dụng URL ảnh HTTPS hoặc ảnh nhỏ hơn."});
   if(!row.isDeleted&&(typeof (kind==="articles"?row.title:row.name)!=="string"||!(kind==="articles"?row.title:row.name).trim()||kind==="articles"&&(!Array.isArray(row.content)||row.content.some(x=>typeof x!=="string"))))return res.status(400).json({error:"Nhập đầy đủ tên và nội dung."});
   for(const k of ["image","imageUrl","albumImages"]){if(row[k]===undefined)continue;const values=Array.isArray(row[k])?row[k]:[row[k]];if(values.some(v=>typeof v!=="string"||v&&!(v.startsWith("/")&&!v.startsWith("//")&&!v.includes("\\")||/^https:\/\//i.test(v)||/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v))))return res.status(400).json({error:"Ảnh không hợp lệ."});}
-  if(kind==="articles"&&!row.isDeleted){
-   const previous=existingArticles?.articles.find(a=>a.id===row.id);
-   const fields=articleSeoFields(row,previous);
-   const owner=occupied.get(fields.slug);
-   if(owner&&owner!==row.id)return res.status(409).json({error:"Đường dẫn SEO đã được sử dụng. Chọn đường dẫn khác cho bài mới."});
-   occupied.set(fields.slug,row.id);
-   clean.push({...row,...fields,updatedAt:new Date().toISOString()});
+  if(kind==="articles"){
+   const previous=occupied.get(row.id);
+   if(createOnly&&(previous||[...occupied.values()].some(a=>sameDraftTitle(a.title,row.title))))return res.status(409).json({error:"ID hoặc tiêu đề bài đã tồn tại; không ghi đè: "+row.title});
+   // Tombstones retain their canonical route; unpublished edits also preserve URLs.
+   const next=row.isDeleted?{...row,...(previous?{slug:seoSlug(previous)}:{})}:{...row,...articleSeoFields(row,previous),updatedAt:new Date().toISOString()};
+   if(!row.isDeleted&&conflictingArticlePath(next,[...occupied.values()]))return res.status(409).json({error:"Đường dẫn SEO hoặc đường dẫn cũ đã được sử dụng. Chọn đường dẫn khác cho bài mới."});
+   occupied.set(row.id,next);
+   clean.push(next);
   }else clean.push(row);
+ }
+ if(previewOnly){
+  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+  const projected={...(store.managedTravel||{}),articles:{...(store.managedTravel?.articles||{}),...Object.fromEntries(clean.map(row=>[row.id,row]))}};
+  const bytes=Buffer.byteLength(JSON.stringify(projected)),total=Buffer.byteLength(JSON.stringify({...store,managedTravel:projected}));
+  if(bytes>240000||total>650000)return res.status(400).json({error:"Gói vượt giới hạn kho hiện tại; không lưu hoặc tự xóa nội dung cũ."});
+  return res.set("Cache-Control","private, no-store").json({preview:true,count:clean.length,projectedBytes:bytes,projectedStoreBytes:total,items:clean.map(r=>({id:r.id,title:r.title,slug:r.slug,isPublished:false}))});
  }
  try{const items=await withStoreLock(store=>{
   store.managedTravel||={};const rows=store.managedTravel[kind]||{};
+  if(existingArticles){
+   // Recheck against the latest managed snapshot inside the durable write lock.
+   const current=new Map<string,any>(existingArticles.baseArticles.map(a=>[a.id,a]));
+   for(const [id,row] of Object.entries(rows))current.set(id,{...current.get(id),...(row as any),id});
+   for(const row of clean){
+    const previous=current.get(row.id);
+    if(createOnly&&(previous||[...current.values()].some(a=>sameDraftTitle(a.title,row.title))))throw Object.assign(Error("Bài vừa được tạo. Không ghi đè; tải lại danh sách."),{statusCode:409});
+    if(previous&&seoSlug(previous)!==seoSlug(row))throw Object.assign(Error("Đường dẫn bài viết vừa thay đổi. Tải lại trước khi lưu."),{statusCode:409});
+    if(!row.isDeleted&&conflictingArticlePath(row,[...current.values()]))throw Object.assign(Error("Đường dẫn SEO vừa được sử dụng. Tải lại trước khi lưu."),{statusCode:409});
+    current.set(row.id,row);
+   }
+  }
   for(const row of clean)rows[row.id]=row;
   store.managedTravel[kind]=rows;
   if(Buffer.byteLength(JSON.stringify(store))>650000||Buffer.byteLength(JSON.stringify(store.managedTravel))>240000)throw Object.assign(Error("Kho nội dung nhúng đã đạt giới hạn. Hãy dùng liên kết ảnh HTTPS hoặc xóa bớt ảnh nhúng."),{statusCode:400});
@@ -4332,7 +4477,8 @@ bookingRouter.get("/admin/marketing/campaigns",async(req:Request,res:Response)=>
  const days=Number(req.query.days);if(![7,30,90].includes(days))return res.status(400).json({error:"Khoảng thời gian không hợp lệ."});
  const store=loadStoreFromDisk();
  res.set("Cache-Control","private, no-store");
- return res.json(campaignSummary(Object.values(store.bookings),store.transactions,days));
+ const report=campaignSummary(Object.values(store.bookings),store.transactions,days);
+ return res.json({...report,sources:sourceTotals(report.groups)});
 });
 bookingRouter.get("/admin/finance/report", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);

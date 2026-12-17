@@ -10,13 +10,13 @@ export const EXPLORE_CATEGORIES=[
  {id:"trust",title:"Đối tác uy tín",description:"Tra cứu đối tác đã xác nhận",icon:"🛡️",image:""},
 ] as const;
 export type ExploreId=typeof EXPLORE_CATEGORIES[number]["id"];
-export type ExploreBanner={id:ExploreId;image:string;visible:boolean;order:number};
+export type ExploreBanner={id:ExploreId;image:string;visible:boolean;order:number;previewLimit?:number};
 export const DEFAULT_EXPLORE_BANNERS:ExploreBanner[]=EXPLORE_CATEGORIES.map((x,i)=>({id:x.id,image:x.image,visible:true,order:i}));
 const ids=new Set<string>(EXPLORE_CATEGORIES.map(x=>x.id));
 export function normalizeExploreBanners(raw:unknown):ExploreBanner[]{
  const saved=Array.isArray(raw)?raw:[],seen=new Set<string>();
  const rows:ExploreBanner[]=[];
- for(const r of saved){if(!r||!ids.has(r.id)||seen.has(r.id)||typeof r.image!=="string"||typeof r.visible!=="boolean"||!Number.isInteger(r.order))continue;seen.add(r.id);rows.push({id:r.id,image:r.image,visible:r.visible,order:r.order});}
+ for(const r of saved){if(!r||!ids.has(r.id)||seen.has(r.id)||typeof r.image!=="string"||typeof r.visible!=="boolean"||!Number.isInteger(r.order))continue;seen.add(r.id);rows.push({id:r.id,image:r.image,visible:r.visible,order:r.order,...(Number.isInteger(r.previewLimit)&&r.previewLimit>=2&&r.previewLimit<=8?{previewLimit:r.previewLimit}:{})});}
  for(const r of DEFAULT_EXPLORE_BANNERS)if(!seen.has(r.id))rows.push({...r});
  return rows.sort((a,b)=>a.order-b.order||DEFAULT_EXPLORE_BANNERS.findIndex(x=>x.id===a.id)-DEFAULT_EXPLORE_BANNERS.findIndex(x=>x.id===b.id));
 }

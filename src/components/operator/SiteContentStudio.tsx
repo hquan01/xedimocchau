@@ -1,4 +1,5 @@
 import React, {useEffect,useState} from 'react';
+import {EXPLORE_CATEGORIES,normalizeExploreBanners,type ExploreBanner} from '../../lib/exploreCategories';
 import {FALLBACK_SOCIAL_IMAGE,isSocialImageRef} from '../../lib/siteAppearance';
 import {Save,ImagePlus,Plus,Trash2,ArrowUp,ArrowDown,Eye,EyeOff} from 'lucide-react';
 import type {GuideArticle} from '../../types';
@@ -96,13 +97,14 @@ export default function SiteContentStudio({articles:sourceArticles}: {articles:G
   const {items:articles}=useManagedContent<GuideArticle>('articles',ALL_STUDIO_GUIDES);
   const {content:server,error:loadError,ready:sourceReady,revision,readOnly}=useSiteContent(true);
   const [draft,setDraft]=useState<SiteContent>(server);
-  const [editorSection,setEditorSection]=useState<'identity'|'slides'|'tiles'|'stories'|'growth'|'tiktok'|'tickets'|'contacts'>('identity');
+  const [editorSection,setEditorSection]=useState<'identity'|'slides'|'tiles'|'explore'|'stories'|'growth'|'tiktok'|'tickets'|'contacts'>('identity');
   const [metrics,setMetrics]=useState<MetricsSnapshot>(EMPTY_METRICS);
   useEffect(()=>{let alive=true;getContentMetrics(draft.featuredTrendingDays||30).then(data=>{if(alive)setMetrics(data)});return()=>{alive=false}},[draft.featuredTrendingDays]);
   const editorTabs = [
     {id:'identity',label:'Logo & banner chính'},
     {id:'slides',label:'Banner chuyển tiếp'},
     {id:'tiles',label:'Danh mục trang chủ'},
+    {id:'explore',label:'Danh mục Khám phá'},
     {id:'stories',label:'Bài HOT & điểm đến'},
     {id:'growth',label:'Tự động thịnh hành'},
     {id:'tiktok',label:'Video TikTok'},
@@ -180,6 +182,7 @@ export default function SiteContentStudio({articles:sourceArticles}: {articles:G
         </div></div>
         <input aria-label="Tên banner" className={inputClass} value={slide.title} onChange={e=>edit({heroSlides:(draft.heroSlides||[]).map(x=>x.id===slide.id?{...x,title:e.target.value}:x)})}/>
         <input aria-label="Mô tả banner" className={inputClass} value={slide.description} onChange={e=>edit({heroSlides:(draft.heroSlides||[]).map(x=>x.id===slide.id?{...x,description:e.target.value}:x)})}/>
+        <div className="grid grid-cols-2 gap-2"><label className="text-xs font-bold">Hiện từ ngày (tùy chọn)<input type="date" className={inputClass} value={slide.startDate||""} onChange={e=>edit(current=>({heroSlides:(current.heroSlides||[]).map(x=>x.id===slide.id?{...x,startDate:e.target.value}:x)}))}/></label><label className="text-xs font-bold">Hiện đến hết ngày<input type="date" min={slide.startDate||undefined} className={inputClass} value={slide.endDate||""} onChange={e=>edit(current=>({heroSlides:(current.heroSlides||[]).map(x=>x.id===slide.id?{...x,endDate:e.target.value}:x)}))}/></label></div><p className="text-xs text-stone-500">Để trống nếu không giới hạn. Theo ngày Việt Nam; vẫn cần bật hiển thị.</p>
         {slide.imageUrl&&<img src={slide.imageUrl} alt={slide.title} className="w-full h-28 object-cover rounded-xl"/>}
         <input aria-label="Đường dẫn ảnh" className={inputClass} value={slide.imageUrl.startsWith('data:')?'(Ảnh đã tải từ thiết bị – nhấn Xuất bản)':slide.imageUrl} readOnly={slide.imageUrl.startsWith('data:')} onChange={e=>edit(current=>({heroSlides:(current.heroSlides||[]).map(x=>x.id===slide.id?{...x,imageUrl:e.target.value}:x)}))}/>
         <Uploader onFile={url=>edit(current=>({heroSlides:(current.heroSlides||[]).map(x=>x.id===slide.id?{...x,imageUrl:url}:x)}))}/>
@@ -281,6 +284,11 @@ export default function SiteContentStudio({articles:sourceArticles}: {articles:G
       </div>)}
     </section>
     )}
+    {editorSection === 'explore' && <section className="space-y-3"><h3 className="font-extrabold">Danh mục Khám phá 8.3</h3><p className="text-xs text-stone-600">Tùy chỉnh số thẻ xem trước từ 2–8, thứ tự và ẩn/hiện lối vào. Khách vẫn có thể xem toàn bộ dữ liệu bằng nút Xem tất cả. Bấm Xuất bản để lưu.</p>{normalizeExploreBanners(draft.exploreBanners).map((row,i,rows)=>{
+      const patch=(v:Partial<ExploreBanner>)=>edit(current=>({exploreBanners:normalizeExploreBanners(current.exploreBanners).map(b=>b.id===row.id?{...b,...v}:b)}));
+      const shift=(delta:number)=>{const next=rows.slice(),j=i+delta;if(j<0||j>=next.length)return;[next[i],next[j]]=[next[j],next[i]];edit({exploreBanners:next.map((b,k)=>({...b,order:k}))})};
+      return <div key={row.id} className="rounded-xl border border-stone-200 p-3 space-y-2"><div className="flex flex-wrap gap-2 items-center"><b className="text-sm flex-1">{EXPLORE_CATEGORIES.find(c=>c.id===row.id)?.title}</b><label className="text-xs"><input type="checkbox" checked={row.visible} onChange={e=>patch({visible:e.target.checked})}/> Hiện lối vào</label><button type="button" aria-label={"Đưa "+row.id+" lên"} disabled={i===0} onClick={()=>shift(-1)} className="min-h-[44px] px-3 rounded-lg border disabled:opacity-30">↑</button><button type="button" aria-label={"Đưa "+row.id+" xuống"} disabled={i===rows.length-1} onClick={()=>shift(1)} className="min-h-[44px] px-3 rounded-lg border disabled:opacity-30">↓</button></div>{!["guide","trust"].includes(row.id)&&<label className="flex items-center gap-2 text-xs font-bold">Số thẻ xem trước<select aria-label={"Số thẻ "+row.id} value={row.previewLimit??(row.id==="play"?6:4)} onChange={e=>patch({previewLimit:Number(e.target.value)})} className="min-h-[44px] rounded-lg border bg-white px-2">{[2,3,4,5,6,7,8].map(n=><option key={n} value={n}>{n}</option>)}</select></label>}<label className="block text-xs font-bold">Ảnh danh mục<input className={inputClass} value={row.image.startsWith("data:")?"":row.image} onChange={e=>patch({image:e.target.value})} placeholder="URL HTTPS hoặc đường dẫn nội bộ"/></label><Uploader onFile={image=>patch({image})}/></div>
+    })}</section>}
     {editorSection === 'contacts' && (
     <section className="space-y-2"><h3 className="font-extrabold">Kênh liên hệ</h3>{([['hotline','Hotline'],['zaloUrl','Zalo'],['messengerUrl','Messenger']] as const).map(([k,label])=><label className="block text-xs font-bold" key={k}>{label}<input className={`${inputClass} mt-1`} value={draft[k]} onChange={e=>edit({[k]:e.target.value})}/></label>)}</section>
     )}

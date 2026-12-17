@@ -1,13 +1,14 @@
-import React, { useState, useEffect, useMemo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import {planId,planBudgetAmount,nextPlanDay,savePlanPhoto,deletePlanPhoto} from '../lib/travelPlanLocal';
 import {PLAN_ACTIVITY_TYPES,PLAN_BUDGET_GROUPS,vietnamDay,tripStatus,planDate,validActivity,sortPlanItems,movePlanDay,planProgress,planBudgetSummary} from '../lib/travelPlanSmart';
 import {MAP_TRIP_STORAGE,mapSelectedIds,publicMapPlaces,appendPlanPlaces,tripBookingDraft,type PlanPlace,type PlanActivity} from '../lib/travelPlanIntegration';
 const PlanLocalPhoto=lazy(()=>import('../components/PlanLocalPhoto'));
 const GlobalTravelSearch = lazy(() => import('../components/GlobalTravelSearch'));
-import {useSiteContent} from '../lib/siteContent';
-import {publicImage} from '../lib/publicMedia';
+import {useSiteContent,type SiteContent} from '../lib/siteContent';
+import {publicImage,validBannerTarget} from '../lib/publicMedia';
 import {publicContact} from '../lib/siteAppearance';
-import {BOOKING_DRAFT_KEY,sanitizeBookingDraft,isFutureTripTime,type BookingDraft} from '../lib/bookingDraft';
+import {bannerInSeason} from '../lib/appearanceTime';
+import {BOOKING_DRAFT_KEY,sanitizeBookingDraft,isFutureTripTime,validTripDay,type BookingDraft} from '../lib/bookingDraft';
 import {PUBLIC_NAV,publicNavGroup,standaloneTabFromLocation,standaloneTabUrl} from '../lib/standaloneNavigation';
 import { auth } from '../firebase';
 import { trackSitePageView } from '../lib/siteAnalytics';
@@ -17,9 +18,9 @@ const ServiceRequestForm=lazy(()=>import('../components/ServiceOrderPanel').then
 import {lookupServiceOrders,type ServiceInquiry} from '../lib/serviceRequests';
 const NotificationCenter = lazy(() => import('../components/NotificationCenter'));
 const CommunityReview = lazy(() => import('../components/CommunityReview'));
-import GuideLibrary from '../components/GuideLibrary';
-import HomeBanner from '../components/HomeBanner';
-import {exploreBannerDestination,type ExploreId} from '../lib/exploreCategories';
+const GuideLibrary=lazy(()=>import('../components/GuideLibrary'));
+import {MAGAZINE_PATH} from '../lib/magazineNavigation.js';
+import {exploreBannerDestination,resolveExploreBannerTarget,type ExploreId} from '../lib/exploreCategories';
 const ExplorePanel=lazy(()=>import('../components/ExplorePanel'));
 import {EMPTY_EXPLORE_FILTERS,coordinates,parseFavorites,FAVORITE_KEY,mapLink} from '../lib/exploreDetails';
 import {INITIAL_ECOSYSTEM,type ExploreItem} from '../data/ecosystem';
@@ -57,8 +58,9 @@ import {
   ChevronDown,
   ChevronUp,
   Star,
-  Bus,
+  Bus, Car, ChevronLeft, ChevronRight, Pause, Play,
   Compass,
+  Utensils, Mountain, House, ShoppingBag,
   Ticket,
   User,
   Settings,
@@ -68,6 +70,77 @@ import {
   Image as ImageIcon,
   AlertTriangle,
 } from 'lucide-react';
+
+// CMS-managed hero, independent of the booking form. Only the current and previous
+// images are rendered; the next image is requested on transition, not on page load.
+function PremiumHero({content,onTarget}:{content:SiteContent;onTarget:(target:string)=>void}){
+ const slides=useMemo(()=>{
+  const first={id:"main",imageUrl:content.heroImageUrl,title:content.heroTitle,target:content.heroTarget||"guide",visible:content.heroVisible!==false,advertising:content.heroAdvertising};
+  return [first,...(content.heroSlides||[])].filter(b=>bannerInSeason(b)&&!!publicImage(b.imageUrl)&&validBannerTarget(b.target)).filter((b,i,list)=>list.findIndex(x=>x.id===b.id)===i);
+ },[content]);
+ const [index,setIndex]=useState(0),[failed,setFailed]=useState<string[]>([]),[paused,setPaused]=useState(false),[reduced,setReduced]=useState(false),[hidden,setHidden]=useState(false),[focused,setFocused]=useState(false);
+ const [interacting,setInteracting]=useState(false),[rotationEpoch,setRotationEpoch]=useState(0);
+ const gesture=useRef<{id:number;x:number;y:number;moved:boolean}|null>(null);
+ const suppressClickUntil=useRef(0);
+ const available=slides.filter(b=>!failed.includes(publicImage(b.imageUrl))),total=available.length,slide=available[index%Math.max(total,1)];
+ const url=publicImage(slide?.imageUrl),slideId=slide?.id||"";
+ const [shown,setShown]=useState<{id:string;url:string}|null>(null);
+ // Keep the link bound to the image actually displayed, including while the next image loads.
+ const displayed=shown&&available.find(b=>b.id===shown.id&&publicImage(b.imageUrl)===shown.url);
+ const active=displayed||slide, currentImage=displayed?shown!.url:"";
+ useEffect(()=>{setIndex(0);setFailed([])},[slides]);
+ useEffect(()=>{const q=matchMedia("(prefers-reduced-motion: reduce)");const update=()=>setReduced(q.matches);update();q.addEventListener?.("change",update);return()=>q.removeEventListener?.("change",update)},[]);
+ useEffect(()=>{const update=()=>setHidden(document.hidden);update();document.addEventListener("visibilitychange",update);return()=>document.removeEventListener("visibilitychange",update)},[]);
+ useEffect(()=>{if(!url){setShown(null);return}if(shown?.id===slideId&&shown.url===url)return;if(currentImage===url){setShown({id:slideId,url});return}let live=true;const im=new Image();im.onload=()=>{if(live){setShown({id:slideId,url})}};im.onerror=()=>{if(live)setFailed(v=>[...v,url])};im.src=url;return()=>{live=false;im.onload=null;im.onerror=null}},[url,slideId,shown,currentImage]);
+ useEffect(()=>{if(total<2||paused||reduced||hidden||focused||interacting)return;const id=window.setInterval(()=>setIndex(v=>(v+1)%total),5500);return()=>window.clearInterval(id)},[total,paused,reduced,hidden,focused,interacting,rotationEpoch]);
+ const move=(delta:number)=>{
+  if(total<2)return;
+  // Start from the visible image, not an image still loading.
+  const visibleIndex=available.findIndex(b=>b.id===active?.id);
+  setIndex(v=>((visibleIndex>=0?visibleIndex:v)+delta+total)%total);
+  setRotationEpoch(v=>v+1);
+ };
+ const pointerDown=(e:React.PointerEvent<HTMLDivElement>)=>{
+  if(total<2||!e.isPrimary||e.button!==0)return;
+  suppressClickUntil.current=0;
+  gesture.current={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+  setInteracting(true);
+ };
+ const pointerMove=(e:React.PointerEvent<HTMLDivElement>)=>{
+  const g=gesture.current;if(!g||g.id!==e.pointerId)return;
+  const dx=e.clientX-g.x,dy=e.clientY-g.y;
+  if(Math.abs(dx)>10||Math.abs(dy)>10)g.moved=true;
+  // Touch already has implicit capture on its original target. Moving capture to the parent can cancel the gesture on mobile.
+  if(e.pointerType==="mouse"&&Math.abs(dx)>10&&Math.abs(dx)>Math.abs(dy)*1.2&&!e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.setPointerCapture(e.pointerId);
+ };
+ const pointerEnd=(e:React.PointerEvent<HTMLDivElement>,cancel=false)=>{
+  const g=gesture.current;if(!g||g.id!==e.pointerId)return;
+  const dx=e.clientX-g.x,dy=e.clientY-g.y;
+  if(g.moved||Math.abs(dx)>10||Math.abs(dy)>10||cancel)suppressClickUntil.current=Date.now()+700;
+  if(!cancel&&Math.abs(dx)>=40&&Math.abs(dx)>Math.abs(dy)*1.2)move(dx<0?1:-1);
+  gesture.current=null;
+  setInteracting(false);setRotationEpoch(v=>v+1);
+  if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+ };
+ const activeTarget=active?resolveExploreBannerTarget(active.target,active.title):"";
+ const external=externalBannerUrl(activeTarget);
+ const href=external||(activeTarget.startsWith("article:")?"/?bai-viet="+encodeURIComponent(activeTarget.slice(8))+"#guide":"");
+ const label=(active?.title||"Xem banner")+" – Xem chi tiết";
+ const click=(e:React.MouseEvent<HTMLAnchorElement>)=>{if(external||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();onTarget(activeTarget)};
+ const linkClass="absolute inset-0 z-10 w-full cursor-pointer select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-300";
+ const ad=active?.advertising?<span className="absolute top-2 left-2 rounded bg-emerald-950/80 px-2 py-1 text-[10px] text-white">Quảng cáo</span>:null;
+ return <>
+ <style>{'@keyframes qtHeroFade{from{opacity:.75}to{opacity:1}}@media(prefers-reduced-motion:reduce){.qt-hero-fade{animation:none!important}}'}</style>
+ <div data-premium-banner className="relative isolate w-full min-w-0 overflow-hidden rounded-t-2xl sm:rounded-t-[24px] bg-[#075844] aspect-[2.12/1] sm:aspect-[2.35/1] lg:aspect-[2.8/1] max-h-[390px] select-none" style={{touchAction:"pan-y pinch-zoom"}} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={e=>pointerEnd(e)} onPointerCancel={e=>pointerEnd(e,true)} onLostPointerCapture={e=>{if(e.target===e.currentTarget)pointerEnd(e,true)}} onPointerLeave={e=>{if(e.pointerType==="mouse"&&!e.currentTarget.hasPointerCapture(e.pointerId))pointerEnd(e,true)}} onDragStart={e=>e.preventDefault()} onClickCapture={e=>{if(e.detail!==0&&Date.now()<suppressClickUntil.current){e.preventDefault();e.stopPropagation()}}} onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();move(e.key==="ArrowRight"?1:-1)}}} onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={()=>setFocused(false)}>
+  {(currentImage||url)&&<img draggable={false} key={currentImage||url} src={currentImage||url} alt={active?.title||""} fetchPriority="high" decoding="async" className="pointer-events-none qt-hero-fade absolute inset-0 h-full w-full object-contain object-center" style={{animation:currentImage&&!reduced?"qtHeroFade 250ms ease both":undefined}} onError={e=>{e.currentTarget.hidden=true}}/>}
+  {active&&(href?<a draggable={false} data-banner-link data-banner-target={activeTarget} aria-label={label} href={href} target={external?"_blank":undefined} rel={external?"noopener noreferrer":undefined} onClick={click} className={linkClass}>{ad}</a>:<button data-banner-link data-banner-target={activeTarget} type="button" aria-label={label} onClick={()=>onTarget(activeTarget)} className={linkClass}>{ad}</button>)}
+ </div>
+ <div data-slogan-strip className="relative flex items-center justify-center gap-1 px-2 sm:px-5 pt-1.5 pb-5 sm:pt-2 sm:pb-8 text-white bg-[#075844] rounded-b-2xl sm:rounded-b-[24px]" onFocus={e=>{if(e.target.matches(":focus-visible"))setFocused(true)}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setFocused(false)}}>
+ <h2 className="min-w-0 flex-1 text-center sm:text-left leading-tight text-[11px] sm:text-[15px]"><span className="font-bold">Đặt QT Limousine</span><span className="font-bold italic" style={{fontFamily:"Georgia, 'Times New Roman', serif"}}>{" · "}An tâm lên xe, <em className="text-amber-300">thảnh thơi khám phá!</em></span></h2>
+ {total>1&&!reduced&&<button data-banner-controls type="button" aria-label={paused?"Phát banner":"Tạm dừng banner"} aria-pressed={paused} onClick={()=>setPaused(v=>!v)} className="shrink-0 grid place-items-center w-8 h-8 sm:w-10 sm:h-10 rounded-full text-white/85 hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">{paused?<Play size={13}/>:<Pause size={13}/>}</button>}
+ </div>
+ </>;
+}
 
 const BRAND = {
   name: 'Mộc Châu Travel – QT Limousine',
@@ -535,7 +608,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [guideArticleId,setGuideArticleId]=useState<string|null>(()=>new URLSearchParams(window.location.search).get('bai-viet'));
   const clearGuideArticle=()=>{setGuideArticleId(null);const u=new URL(window.location.href);if(u.searchParams.has('bai-viet')){u.searchParams.delete('bai-viet');window.history.replaceState({},'',u.pathname+u.search+u.hash)}};
   useEffect(() => { if((role === 'admin' || ownerLoginHint) && activeTab === 'member') {setActiveTab('admin');window.history.replaceState({},'', '/admin');} }, [role,ownerLoginHint,activeTab]);
-  useEffect(() => { const sync = () => {setActiveTab(tabFromPath());setGuideArticleId(new URLSearchParams(window.location.search).get('bai-viet'))}; window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
+  useEffect(() => { const sync = () => {setActiveTab(tabFromPath());setGuideArticleId(new URLSearchParams(window.location.search).get('bai-viet'));setServiceCat(readExploreCategory());setExploreQuery('');setExploreFilters({...EMPTY_EXPLORE_FILTERS})}; window.addEventListener('popstate',sync); return () => window.removeEventListener('popstate',sync); }, []);
   useEffect(() => {
     if (activeTab === 'admin' || activeTab === 'member' || role === 'admin') return;
     const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
@@ -555,7 +628,13 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   }, [activeTab, guideArticleId, role]);
 
   const [exploreSubTab, setExploreSubTab] = useState(()=>tabFromPath()==='travel_plan'?'plan':tabFromPath()==='trust_check'?'trust':'services'); // services | plan | trust
-  const [serviceCat, setServiceCat] = useState<ExploreId|'all'|'featured'|'other'>(()=>{const c=new URLSearchParams(window.location.search).get('explore');return ['food','play','stay','transport','combo','shopping'].includes(c||'')?c as ExploreId:'all'});
+  const readExploreCategory=():ExploreId|'all'|'featured'|'other'=>{const c=new URLSearchParams(window.location.search).get('explore');return ['food','play','stay','transport','combo','shopping'].includes(c||'')?c as ExploreId:'all'};
+  const [serviceCat, setServiceCat] = useState(readExploreCategory);
+  const selectExploreCategory=(c:ExploreId|'all'|'featured'|'other')=>{
+    setServiceCat(c);
+    const url=c==='all'?'/#explore':'/?explore='+encodeURIComponent(c)+'#explore';
+    if(window.location.pathname+window.location.search+window.location.hash!==url)window.history.pushState({},'',url);
+  };
   const [exploreQuery,setExploreQuery]=useState('');
   const [exploreFilters,setExploreFilters]=useState({...EMPTY_EXPLORE_FILTERS});
   const [exploreFavorites,setExploreFavorites]=useState<string[]>(()=>{try{return parseFavorites(localStorage.getItem(FAVORITE_KEY))}catch{return []}});
@@ -588,8 +667,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const restoreHistory=t=>setHiddenHistory(p=>{const n=p.filter(id=>id!==t.id);try{localStorage.setItem('qt-hidden-ticket-history',JSON.stringify(n))}catch{}return n});
   const [customers, setCustomers] = useState([]);
   const [promos, setPromos] = useState([]);
-  const {items:ecosystem,error:exploreError}=useManagedContent<ExploreItem>('explore',INITIAL_ECOSYSTEM);
-  const {items:managedDestinations}=useManagedContent('destinations',INITIAL_DESTINATIONS);
+  const {items:ecosystem,error:exploreError}=useManagedContent<ExploreItem>('explore',INITIAL_ECOSYSTEM,false,activeTab==='explore');
+  const {items:managedDestinations}=useManagedContent('destinations',INITIAL_DESTINATIONS,false,activeTab==='explore');
   const [trustPartners, setTrustPartners] = useState(saved?.trustPartners || INITIAL_TRUST_PARTNERS);
   const [zaloGroups] = useState(INITIAL_ZALO_GROUPS);
   const [readingArticle, setReadingArticle] = useState(null);
@@ -640,7 +719,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
   const [serviceType, setServiceType] = useState<string>(() => { const s = new URLSearchParams(window.location.search).get('service'); return window.location.hash === '#booking' && (s === 'shared' || s === 'charter') ? s : 'limousine'; });
   const [isRoundTrip, setIsRoundTrip] = useState(false);
   const [outDirection, setOutDirection] = useState<string>(() => window.location.hash === '#booking' && new URLSearchParams(window.location.search).get('direction') === 'MC_HN' ? 'MC_HN' : 'HN_MC');
-  const [outDate, setOutDate] = useState(TODAY);
+  const [outDate, setOutDate] = useState(()=>{const d=new URLSearchParams(window.location.search).get("date");return window.location.hash==="#booking"&&validTripDay(d)&&d>=TODAY?d:TODAY});
   const [outTime, setOutTime] = useState('09:00');
   const [outTimeBand, setOutTimeBand] = useState('ALL');
   const [outSeats, setOutSeats] = useState(1);
@@ -788,6 +867,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       resetTransientInputs(false);
       setRecentTicketCodes([]);
     }
+    if(nextTab==="explore"){setServiceCat("all");setExploreQuery("");setExploreFilters({...EMPTY_EXPLORE_FILTERS});}
     setActiveTab(nextTab);
     setGuideArticleId(null);
     const url = standaloneTabUrl(nextTab);
@@ -817,7 +897,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     if(target==='travel_plan'||target==='ai'||target==='trip'){switchTab('travel_plan');return;}
     if(target==='trust_check'){switchTab('trust_check');return;}
     if(target==='hot'){switchTab('guide');return;}
-    const category=exploreBannerDestination(target);setServiceCat(category||'all');setExploreQuery('');setExploreFilters({...EMPTY_EXPLORE_FILTERS});setExploreSubTab('services');switchTab('explore');
+    const category=exploreBannerDestination(target);switchTab('explore');setServiceCat(category||'all');setExploreQuery('');setExploreFilters({...EMPTY_EXPLORE_FILTERS});setExploreSubTab('services');if(category&&category!=='all')window.history.replaceState({},'', '/?explore='+category+'#explore');
   };
 
   const activeCustomer = useMemo(
@@ -1447,35 +1527,35 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {activeTab==="review"&&<Suspense fallback={<div role="status" className="p-3 text-xs text-stone-500">Đang tải…</div>}><CommunityReview onHome={()=>switchTab("home")} onMap={()=>switchTab("map")}/></Suspense>}
       {activeTab === 'home' && (
         <main className="max-w-6xl mx-auto px-3 sm:px-5 pt-3 sm:pt-5 space-y-5 sm:space-y-7">
-          <section aria-label="Chào mừng đến Mộc Châu" className="relative overflow-hidden rounded-[26px] bg-[#064e3b] text-white p-4 sm:p-7 grid grid-cols-[minmax(0,1fr)_minmax(100px,34%)] sm:grid-cols-[minmax(0,1fr)_minmax(170px,34%)] items-center gap-3">
-            <div className="min-w-0"><p className="text-[10px] sm:text-xs font-bold tracking-wider text-emerald-100">QT LIMOUSINE · MỘC CHÂU TRAVEL</p><h2 className="font-black text-xl sm:text-4xl leading-tight mt-1">Mộc Châu,<br/>mình đi thôi!</h2><p className="text-xs sm:text-sm text-emerald-50 mt-2">Đặt xe dễ dàng, khám phá cao nguyên theo cách của bạn.</p></div>
-            <img src="/qt-journey.svg" alt="" width={320} height={174} className="w-full h-auto rounded-2xl" decoding="async"/>
-          </section>
-          <button type="button" onClick={()=>setGlobalSearchOpen(true)} className="w-full flex items-center gap-3 min-h-[50px] rounded-2xl border border-emerald-200 bg-white px-4 text-left text-sm text-stone-600 shadow-sm focus-visible:ring-2 focus-visible:ring-emerald-700"><Search size={20} className="text-emerald-800 shrink-0"/><span className="flex-1 min-w-0">Tìm xe, địa điểm, homestay, cẩm nang…</span><span className="hidden sm:inline font-bold text-emerald-800">Tìm kiếm →</span></button>
-          <section aria-label="Tìm chuyến xe" id="home-booking-card" className="rounded-[24px] border border-emerald-200 bg-white p-4 sm:p-6 shadow-sm space-y-4 scroll-mt-20">
-            <div><h1 className="text-xl sm:text-2xl font-black tracking-tight text-emerald-950">Đặt xe Hà Nội – Mộc Châu</h1><p className="text-sm text-stone-600 mt-1">Chọn loại xe, ngày đi và số ghế để xem chuyến phù hợp.</p></div>
-            <form className="space-y-3" onSubmit={e=>{e.preventDefault();setIsRoundTrip(false);setOutTimeBand("ALL");setOutTime("09:00");setTripRefresh(n=>n+1);switchTab("booking");}}>
-              <div className="grid grid-cols-3 gap-2">{[{id:"limousine",label:"Limousine",icon:Bus},{id:"shared",label:"Xe ghép",icon:User},{id:"charter",label:"Bao xe riêng",icon:ShieldCheck}].map(item=><button key={item.id} type="button" aria-pressed={serviceType===item.id} onClick={()=>handleSelectService(item.id)} className={`min-h-[64px] flex flex-col items-center justify-center gap-1 rounded-2xl border px-1.5 text-xs sm:text-sm font-extrabold transition ${serviceType===item.id?"bg-[#064E3B] text-white border-[#064E3B]":"bg-white text-emerald-950 border-emerald-100 hover:bg-emerald-50"}`}><item.icon size={21}/>{item.label}</button>)}</div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {serviceType!=="charter"?<div className="col-span-2 grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+          <section aria-label="Chào mừng đến Mộc Châu" className="relative isolate w-full min-w-0">
+            <PremiumHero content={appearance} onTarget={openBannerTarget}/>
+          <section aria-label="Tìm chuyến xe" id="home-booking-card" className="relative z-10 -mt-3 sm:-mt-6 mx-1 sm:mx-7 rounded-xl sm:rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-xl space-y-2 scroll-mt-20">
+            <h1 className="sr-only">Đặt xe Hà Nội – Mộc Châu</h1>
+            <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(serviceType!=="limousine")setIsRoundTrip(false);else if(isRoundTrip)setRetSeats(outSeats);setOutTimeBand("ALL");setOutTime("09:00");setTripRefresh(n=>n+1);switchTab("booking");}}>
+              <div className="grid grid-cols-3 gap-2">{[{id:"limousine",label:"Limousine",icon:Bus},{id:"shared",label:"Xe ghép",icon:Car},{id:"charter",label:"Bao xe riêng",icon:Car}].map(item=><button key={item.id} type="button" aria-pressed={serviceType===item.id} onClick={()=>handleSelectService(item.id)} className={`min-h-[48px] flex items-center justify-center gap-1.5 border-b-[3px] px-1 text-[11px] sm:text-sm font-extrabold transition ${serviceType===item.id?"bg-emerald-50 text-emerald-900 border-emerald-700":"bg-white text-stone-600 border-stone-100 hover:bg-emerald-50"}`}><item.icon size={17}/>{item.label}</button>)}</div>
+              {serviceType==="limousine"&&<div className="flex flex-wrap gap-2" aria-label="Loại hành trình">{[{label:"Một chiều",round:false},{label:"Khứ hồi",round:true}].map(x=><button key={x.label} type="button" aria-pressed={isRoundTrip===x.round} onClick={()=>{setIsRoundTrip(x.round);if(x.round){setRetSeats(outSeats);if(retDate<outDate)setRetDate(outDate);}}} className={"min-h-[44px] px-4 rounded-full border text-xs font-bold "+(isRoundTrip===x.round?"bg-emerald-100 border-emerald-500 text-emerald-950":"bg-white border-stone-200 text-stone-600")}>{x.label}</button>)}</div>}
+              <div className={"grid grid-cols-2 gap-2 items-end "+(serviceType==="limousine"&&isRoundTrip?"lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,.75fr)_minmax(0,1.1fr)]":"lg:grid-cols-[minmax(0,2.2fr)_minmax(0,1.1fr)_minmax(0,.8fr)_minmax(0,1.2fr)]")}>
+                {serviceType!=="charter"?<div className="col-span-2 lg:col-span-1 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-2">
                   <div className="min-w-0"><span className="block text-xs font-bold text-stone-600 mb-1">Điểm đi</span><div className="rounded-xl border border-stone-200 min-h-[48px] px-3 flex items-center text-sm font-bold text-emerald-950">{outDirection==="HN_MC"?"Hà Nội":"Mộc Châu"}</div></div>
                   <button type="button" aria-label="Đảo chiều tuyến xe" onClick={()=>setOutDirection(v=>v==="HN_MC"?"MC_HN":"HN_MC")} className="rounded-xl border border-emerald-200 bg-emerald-50 w-10 h-12 text-emerald-900 font-black text-xl">⇄</button>
                   <div className="min-w-0"><span className="block text-xs font-bold text-stone-600 mb-1">Điểm đến</span><div className="rounded-xl border border-stone-200 min-h-[48px] px-3 flex items-center text-sm font-bold text-emerald-950">{outDirection==="HN_MC"?"Mộc Châu":"Hà Nội"}</div></div>
-                </div>:<div className="col-span-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900 flex items-center">Bao xe theo điểm đón/trả và lịch trình riêng. Nhập chi tiết ở bước tiếp theo.</div>}
-                <label className="text-xs font-bold text-stone-600 min-w-0">Ngày đi<input required type="date" min={getTodayStr()} value={outDate} onChange={e=>{setOutDate(e.target.value);if(retDate<e.target.value)setRetDate(e.target.value);}} className="block mt-1 w-full min-h-[48px] rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950"/></label>
-                {serviceType!=="charter"?<label className="text-xs font-bold text-stone-600">Số ghế<select value={outSeats} onChange={e=>setOutSeats(Number(e.target.value))} className="block mt-1 w-full min-h-[48px] rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950">{Array.from({length:serviceType==="shared"?6:9},(_,i)=>i+1).map(n=><option key={n} value={n}>{n} ghế</option>)}</select></label>:<div className="text-xs text-stone-600 flex items-end pb-2">Chọn loại xe và nhận báo giá</div>}
+                </div>:<div className="col-span-2 lg:col-span-1 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900 flex items-center">Bao xe theo điểm đón/trả và lịch trình riêng. Nhập chi tiết ở bước tiếp theo.</div>}
+                <label className="text-xs font-bold text-stone-600 min-w-0">Ngày đi<input required type="date" min={getTodayStr()} value={outDate} onChange={e=>{setOutDate(e.target.value);if(retDate<e.target.value)setRetDate(e.target.value);}} className="block mt-1 w-full min-w-0 max-w-full h-12 min-h-[48px] box-border appearance-none rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950"/></label>
+                {serviceType!=="charter"?<label className="min-w-0 text-xs font-bold text-stone-600">Số ghế<select aria-label="Số ghế" value={outSeats} onChange={e=>setOutSeats(Number(e.target.value))} className="block mt-1 w-full min-w-0 max-w-full h-12 min-h-[48px] box-border appearance-none rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-emerald-950">{Array.from({length:serviceType==="shared"?6:9},(_,i)=>i+1).map(n=><option key={n} value={n}>{n} ghế</option>)}</select></label>:<div className="text-xs text-stone-600 flex items-end pb-2">Chọn loại xe và nhận báo giá</div>}
+              {serviceType==="limousine"&&isRoundTrip&&<label className="block min-w-0 text-xs font-bold text-stone-600">Ngày về<input required type="date" min={outDate} value={retDate} onChange={e=>setRetDate(e.target.value)} className="block mt-1 w-full min-w-0 max-w-full h-12 min-h-[48px] box-border appearance-none rounded-xl border border-stone-200 bg-white px-3 text-sm font-bold text-emerald-950"/></label>}
+              <button type="submit" className="col-span-2 lg:col-span-1 w-full min-h-[48px] flex items-center justify-center gap-1.5 rounded-xl bg-amber-300 hover:bg-amber-400 text-emerald-950 text-xs sm:text-sm font-black"><Search size={20}/>{serviceType==="charter"?"YÊU CẦU BÁO GIÁ":"TÌM CHUYẾN XE"}</button>
               </div>
-              <button type="submit" className="w-full min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-base font-black"><Search size={20}/>{serviceType==="charter"?"YÊU CẦU BÁO GIÁ":"TÌM CHUYẾN XE"}</button>
             </form>
             <div className="flex flex-wrap justify-center gap-x-5 gap-y-1 text-xs font-bold text-stone-600"><span className="flex items-center gap-1"><Ticket size={15} className="text-emerald-700"/> Vé điện tử</span><span className="flex items-center gap-1"><Phone size={15} className="text-emerald-700"/> Hỗ trợ đặt xe</span><span className="flex items-center gap-1"><Calendar size={15} className="text-emerald-700"/> Lịch xe từ máy chủ</span></div>
           </section>
+          </section>
+          <button type="button" onClick={()=>setGlobalSearchOpen(true)} className="w-full flex items-center gap-3 min-h-[50px] rounded-2xl border border-emerald-200 bg-white px-4 text-left text-sm text-stone-600 shadow-sm focus-visible:ring-2 focus-visible:ring-emerald-700"><Search size={20} className="text-emerald-800 shrink-0"/><span className="flex-1 min-w-0">Tìm xe, địa điểm, homestay, cẩm nang…</span><span className="hidden sm:inline font-bold text-emerald-800">Tìm kiếm →</span></button>
           <section aria-label="Lối vào nhanh" className="space-y-3">
-            <div className="flex items-end justify-between gap-2"><div><h2 className="text-lg sm:text-2xl font-black text-emerald-950">Bạn muốn làm gì?</h2><p className="text-xs sm:text-sm text-stone-600">Mọi thứ cho chuyến đi trong vài thao tác.</p></div></div>
-            <div className="grid grid-cols-4 sm:grid-cols-8 gap-2">
-            {[{label:"Tra cứu vé",icon:Ticket,color:"bg-emerald-100 text-emerald-900",go:()=>switchTab("account")},{label:"Bản đồ",icon:MapPin,color:"bg-sky-100 text-sky-900",go:()=>switchTab("map")},{label:"Khám phá",icon:Compass,color:"bg-amber-100 text-amber-900",go:()=>switchTab("explore")},{label:"Lịch trình",icon:Calendar,color:"bg-violet-100 text-violet-900",go:()=>switchTab("travel_plan")},{label:"Thời tiết",icon:Sun,color:"bg-orange-100 text-orange-900",go:()=>document.getElementById("home-weather")?.scrollIntoView({block:"start"})},{label:"Cẩm nang",icon:Star,color:"bg-lime-100 text-lime-900",go:()=>switchTab("guide")},{label:"Cộng đồng",icon:MessageCircle,color:"bg-rose-100 text-rose-900",go:()=>switchTab("review")},{label:"Check uy tín",icon:ShieldCheck,color:"bg-teal-100 text-teal-900",go:()=>switchTab("trust_check")}].map(item=><button key={item.label} type="button" onClick={item.go} className="flex min-w-0 flex-col items-center justify-start gap-2 min-h-[86px] text-center rounded-2xl border border-stone-100 bg-white px-1 py-2.5 hover:border-emerald-300 focus-visible:ring-2 focus-visible:ring-emerald-700"><span className={"w-10 h-10 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center "+item.color}><item.icon size={22}/></span><span className="text-[11px] sm:text-xs font-bold text-stone-800 leading-tight break-words">{item.label}</span></button>)}
+            <div className="flex items-center justify-between gap-2"><div><h2 className="text-lg sm:text-2xl font-black text-emerald-950">Khám phá & tiện ích</h2><p className="text-xs sm:text-sm text-stone-600">Chọn nhu cầu của bạn.</p></div><a href={MAGAZINE_PATH} className="shrink-0 min-h-[44px] inline-flex items-center text-xs font-bold text-emerald-800">Tạp chí du lịch →</a></div>
+            <div className="grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-12 gap-1.5 sm:gap-2">
+            {[{label:"Ăn gì?",icon:Utensils,color:"bg-orange-100 text-orange-900",go:()=>openBannerTarget("explore_food")},{label:"Chơi gì?",icon:Mountain,color:"bg-emerald-100 text-emerald-900",go:()=>openBannerTarget("explore_play")},{label:"Ở đâu?",icon:House,color:"bg-amber-100 text-amber-900",go:()=>openBannerTarget("explore_stay")},{label:"Đi bằng gì?",icon:Bus,color:"bg-sky-100 text-sky-900",go:()=>openBannerTarget("explore_transport")},{label:"Mua gì?",icon:ShoppingBag,color:"bg-rose-100 text-rose-900",go:()=>openBannerTarget("explore_shopping")},{label:"Tra cứu vé",icon:Ticket,color:"bg-emerald-100 text-emerald-900",go:()=>switchTab("account")},{label:"Bản đồ",icon:MapPin,color:"bg-sky-100 text-sky-900",go:()=>switchTab("map")},{label:"Lịch trình",icon:Calendar,color:"bg-violet-100 text-violet-900",go:()=>switchTab("travel_plan")},{label:"Thời tiết",icon:Sun,color:"bg-orange-100 text-orange-900",go:()=>document.getElementById("home-weather")?.scrollIntoView({block:"start"})},{label:"Cẩm nang",icon:Star,color:"bg-lime-100 text-lime-900",go:()=>switchTab("guide")},{label:"Cộng đồng",icon:MessageCircle,color:"bg-rose-100 text-rose-900",go:()=>switchTab("review")},{label:"Check uy tín",icon:ShieldCheck,color:"bg-teal-100 text-teal-900",go:()=>switchTab("trust_check")}].map(item=><button key={item.label} type="button" onClick={item.go} className="flex min-w-0 flex-col items-center justify-start gap-1.5 min-h-[72px] text-center rounded-xl border border-stone-100 bg-white px-1 py-2 hover:border-emerald-300 focus-visible:ring-2 focus-visible:ring-emerald-700"><span className={"w-9 h-9 rounded-xl grid place-items-center "+item.color}><item.icon size={19}/></span><span className="text-[11px] sm:text-xs font-bold text-stone-800 leading-tight break-words">{item.label}</span></button>)}
             </div>
           </section>
-          <HomeBanner onTarget={openBannerTarget}/>
           <section aria-label="Đặt xe Mộc Châu" className="rounded-2xl border border-emerald-100 bg-white p-3 sm:p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div><h2 className="text-base sm:text-xl font-black tracking-tight text-emerald-950">Xe Đi Mộc Châu – QT Limousine</h2><p className="text-xs sm:text-sm text-stone-600 mt-1">Hà Nội ↔ Mộc Châu · Chọn chuyến, xem giá và đặt xe.</p></div>
@@ -1486,11 +1566,10 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
             </nav>
           </section>
           <div id="home-weather" className="scroll-mt-20"><Suspense fallback={<div role="status" className="rounded-2xl border bg-white p-4 text-xs text-stone-600">Đang tải dự báo thời tiết…</div>}><TravelWeatherCard/></Suspense></div>
-          <GuideLibrary onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>
           <section className="border-t border-emerald-100 pt-4 pb-2 text-sm text-stone-600 space-y-2"><h2 className="font-bold text-emerald-950">Đồng hành cùng QT Limousine</h2><p>QT Limousine phục vụ tuyến Hà Nội – Mộc Châu và chiều ngược lại. Chọn Limousine, xe ghép hoặc gửi yêu cầu bao xe riêng; kiểm tra giá, giờ chạy và điểm đón trả trước khi xác nhận.</p><nav aria-label="Khám phá và lập lịch trình" className="flex flex-wrap gap-x-4 gap-y-2 text-emerald-800 font-medium"><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/dia-diem-ban-do">Địa điểm trên bản đồ</a><a href="/cam-nang">Cẩm nang du lịch</a><a href="/dich-vu">Dịch vụ xe</a><a href="/dia-diem-du-lich">Điểm đến</a><a href="/luu-tru">Lưu trú</a><a href="/kham-pha/destinations">Điểm đến mới</a><a href="/kham-pha/explore">Dịch vụ &amp; đối tác</a></nav></section>
         </main>
       )}
-      {activeTab==="guide"&&<GuideLibrary all openArticleId={guideArticleId} onArticleClosed={clearGuideArticle} onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>}
+      {activeTab==="guide"&&<Suspense fallback={<p role="status" className="p-4 text-sm">Đang tải tạp chí…</p>}><GuideLibrary all openArticleId={guideArticleId} onArticleClosed={clearGuideArticle} onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/></Suspense>}
 
       {/* =============================================================== */}
       {/* TAB 2: ĐẶT VÉ XE (GỌN THẺ VÉ SAU ĐẶT + STICKY BOTTOM BAR)       */}
@@ -1820,8 +1899,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                   <div className="bg-white rounded-3xl border border-stone-200 p-4 shadow-sm space-y-3">
                     <h2 className="text-sm font-black text-[#064E3B] border-b border-stone-100 pb-2">3. Thông tin hành khách & Xác thực</h2>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <input type="text" placeholder="Họ và tên *" value={passengerName} onChange={(e) => setPassengerName(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
-                      <input type="tel" placeholder="Số điện thoại (Zalo) *" value={passengerPhone} onChange={(e) => setPassengerPhone(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
+                      <input type="text" aria-label="Họ và tên hành khách" autoComplete="name" placeholder="Họ và tên *" value={passengerName} onChange={(e) => setPassengerName(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
+                      <input type="tel" aria-label="Số điện thoại hành khách" autoComplete="tel" inputMode="tel" placeholder="Số điện thoại (Zalo) *" value={passengerPhone} onChange={(e) => setPassengerPhone(e.target.value)} className="min-h-[40px] px-3 rounded-xl border border-stone-300 bg-[#FAFAF7]" />
                     </div>
                     {serviceType !== 'charter' && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1937,7 +2016,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           </div>
 
           {/* 3A: DỊCH VỤ & LƯU TRÚ (KHÔNG CÓ STK TỰ BỊA) */}
-          {activeTab === 'explore' && <Suspense fallback={<div role="status" className="p-4 text-sm">Đang tải Khám phá…</div>}><ExplorePanel ecosystem={ecosystem} managedDestinations={managedDestinations} exploreError={exploreError} serviceCat={serviceCat} setServiceCat={setServiceCat} exploreQuery={exploreQuery} setExploreQuery={setExploreQuery} exploreFilters={exploreFilters} setExploreFilters={setExploreFilters} exploreFavorites={exploreFavorites} toggleFavorite={toggleFavorite} favoriteError={favoriteError} banners={appearance.exploreBanners} zalo={customerContact.zalo} saveCatalogPlaces={saveCatalogPlaces} notify={message=>showToast('success',message)} switchTab={switchTab} handleSelectService={handleSelectService} requestService={setServiceRequest}/></Suspense>}
+          {activeTab === 'explore' && <Suspense fallback={<div role="status" className="p-4 text-sm">Đang tải Khám phá…</div>}><ExplorePanel ecosystem={ecosystem} managedDestinations={managedDestinations} exploreError={exploreError} serviceCat={serviceCat} setServiceCat={selectExploreCategory} exploreQuery={exploreQuery} setExploreQuery={setExploreQuery} exploreFilters={exploreFilters} setExploreFilters={setExploreFilters} exploreFavorites={exploreFavorites} toggleFavorite={toggleFavorite} favoriteError={favoriteError} banners={appearance.exploreBanners} zalo={customerContact.zalo} saveCatalogPlaces={saveCatalogPlaces} notify={message=>showToast('success',message)} switchTab={switchTab} handleSelectService={handleSelectService} requestService={setServiceRequest}/></Suspense>}
           {/* 3B: TRAVEL PLAN MỘC CHÂU (PASTEL MOBILE APP • THÊM/SỬA/XÓA • LƯỚI 3×3 • STORY 9:16) */}
           {activeTab === 'travel_plan' && (
             <div className="max-w-3xl mx-auto space-y-3">

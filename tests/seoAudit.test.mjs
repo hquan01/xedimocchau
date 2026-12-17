@@ -88,3 +88,37 @@ test("Travel 5.4 imports only currently public selected map points and preserves
 
 import {EXPLORE_SEO_GROUPS,categoryItems,indexableExploreGroups,mapExploreGroup,exploreSeoPath} from "../src/lib/exploreSeo.ts";
 test("5.5 category SEO indexes only populated public collections and never private paths",()=>{const a={name:"Quán ăn",description:"Thông tin công khai",path:"/kham-pha/explore/quan-an--ec1",group:"food"};const items=[a,a,{...a,path:"/admin"},{...a,description:"",group:"shopping"}];assert.equal(categoryItems(items,"food").length,1);assert.deepEqual(indexableExploreGroups(items,true).map(g=>g.id),["food"]);assert.deepEqual(indexableExploreGroups(items,false),[]);assert.equal(mapExploreGroup("hotel"),"stay");assert.equal(mapExploreGroup("unrecognized"),"other");assert.equal(exploreSeoPath(EXPLORE_SEO_GROUPS[0].slug),"/kham-pha/an-gi");});
+
+test("Auto SEO extracts actual prose from multiline article blocks without changing canonical",()=>{
+ const row={id:"draft-1",title:"Mùa hoa Mộc Châu",content:["## Giới thiệu\r\n### Chuẩn bị\n\nHãy kiểm tra ảnh có ngày chụp trước chuyến đi."]};
+ assert.equal(articleSeoFields(row).metaDescription,"Hãy kiểm tra ảnh có ngày chụp trước chuyến đi.");
+ assert.equal(articleSeoFields({...row,metaDescription:"Mô tả đã duyệt"}).metaDescription,"Mô tả đã duyệt");
+ assert.equal(articleSeoFields({...row,excerpt:"Tóm tắt biên tập"}).metaDescription,"Tóm tắt biên tập");
+ assert.equal(articleSeoFields(row,{id:"draft-1",slug:"mua-hoa-da-co"}).slug,"mua-hoa-da-co");
+ assert.equal(articleSeoFields({...row,content:["## Chỉ tiêu đề"]}).metaDescription,"");
+});
+
+import {reservedArticlePaths,conflictingArticlePath} from "../src/lib/articleSeo.ts";
+test("draft and deleted article URLs and legacy aliases stay reserved",()=>{
+ const rows=[{id:"draft_a",slug:"mua-hoa",isPublished:false},{id:"deleted_b",slug:"lich-cu",isDeleted:true},{id:"guide-1",slug:"kinh-nghiem-moi"}];
+ assert.equal(conflictingArticlePath({id:"new",slug:"mua-hoa"},rows),"mua-hoa");
+ assert.equal(conflictingArticlePath({id:"new",slug:"lich-cu"},rows),"lich-cu");
+ assert.equal(conflictingArticlePath({id:"new",slug:"guide-1"},rows),"guide-1");
+ assert.equal(conflictingArticlePath({id:"new",slug:"kinh-nghiem-du-lich-moc-chau-tu-tuc"},rows),"kinh-nghiem-du-lich-moc-chau-tu-tuc");
+ assert.equal(conflictingArticlePath({id:"draft_a",slug:"mua-hoa"},rows),null);
+ assert.equal(conflictingArticlePath({id:"new",slug:"bai-moi"},rows),null);
+ assert.deepEqual(reservedArticlePaths({id:"deleted_b",slug:"lich-cu"}),["deleted_b","lich-cu"]);
+});
+test("new ID must not shadow a previously reserved canonical URL",()=>{
+ assert.equal(conflictingArticlePath({id:"mua-hoa",slug:"bai-moi"},[{id:"original",slug:"mua-hoa"}]),"mua-hoa");
+});
+
+import "./contentPerformance.test.mjs";
+
+import "./seoArticleEngagement.test.mjs";
+
+import "./contentAttribution.test.mjs";
+
+import "./smartTravel.test.mjs";
+
+import "./draftImport.test.mjs";

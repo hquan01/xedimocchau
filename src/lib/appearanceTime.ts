@@ -25,3 +25,8 @@ export function nextAppearancePreference(current: AppearancePreference): Appeara
   // First tap from Auto offers immediate relief from glare.
   return current === 'auto' ? 'dark' : current === 'dark' ? 'light' : 'auto';
 }
+
+/** Optional publication dates are inclusive calendar days in Vietnam. */
+export function bannerInSeason(slide:{visible?:boolean;startDate?:string;endDate?:string},day=new Date(Date.now()+7*3600000).toISOString().slice(0,10)){
+ return slide.visible===true&&(!slide.startDate||slide.startDate<=day)&&(!slide.endDate||slide.endDate>=day);
+}

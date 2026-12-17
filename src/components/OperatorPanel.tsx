@@ -3548,7 +3548,8 @@ export default function OperatorPanel({
           />
         </div>
       )}
-      {panelTab === "content" && (
+      {activeModuleId === "articles_guide" && <section id="article_manager_section" className="rounded-2xl border bg-white p-3 sm:p-5 space-y-3"><h2 className="font-black text-xl text-emerald-950">Quản lý bài viết</h2><p className="text-xs text-stone-600">Tạp chí du lịch · Biên tập, nhập JSON và kiểm duyệt trước khi xuất bản.</p><ManagedTravelStudio key="articles-direct" initial="articles" articlesOnly/></section>}
+      {panelTab === "content" && activeModuleId !== "articles_guide" && (
         <div className="bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden" id="content_manager_section">
           <div className="flex border-b border-stone-100 bg-stone-50/50">
             <button

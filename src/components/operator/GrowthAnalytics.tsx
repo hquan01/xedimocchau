@@ -4,6 +4,7 @@ import {fetchBusinessAnalyticsApi} from "../../lib/bookingApi";
 import {csvCell} from "../../lib/smartBusiness";
 import SiteTrafficAnalytics from "./SiteTrafficAnalytics";
 import BookingConversionAnalytics from "./BookingConversionAnalytics";
+import ContentPerformancePanel from "./ContentPerformancePanel";
 type Report=Awaited<ReturnType<typeof fetchBusinessAnalyticsApi>>;
 const fmt=(n:number)=>n.toLocaleString("vi-VN");
 const currency=(n:number)=>fmt(n)+"đ";
@@ -24,5 +25,5 @@ export default function GrowthAnalytics({bookings}:{bookings:Booking[]}){
  <div className="grid lg:grid-cols-2 gap-3">{[["Tuyến đường",report.routes],["Loại dịch vụ",report.services]] .map(([title,items])=><div key={String(title)} className="border rounded-xl p-3 space-y-2"><h4 className="font-black text-sm">{String(title)}</h4>{(items as Report["routes"]).length?(items as Report["routes"]).map(r=><div key={r.label} className="border-b pb-2 text-xs"><b>{serviceLabels[r.label]||r.label}</b><p>{r.orders} mã vé · {r.confirmed} xác nhận · {r.seats} vé ghế · {r.charters} xe riêng</p><p>Giá trị xác nhận: {currency(r.confirmedValue)}</p></div>):<p className="text-xs text-stone-500">Chưa có dữ liệu trong kỳ.</p>}</div>)}</div>
  <button type="button" aria-expanded={showDaily} onClick={()=>setShowDaily(v=>!v)} className="min-h-[44px] rounded-xl border px-3 text-xs font-bold">{showDaily?"Ẩn":"Hiện"} thống kê từng ngày</button>{showDaily&&<div className="overflow-x-auto"><table className="w-full text-xs whitespace-nowrap"><thead><tr>{["Ngày","Mã vé","Xác nhận","Vé ghế","Xe riêng","Tiền ròng"].map(h=><th key={h} className="p-2 text-left border-b">{h}</th>)}</tr></thead><tbody>{report.daily.map(d=><tr key={d.day} className="border-b"><td className="p-2">{d.day}</td><td className="p-2">{d.orders}</td><td className="p-2">{d.confirmed}</td><td className="p-2">{d.seats}</td><td className="p-2">{d.charters}</td><td className="p-2">{currency(d.cashNet)}</td></tr>)}</tbody></table></div>}
  <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-1"><b>Chất lượng dữ liệu</b><p>Trùng bản ghi vé: {report.quality.duplicateBookings} · Ngày tạo không hợp lệ: {report.quality.invalidDates} · Mã vé chưa rõ số ghế: {curr.unknownSeatOrders} · Trạng thái chưa rõ: {curr.unknownStatus}</p><p>Giao dịch trùng: {report.quality.duplicateTransactions} · Giao dịch thiếu liên kết vé: {report.quality.unlinkedTransactions} · Ngày/số tiền không hợp lệ: {report.quality.invalidTransactions}. Không tự sửa/xóa dữ liệu nguồn.</p></div>
- </>}</section><SiteTrafficAnalytics/><BookingConversionAnalytics bookings={bookings}/></div>;
+ </>}</section><SiteTrafficAnalytics/><ContentPerformancePanel/><BookingConversionAnalytics bookings={bookings}/></div>;
 }

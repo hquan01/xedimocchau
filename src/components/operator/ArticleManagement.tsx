@@ -4,6 +4,7 @@ import { Plus, Edit2, Trash2, X, Check, Image as ImageIcon, Calendar, Clock, Fla
 import { motion, AnimatePresence } from "motion/react";
 import { uploadSiteImage } from "../../lib/siteContent";
 import { SEO_ARTICLE_SLUGS } from "../../lib/articleSeo";
+import DraftImportPanel from "./DraftImportPanel";
 const slugify=(s:string)=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/gi,"d").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,120).replace(/-$/,"");
 
 interface ArticleManagementProps {
@@ -111,6 +112,7 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
         </button>
       </div>
 
+      <DraftImportPanel/>
       <div className="grid grid-cols-1 gap-4">
         {articles.map(article => (
           <div key={article.id} className="bg-white p-5 rounded-2xl border border-stone-200 shadow-sm space-y-4">
@@ -135,11 +137,11 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
                 </div>
               </div>
               <div className="flex gap-2">
-                <button onClick={() => startEdit(article)} className="p-2 text-stone-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all cursor-pointer">
+                <button aria-label={"Sửa bài viết "+article.title} onClick={() => startEdit(article)} className="p-2 text-stone-400 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-all cursor-pointer">
                   <Edit2 className="w-4 h-4" />
                 </button>
                 <button disabled={saving} onClick={async()=>{if(saving)return;setSaving(true);try{await onUpdateArticles(articles.map(x=>x.id===article.id?{...x,isPublished:x.isPublished===false}:x))}catch(e){alert((e as Error).message)}finally{setSaving(false)}}} className="text-xs font-bold text-emerald-800 px-2">{article.isPublished===false?"Hiện":"Ẩn"}</button>
-                <button disabled={saving} onClick={() => handleDelete(article.id)} className="p-2 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all cursor-pointer">
+                <button aria-label={"Xóa bài viết "+article.title} disabled={saving} onClick={() => handleDelete(article.id)} className="p-2 text-stone-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all cursor-pointer">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -170,7 +172,7 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
                     <label className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Tiêu đề bài viết</label>
                     <input 
                       className="w-full mt-1 p-2.5 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" 
-                      value={editingArticle.title} 
+                      aria-label="Tiêu đề bài viết" value={editingArticle.title} 
                       onChange={e => setEditingArticle({...editingArticle, title: e.target.value})}
                     />
                   </div>
@@ -179,7 +181,7 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
                     <textarea 
                       className="w-full mt-1 p-2.5 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-sans" 
                       rows={2}
-                      value={editingArticle.excerpt} 
+                      aria-label="Mô tả ngắn" value={editingArticle.excerpt} 
                       onChange={e => setEditingArticle({...editingArticle, excerpt: e.target.value})}
                     />
                   </div>
@@ -201,6 +203,11 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
                     </select>
                   </div>
                   <div>
+                    <label className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Nhóm tạp chí</label>
+                    <select className="w-full mt-1 p-2.5 border border-stone-200 rounded-xl text-sm" value={editingArticle.categoryLabel} onChange={e=>setEditingArticle({...editingArticle,categoryLabel:e.target.value})}>
+                      {!["Ăn gì?","Chơi gì?","Ở đâu?","Đi bằng gì?","Mua gì?","Cẩm nang","Lịch trình","Review"].includes(editingArticle.categoryLabel)&&<option>{editingArticle.categoryLabel}</option>}
+                      {["Ăn gì?","Chơi gì?","Ở đâu?","Đi bằng gì?","Mua gì?","Cẩm nang","Lịch trình","Review"].map(label=><option key={label}>{label}</option>)}
+                    </select>
                     <label className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Thời gian đọc (Ví dụ: 5 phút)</label>
                     <input 
                       className="w-full mt-1 p-2.5 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" 
@@ -304,7 +311,7 @@ export default function ArticleManagement({ articles, onUpdateArticles }: Articl
                         />
                       </div>
                     </div>
-                    <div className="flex flex-wrap gap-2 mb-2">{[["H2","## Tiêu đề mục"],["H3","### Tiêu đề phụ"],["Đặt xe","[Đặt vé xe](/#booking)"],["Bản đồ","[Xem bản đồ](/#map)"]].map(([label,value])=><button key={label} type="button" className="border rounded-lg px-3 py-2 text-xs font-bold" onClick={()=>setContentRaw(v=>v+"\n"+value)}>{label}</button>)}<select aria-label="Chèn bài viết liên quan" className="border rounded-lg p-2 text-xs" value="" onChange={e=>{const a=articles.find(x=>x.id===e.target.value);if(a)setContentRaw(v=>v+"\n["+a.title.replace(/[\[\]]/g,"")+"](/?bai-viet="+encodeURIComponent(a.id)+"#guide)")}}><option value="">Chèn liên kết bài viết</option>{articles.filter(a=>a.id!==editingArticle.id).map(a=><option key={a.id} value={a.id}>{a.title}</option>)}</select></div>
+                    <div className="flex flex-wrap gap-2 mb-2">{[["H2","## Tiêu đề mục"],["H3","### Tiêu đề phụ"],["Đặt xe","[Đặt vé xe](/#booking)"],["Bản đồ","[Xem bản đồ](/#map)"]].map(([label,value])=><button key={label} type="button" className="border rounded-lg px-3 py-2 text-xs font-bold" onClick={()=>setContentRaw(v=>v+"\n"+value)}>{label}</button>)}<select aria-label="Chèn bài viết liên quan" className="border rounded-lg p-2 text-xs" value="" onChange={e=>{const a=articles.find(x=>x.id===e.target.value);if(a)setContentRaw(v=>v+"\n["+a.title.replace(/[\[\]]/g,"")+"](/?bai-viet="+encodeURIComponent(a.id)+"#guide)")}}><option value="">Chèn liên kết bài viết</option>{articles.filter(a=>a.id!==editingArticle.id&&a.isPublished!==false).map(a=><option key={a.id} value={a.id}>{a.title}</option>)}</select></div>
                     <textarea 
                       className="w-full p-2.5 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 font-sans" 
                       rows={10}
