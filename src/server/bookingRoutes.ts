@@ -19,6 +19,7 @@ import {normalizeContentArticleId,articleBookingSummary,sourceTotals} from "../l
 import {MAGAZINE_PATH,magazineCollections} from "../lib/editorialMagazine.js";
 import {collectArticleReferences} from "../lib/articleReferences.js";
 import {publicManagedRows} from "../lib/managedVisibility";
+import {universalRelated,publicSchemaType} from "../lib/universalSeo";
 import {planAutoSeo,applyAutoSeo} from "../lib/autoArticleSeo";
 import {selectRelatedArticles} from "../lib/relatedArticleSeo";
 import {safeSearchHref,type TravelSearchItem} from "../lib/travelSearch";
@@ -2732,6 +2733,15 @@ async function seoContentRows(req:Request,kind:SeoContentKind){
  for(const [id,row] of Object.entries(store.managedTravel?.[kind]||{}))rows.set(id,{...rows.get(id),...row,id});
  return {complete,rows:[...rows.values()].filter(row=>!row.isDeleted&&row.isPublished!==false&&typeof row.id==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(row.id)&&seoText(row.name)&&seoText(row.description))};
 }
+async function universalPublicLinks(req:Request,current:{name:string;description:string;path:string;group:string}){
+ try{
+ const [guides,destinations,explore]=await Promise.all([seoArticles(req,true),seoContentRows(req,"destinations"),seoContentRows(req,"explore")]);
+ if(!guides.complete||!destinations.complete||!explore.complete)return "";
+ const rows=[...exploreSeoItems([{kind:"destinations",rows:destinations.rows},{kind:"explore",rows:explore.rows}],seoMapPlaces(req)),...guides.articles.map(a=>({name:a.title,description:seoText(a.excerpt),path:"/cam-nang/"+seoSlug(a),group:"guide"}))];
+ const links=universalRelated(current,rows);
+ return links.length?'<section><h2>Khám phá liên quan</h2><ul>'+links.map(x=>'<li><a href="'+seoEscape(x.path)+'">'+seoEscape(x.name)+'</a></li>').join("")+'</ul></section>':"";
+ }catch{return "";}
+}
 const seoContentLabel=(kind:SeoContentKind)=>kind==="destinations"?"Điểm đến Mộc Châu":"Dịch vụ và đối tác Mộc Châu";
 bookingRouter.get("/map/seo-content/:kind/:slug?",async(req,res)=>{
  try{
@@ -2755,8 +2765,9 @@ bookingRouter.get("/map/seo-content/:kind/:slug?",async(req,res)=>{
  const image=seoImage({imageUrl:row.imageUrl||row.image});
  const details=(kind==="destinations"?[["Đặc điểm",row.tag],["Khoảng cách",row.distance],["Thời điểm",row.bestTime],["Lưu ý",row.tips]]:[["Danh mục",row.category],["Giá tham khảo / liên hệ",row.priceText]]).concat([["Khu vực",row.area],["Loại trải nghiệm",row.subcategory],["Giá tham khảo",typeof row.priceVnd==="number"&&row.priceUnit?row.priceVnd.toLocaleString("vi-VN")+"đ/"+row.priceUnit:""]]).filter(([,value])=>seoText(value)).map(([heading,value])=>'<h2>'+seoEscape(heading)+'</h2><p>'+seoEscape(value)+'</p>').join("");
  const relatedGroup=EXPLORE_SEO_GROUPS.find(g=>g.id===editorialExploreGroup(row,kind));
- const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">'+seoEscape(label)+'</a></nav><article><h1>'+seoEscape(name)+'</h1><img style="max-width:100%;height:auto;border-radius:12px" src="'+seoEscape(image)+'" alt="'+seoEscape(name)+'"><p>'+seoEscape(row.description)+'</p>'+details+(relatedGroup?'<p><a href="'+exploreSeoPath(relatedGroup.slug)+'">'+seoEscape(relatedGroup.title)+'</a></p>':'')+'<p>Giá, giờ hoạt động và khả năng phục vụ cần xác nhận trực tiếp trước chuyến đi.</p><div class="cta"><a href="/#booking">Tra cứu chuyến và đặt vé</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/dich-vu">Xem dịch vụ xe</a></div></article>';
- const graph={"@context":"https://schema.org","@graph":[LOCAL_SEO_ORG,localSeoGraph(kind==="destinations"?"destination":"explore",name,description,canonical,typeof (row.imageUrl||row.image)==="string"&&(row.imageUrl||row.image).startsWith("/")?image:undefined),seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name,url:canonical}])]};
+ const crossLinks=await universalPublicLinks(req,{name,description:row.description,path:pathname,group:editorialExploreGroup(row,kind)});
+ const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">'+seoEscape(label)+'</a></nav><article><h1>'+seoEscape(name)+'</h1><img style="max-width:100%;height:auto;border-radius:12px" src="'+seoEscape(image)+'" alt="'+seoEscape(name)+'"><p>'+seoEscape(row.description)+'</p>'+details+(relatedGroup?'<p><a href="'+exploreSeoPath(relatedGroup.slug)+'">'+seoEscape(relatedGroup.title)+'</a></p>':'')+'<p>Giá, giờ hoạt động và khả năng phục vụ cần xác nhận trực tiếp trước chuyến đi.</p><div class="cta"><a href="/#booking">Tra cứu chuyến và đặt vé</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/dich-vu">Xem dịch vụ xe</a></div></article>'+crossLinks;
+ const graph={"@context":"https://schema.org","@graph":[LOCAL_SEO_ORG,{...localSeoGraph(kind==="destinations"?"destination":"explore",name,description,canonical,typeof (row.imageUrl||row.image)==="string"&&(row.imageUrl||row.image).startsWith("/")?image:undefined),"@type":publicSchemaType(row.category,kind==="destinations"?"destination":"explore")},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name,url:canonical}])]};
  return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(seoCategoryShell({title,description,canonical,body,graph,image}));
  }catch{return res.status(503).set("Cache-Control","no-store").send("Content temporarily unavailable");}
 });
@@ -2785,7 +2796,7 @@ bookingRouter.get("/map/seo-explore/:slug",async(req,res)=>{
 bookingRouter.get("/map/seo-not-found",(_req,res)=>res.status(404).set("Cache-Control","no-store").type("html").send('<!doctype html><html lang="vi"><meta charset="utf-8"><title>Không tìm thấy trang | Xe Đi Mộc Châu</title><meta name="robots" content="noindex"><h1>Không tìm thấy trang</h1><p><a href="/">Trang chủ</a> · <a href="/dich-vu">Dịch vụ xe</a> · <a href="/cam-nang">Cẩm nang</a></p></html>'));
 // Render map locations from live data, without generating static files or deploying on each edit.
 function seoMapPlaces(req:Request){return ((requestBookingSnapshots.get(req)||loadStoreFromDisk()).mapPlaces||[]).filter(p=>isIndexableMapPlace(p));}
-bookingRouter.get("/map/seo-places/:slug?",(req,res)=>{
+bookingRouter.get("/map/seo-places/:slug?",async(req,res)=>{
  try{
  const rows=seoMapPlaces(req),hub="/dia-diem-ban-do",slug=req.params.slug;
  const label="Địa điểm trên bản đồ du lịch Mộc Châu – Vân Hồ";
@@ -2806,11 +2817,12 @@ bookingRouter.get("/map/seo-places/:slug?",(req,res)=>{
  const photo=p.photos?.find(ph=>!!mapHttps(ph.url));
  const image=seoImage({imageUrl:photo?.url});
  const details=[["Điểm nổi bật",p.highlights],["Giá tham khảo",p.price],["Giờ mở cửa",p.hours],["Lưu ý",p.condition]].filter(([,v])=>!!v?.trim()).map(([k,v])=>'<h2>'+seoEscape(k)+'</h2><p>'+seoEscape(v)+'</p>').join("");
+ const crossLinks=await universalPublicLinks(req,{name:p.name,description:p.description,path:pathname,group:mapExploreGroup(p.category)});
  const mapsUrl="https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(p.lat+","+p.lng);
  const gallery=photo?'<img style="max-width:100%;height:auto;border-radius:12px" src="'+seoEscape(image)+'" alt="'+seoEscape(photo.caption||p.name)+'">':"";
  const related=rows.filter(row=>row.id!==p.id).sort((a,b)=>((a.lat-p.lat)**2+(a.lng-p.lng)**2)-((b.lat-p.lat)**2+(b.lng-p.lng)**2)).slice(0,4);
- const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">Địa điểm trên bản đồ</a></nav><article><h1>'+seoEscape(p.name)+'</h1>'+gallery+'<p>'+seoEscape(p.description)+'</p>'+details+'<p><a href="'+seoEscape(mapsUrl)+'" rel="noopener noreferrer">Xem vị trí và chỉ đường</a> · <a href="/ban-do-du-lich/">Bản đồ Mộc Châu</a></p><p>Thông tin theo mùa và giá tham khảo có thể thay đổi; xác nhận trước khi đi.</p><div class="cta"><a href="/?dat-xe=1">Đặt xe đi Mộc Châu</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a></div></article><h2>Điểm đến lân cận</h2><div class="cards">'+related.map(row=>'<a class="card" href="'+seoEscape(mapPlaceSeoPath(row))+'">'+seoEscape(row.name)+'</a>').join("")+'</div>';
- const graph={"@context":"https://schema.org","@graph":[LOCAL_SEO_ORG,{"@type":"Place","@id":canonical+"#place",name:p.name,description,url:canonical,geo:{"@type":"GeoCoordinates",latitude:p.lat,longitude:p.lng},...(photo?{image}: {})},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name:p.name,url:canonical}])]};
+ const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">Địa điểm trên bản đồ</a></nav><article><h1>'+seoEscape(p.name)+'</h1>'+gallery+'<p>'+seoEscape(p.description)+'</p>'+details+'<p><a href="'+seoEscape(mapsUrl)+'" rel="noopener noreferrer">Xem vị trí và chỉ đường</a> · <a href="/ban-do-du-lich/">Bản đồ Mộc Châu</a></p><p>Thông tin theo mùa và giá tham khảo có thể thay đổi; xác nhận trước khi đi.</p><div class="cta"><a href="/?dat-xe=1">Đặt xe đi Mộc Châu</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a></div></article><h2>Điểm đến lân cận</h2><div class="cards">'+related.map(row=>'<a class="card" href="'+seoEscape(mapPlaceSeoPath(row))+'">'+seoEscape(row.name)+'</a>').join("")+'</div>'+crossLinks;
+ const graph={"@context":"https://schema.org","@graph":[LOCAL_SEO_ORG,{"@type":publicSchemaType(p.category,"map"),"@id":canonical+"#place",name:p.name,description,url:canonical,geo:{"@type":"GeoCoordinates",latitude:p.lat,longitude:p.lng},...(photo?{image}: {})},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name:p.name,url:canonical}])]};
  return res.set("Cache-Control",cache).type("html").send(seoCategoryShell({title,description,canonical,body,graph,image}));
  }catch{return res.status(503).set("Cache-Control","no-store").send("Không tải được địa điểm.");}
 });
@@ -2988,13 +3000,14 @@ bookingRouter.get("/cron/auto-seo",async(req,res)=>{
  try{
   const existing=await readCmsFile("private_auto_seo_v1");
   if(existing?.data?.enabled===false)return res.json({enabled:false,changed:0});
-  const catalog=await seoArticles(req,true);
-  if(!catalog.complete)return res.status(503).json({error:"CMS catalog incomplete; no changes"});
+  const [catalog,destinations,explore]=await Promise.all([seoArticles(req,true),seoContentRows(req,"destinations"),seoContentRows(req,"explore")]);
+  if(!catalog.complete||!destinations.complete||!explore.complete)return res.status(503).json({error:"CMS catalog incomplete; no changes"});
   const patches=planAutoSeo(catalog.articles);
   const before=existing?.data?.patches||{};
+  const coverage={articles:catalog.articles.length,destinations:destinations.rows.length,explore:explore.rows.length,map:seoMapPlaces(req).length,services:SEO_SERVICE_PAGES.length};
   const changed=Object.keys(patches).filter(id=>JSON.stringify(patches[id])!==JSON.stringify(before[id])).length;
-  if(existing&&JSON.stringify(before)===JSON.stringify(patches))return res.json({enabled:true,changed:0,eligible:Object.keys(patches).length});
-  const data={enabled:true,patches,previous:before,updatedAt:new Date().toISOString(),changed,scanned:catalog.articles.length};
+  if(existing&&JSON.stringify(before)===JSON.stringify(patches)&&JSON.stringify(existing.data.coverage)===JSON.stringify(coverage))return res.json({enabled:true,changed:0,eligible:Object.keys(patches).length});
+  const data={enabled:true,patches,coverage,previous:before,updatedAt:new Date().toISOString(),changed,scanned:catalog.articles.length};
   const sha=await writeCmsFile("private_auto_seo_v1",data,existing?.sha);
   const verified=await readCmsFile("private_auto_seo_v1");
   if(verified?.sha!==sha)throw Error("SEO write not verified");
@@ -3003,7 +3016,7 @@ bookingRouter.get("/cron/auto-seo",async(req,res)=>{
 });
 bookingRouter.get("/admin/auto-seo",async(req,res)=>{
  res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
- try{const s=await readCmsFile("private_auto_seo_v1");return res.json({enabled:s?.data?.enabled!==false,updatedAt:s?.data?.updatedAt||null,changed:s?.data?.changed||0,scanned:s?.data?.scanned||0,eligible:Object.keys(s?.data?.patches||{}).length,revision:s?.sha||null});}catch{return res.status(503).json({error:"Không đọc được trạng thái Auto SEO"});}
+ try{const s=await readCmsFile("private_auto_seo_v1");return res.json({enabled:s?.data?.enabled!==false,updatedAt:s?.data?.updatedAt||null,changed:s?.data?.changed||0,scanned:s?.data?.scanned||0,eligible:Object.keys(s?.data?.patches||{}).length,revision:s?.sha||null,coverage:s?.data?.coverage||null});}catch{return res.status(503).json({error:"Không đọc được trạng thái Auto SEO"});}
 });
 bookingRouter.post("/admin/auto-seo",async(req,res)=>{
  res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
@@ -3030,6 +3043,7 @@ bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
    seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:"Cẩm nang du lịch",url:seoBase+"/cam-nang"},{name:a.title,url:canonical}])
   ]};
   const {body,toc}=renderArticleStory(a.content);
+  const crossLinks=await universalPublicLinks(req,{name:a.title,description:seoText(a.excerpt),path:"/cam-nang/"+seoSlug(a),group:"guide"});
   const related=selectRelatedArticles(a,articles,seoSlug,4).map(x=>'<li><a href="/cam-nang/'+seoEscape(seoSlug(x))+'">'+seoEscape(x.title)+'</a></li>').join("");
   const publishedLabel=a.date?'<p class="meta">Ngày đăng: '+seoEscape(a.date)+'</p>':"";
   const html='<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
@@ -3043,7 +3057,7 @@ bookingRouter.get("/map/seo-article/:slug",async(req,res)=>{
    '<style>body{font:17px/1.7 system-ui;color:#17382b;background:#f4f8f4;margin:0}header{background:#fff;padding:14px 20px;border-bottom:1px solid #e2eee5}header a{margin-right:14px;color:#075b42;text-decoration:none;font-weight:700}main{max-width:900px;margin:24px auto;padding:clamp(18px,4vw,36px);background:white;border-radius:18px}img{max-width:100%;height:auto;border-radius:12px}a{color:#075b42}h1{line-height:1.3}h2{margin-top:28px}p{overflow-wrap:anywhere;white-space:pre-line}.meta{font-size:13px;color:#65776b}.cta{display:inline-block;background:#064e3b;color:white;padding:12px 20px;border-radius:12px;text-decoration:none;font-weight:700}.related{background:#f4f8f4;padding:16px;border-radius:12px}.article-toc{background:#f4f8f4;padding:16px;border-radius:12px;margin:20px 0}.article-toc summary{cursor:pointer;font-weight:700}.article-toc .toc-sub{margin-left:1em}.article-reference{font-size:14px;overflow-wrap:anywhere;background:#f4f8f4;padding:12px;border-radius:10px}.article-cover{display:block;width:100%;max-height:480px;object-fit:contain;background:#f4f8f4}.article-gallery{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.article-gallery img{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#f4f8f4}@media(max-width:600px){main{margin:12px}.article-gallery{grid-template-columns:1fr}}</style><script defer src="/seo-traffic.js"></script></head><body>'+
    '<header><a href="/">Trang chủ</a> · <a href="/cam-nang">Cẩm nang du lịch</a> · <a href="/dich-vu">Dịch vụ xe</a></header><main><nav class="meta" aria-label="Đường dẫn"><a href="/">Trang chủ</a> › <a href="/cam-nang">Cẩm nang du lịch</a> › '+seoEscape(a.title)+'</nav>'+
    '<article><h1>'+seoEscape(a.title)+'</h1>'+publishedLabel+'<p class="lead">'+seoEscape(a.excerpt)+'</p>'+media.coverHtml+toc+body+media.galleryHtml+
-   '<p><a class="cta" href="/#booking" data-seo-booking-article="'+seoEscape(a.id)+'">Kiểm tra lịch xe và đặt vé</a> · <a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xem dịch vụ Limousine</a> · <a href="/dich-vu/xe-ghep-ha-noi-moc-chau">Xe ghép</a> · <a href="/dich-vu/bao-xe-rieng-ha-noi-moc-chau">Bao xe riêng</a></p>'+(related?'<h2>Bài viết liên quan</h2><ul>'+related+'</ul>':'')+'<p><a href="/lap-lich-trinh-moc-chau">Lập lịch trình riêng</a></p><p><a href="/cam-nang">Xem toàn bộ cẩm nang du lịch Mộc Châu</a></p></article></main><script type="module" src="/seo-article-engagement.js"></script></body></html>';
+   '<p><a class="cta" href="/#booking" data-seo-booking-article="'+seoEscape(a.id)+'">Kiểm tra lịch xe và đặt vé</a> · <a href="/dich-vu/xe-limousine-ha-noi-moc-chau">Xem dịch vụ Limousine</a> · <a href="/dich-vu/xe-ghep-ha-noi-moc-chau">Xe ghép</a> · <a href="/dich-vu/bao-xe-rieng-ha-noi-moc-chau">Bao xe riêng</a></p>'+(related?'<h2>Bài viết liên quan</h2><ul>'+related+'</ul>':'')+'<p><a href="/lap-lich-trinh-moc-chau">Lập lịch trình riêng</a></p><p><a href="/cam-nang">Xem toàn bộ cẩm nang du lịch Mộc Châu</a></p></article>'+crossLinks+'</main><script type="module" src="/seo-article-engagement.js"></script></body></html>';
   return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(html);
  }catch{return res.status(503).set("Cache-Control","no-store").send("Article temporarily unavailable");}
 });
