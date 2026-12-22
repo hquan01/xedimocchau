@@ -69,3 +69,16 @@ export function dispatchTicketLabel(rows:Booking[]){
  const parts=[c.seatTickets+" vé ghế",c.charters?c.charters+" xe riêng":"",c.unknownSeatOrders?c.unknownSeatOrders+" đơn chưa rõ số ghế":"",c.orders+" đơn đặt"].filter(Boolean);
  return parts.join(" · ");
 }
+
+/** Classify the two primary routes without counting private charter vehicles as passenger seats. */
+export function dispatchDirection(b:Booking):"HN_MC"|"MC_HN"|"other"|"charter"{
+ if(b.type==="private_charter")return "charter";
+ const route=routeLabel(b).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g,"");
+ if(route==="hanoi→mocchau")return "HN_MC";
+ if(route==="mocchau→hanoi")return "MC_HN";
+ return "other";
+}
+export function dispatchDirectionCounts(rows:Booking[]){
+ const active=rows.filter(activeDailyTicket);
+ return {HN_MC:dispatchTicketCounts(active.filter(b=>dispatchDirection(b)==="HN_MC")),MC_HN:dispatchTicketCounts(active.filter(b=>dispatchDirection(b)==="MC_HN")),other:dispatchTicketCounts(active.filter(b=>dispatchDirection(b)==="other")),charter:dispatchTicketCounts(active.filter(b=>dispatchDirection(b)==="charter"))};
+}
