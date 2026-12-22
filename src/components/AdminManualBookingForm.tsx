@@ -103,8 +103,8 @@ export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKI
     "Còn lại: "+money(createdRemaining),
     "LƯU Ý TRƯỚC CHUYẾN ĐI",
     ...ticketNotices(created.departureTime),
-    "Tra cứu vé: https://xedimocchau.com",
-    "Vào mục Tra cứu vé, nhập mã vé và số điện thoại để xem chi tiết."
+    "Tra cứu vé: "+(created.lookupToken?"https://xedimocchau.com/#ve="+encodeURIComponent(created.lookupToken):"https://xedimocchau.com/#tra-cuu-ve"),
+    "Giữ riêng đường dẫn vé. Không chia sẻ cho người lạ."
   ].join("\n") : "";
   const submit=async(e:React.FormEvent)=>{
     e.preventDefault();if(saving||created)return;
