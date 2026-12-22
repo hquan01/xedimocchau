@@ -142,7 +142,9 @@ function getStoreFile(): string {
 }
 
 export interface DailyWorkItem {id:string; title:string; detail:string; time:string; done:boolean; hidden?:boolean; manual?:boolean; updatedAt?:string}
+type TicketPayer={name:string;kind:"ctv"|"homestay"|"other"};
 interface BookingEngineStore {
+  ticketPayers?:Record<string,TicketPayer>;
   bookingCreateReceipts?:Record<string,BookingCreateReceipt>;
   adminAuth?: AdminAuthRecord;
   durablePush: DurablePushState;
@@ -2300,12 +2302,91 @@ bookingRouter.post("/admin/bookings/charter-issue",async(req:Request,res:Respons
  }catch(err:any){return res.status(Number(err?.statusCode)||500).json({error:err?.message||"Không phát hành được vé."});}
 });
 
+// Private partner assignments are stored separately from customer-visible tickets.
+function readTicketPayer(raw:unknown):TicketPayer|null{
+ if(raw===null||raw===undefined)return null;
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Object.assign(Error("Đối tác thanh toán không hợp lệ."),{statusCode:400});
+ const v=raw as TicketPayer;
+ if(typeof v.name!=="string"||!v.name.trim()||v.name.trim().length>150||!["ctv","homestay","other"].includes(v.kind))throw Object.assign(Error("Nhập tên và loại đối tác hợp lệ."),{statusCode:400});
+ return {name:v.name.trim().replace(/\s+/g," "),kind:v.kind};
+}
+function assignTicketPayer(store:BookingEngineStore,b:Booking,payer:TicketPayer|null){
+ const rows=store.ticketPayers||={};
+ if(payer){
+  const known=Object.values(rows).find(p=>p.kind===payer.kind&&p.name.toLocaleLowerCase("vi")===payer.name.toLocaleLowerCase("vi"));
+  rows[b.id]=known||payer;
+ }else delete rows[b.id];
+}
+bookingRouter.get("/admin/ticket-payers",async(req,res)=>{
+ if(!await requireAdmin(req,res))return;res.set("Cache-Control","no-store");
+ try{
+ const store=process.env.VERCEL?await loadEncryptedGitHubStore():loadStoreFromDisk();
+ const rows=Object.entries(store.ticketPayers||{}).flatMap(([id,payer])=>{
+  const b=Object.hasOwn(store.bookings,id)?store.bookings[id]:undefined;if(!b)return [];
+  const ledger=computeBookingLedgerBreakdown(b,store.transactions);
+  return [{bookingId:id,payer,ticketCode:b.ticketCode||id,passengerName:b.passengerName,passengerPhone:b.passengerPhone,travelDate:b.travelDate,departureTime:b.departureTime,routeSelection:b.routeSelection,seatCount:b.seatCount||b.seatNumbers?.length||1,type:b.type,status:normalizeBookingStatus(b.status,b.paymentReported),totalPrice:b.totalPrice,paid:ledger.netCashCollected,remaining:ledger.remainingDue}];
+ });
+ return res.json({rows,partners:[...new Map(Object.values(store.ticketPayers||{}).map(p=>[p.kind+":"+p.name.toLocaleLowerCase("vi"),p])).values()]});
+ }catch(e:any){return res.status(503).json({error:"Chưa đọc được dữ liệu đối soát."});}
+});
+bookingRouter.post("/admin/bookings/edit-details",async(req,res)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const {bookingId,patch,expected,payer,expectedPayer}=req.body||{};
+ const fields=["passengerName","passengerPhone","passengerEmail","pickupPoint","dropoffPoint","travelDate","departureTime","routeSelection","notes","operatorNotes","charterVehicle"] as const;
+ const limits:Record<string,number>={passengerName:120,passengerPhone:20,passengerEmail:200,pickupPoint:300,dropoffPoint:300,travelDate:10,departureTime:5,routeSelection:100,notes:2000,operatorNotes:2000,charterVehicle:100};
+ const hasPayer=Object.hasOwn(req.body||{},"payer");
+ if(typeof bookingId!=="string"||!bookingId||bookingId.length>200||!patch||typeof patch!=="object"||Array.isArray(patch)||!expected||typeof expected!=="object"||Array.isArray(expected)||Object.keys(patch).some(k=>!fields.includes(k as typeof fields[number]))||!Object.keys(patch).length&&!hasPayer)return res.status(400).json({error:"Thông tin sửa không hợp lệ."});
+ for(const k of fields)if(Object.hasOwn(patch,k)&&(typeof patch[k]!=="string"||patch[k].trim().length>limits[k]||typeof expected[k]!=="string"||(["passengerName","passengerPhone","pickupPoint","dropoffPoint","travelDate","departureTime","routeSelection"].includes(k)&&!patch[k].trim())))return res.status(400).json({error:"Kiểm tra lại "+k});
+ if(patch.passengerPhone&&!isValidVnPhone(patch.passengerPhone))return res.status(400).json({error:"Số điện thoại không hợp lệ."});
+ try{
+ const nextPayer=hasPayer?readTicketPayer(payer):null;
+ const booking=await withStoreLock(store=>{
+  const b=Object.hasOwn(store.bookings,bookingId)?store.bookings[bookingId]:undefined;
+  const fail=(message:string)=>{throw Object.assign(Error(message),{statusCode:409});};
+  if(!b||!b.ticketCode||b.adminArchivedAt||b.type==="combo")throw Object.assign(Error("Không tìm thấy vé xe đang hiển thị."),{statusCode:404});
+  const next={...b};const changed:string[]=[];
+  for(const k of fields){if(!Object.hasOwn(patch,k))continue;if((b[k]||"")!==expected[k])fail("Vé vừa thay đổi, hãy tải lại.");const val=k==="passengerPhone"?normalizePhoneKey(patch[k]):patch[k].trim();if((b[k]||"")!==val){next[k]=val;changed.push(k);}}
+  const moving=changed.some(k=>["travelDate","departureTime","routeSelection"].includes(k));
+  if(moving){
+   if(!["confirmed","pending_admin_confirmation","awaiting_payment","payment_invalid"].includes(normalizeBookingStatus(b.status,b.paymentReported)))fail("Vé đã kết thúc không được chuyển chuyến.");
+   if(!validTripDay(next.travelDate)||!isFutureTripTime(next.travelDate,next.departureTime||""))fail("Ngày giờ mới phải hợp lệ và chưa khởi hành.");
+   if(b.roundTripGroupId)fail("Vé khứ hồi cần xử lý cả hai chiều theo quy trình đổi vé.");
+   if(b.type!=="private_charter"){
+    if(!["Hà Nội ➔ Mộc Châu","Mộc Châu ➔ Hà Nội","HN_MC","MC_HN"].includes(next.routeSelection||""))fail("Chỉ hỗ trợ đổi chuyến hai tuyến chính; tuyến khác cần điều hành riêng.");
+    const key=buildTripKey(next.travelDate,next.routeSelection||"",next.departureTime||"");
+    const peers=Object.values(store.bookings).filter(x=>x.id!==b.id&&x.type===b.type&&buildTripKey(x.travelDate,x.routeSelection||"",x.departureTime||"")===key);
+    const needed=Math.max(1,b.seatCount||b.seatNumbers?.length||1);
+    const occupied=peers.filter(x=>isHoldingSeats(x)||["confirmed","completed"].includes(normalizeBookingStatus(x.status,x.paymentReported)));
+    if(occupied.some(x=>x.seatNumbers?.some(n=>b.seatNumbers?.includes(n))))fail("Chuyến mới có ghế trùng. Hãy chọn chuyến khác.");
+    if(b.type==="limousine"){
+     const m=computeTripSeatMetrics(store,key,Date.now(),peers);
+     if(["cancelled","departed"].includes(m.tripStatus)||m.remainingSeats<needed||(store.limousineConfig.scheduleExceptions||[]).some(e=>e.type==="blocked"&&e.date===next.travelDate&&normalizeRouteLabel(e.route)===normalizeRouteLabel(next.routeSelection)&&e.time===next.departureTime))fail("Chuyến mới đã khóa hoặc không đủ chỗ.");
+    }else if(occupied.reduce((n,x)=>n+Math.max(1,x.seatCount||x.seatNumbers?.length||1),0)+needed>6)fail("Chuyến xe ghép mới không đủ chỗ.");
+   }
+   next.driverPublished=false;next.driverId="";next.driverName="";next.driverPhone="";next.vehicleId="";next.vehiclePlate="";
+  }
+  if(changed.includes("charterVehicle")&&b.type!=="private_charter")fail("Chỉ sửa loại xe trên vé bao xe.");
+  if(changed.includes("pickupPoint")){next.pickupCoords=null;next.needsManualSurchargeCheck=true;}
+  if(changed.includes("dropoffPoint")){next.dropoffCoords=null;next.needsManualSurchargeCheck=true;}
+  if(hasPayer&&JSON.stringify(store.ticketPayers?.[bookingId]||null)!==JSON.stringify(expectedPayer||null))fail("Đơn vị thanh toán vừa thay đổi. Hãy tải lại.");
+  const now=new Date().toISOString(),actor=admin.email||admin.uid;
+  if(changed.length){next.statusHistory=appendStatusHistory(b.statusHistory,{status:b.status,at:now,by:actor,note:"Admin sửa vé: "+changed.join(", ")});next.changeAuditLog=[...(b.changeAuditLog||[]),{at:now,by:actor,action:"admin_edit_details",before:Object.fromEntries(changed.map(k=>[k,b[k as keyof Booking]])),after:Object.fromEntries(changed.map(k=>[k,next[k as keyof Booking]]))}];}
+  store.bookings[b.id]=next;
+  if(hasPayer)assignTicketPayer(store,next,nextPayer);
+  appendAuditLog(store,{actor,action:"Chỉnh sửa thông tin vé",target:b.ticketCode||b.id,status:"success",detail:changed.join(", ")+(hasPayer?"; đơn vị thanh toán":"")+"; giữ nguyên sổ quỹ."});
+  return next;
+ });
+ await mirrorBookingToFirestore(booking);return res.json({success:true,booking});
+ }catch(e:any){return res.status(Number(e?.statusCode)||500).json({error:e?.message||"Không lưu được vé."});}
+});
+
 bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Response) => {
   const admin = await requireAdmin(req, res);
   if (!admin) return;
   try {
     const body = req.body || {};
     const type = body.type as "limousine" | "shared_car" | "private_charter";
+    const ticketPayer=readTicketPayer(body.payer);
     const passengerName = String(body.passengerName || "").trim();
     const passengerPhone = normalizePhoneKey(String(body.passengerPhone || ""));
     const travelDate = String(body.travelDate || "").trim();
@@ -2361,6 +2442,7 @@ bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Re
         statusHistory: [{status:"confirmed",at:nowIso,by:admin.email||admin.uid,note:"Admin tạo vé trực tiếp theo thông tin khách cung cấp."}],
       };
       store.bookings[id] = booking;
+      if(ticketPayer)assignTicketPayer(store,booking,ticketPayer);
       if (depositAmount > 0) {
         const code = paymentMethod === "bank_transfer" ? transactionCode : `ADMIN-CASH-${ticketCode}`;
         if (paymentMethod === "bank_transfer") {
@@ -5662,6 +5744,7 @@ async function applyRestoreFromData(params: {
     const d = params.restoredData;
     store.ticketSequences = d.ticketSequences || {};
     store.bookings = d.bookings || {};
+    store.ticketPayers = d.ticketPayers && typeof d.ticketPayers==="object"&&!Array.isArray(d.ticketPayers)?d.ticketPayers:{};
     store.tripOps = d.tripOps || {};
     store.vehicles = d.vehicles && Object.keys(d.vehicles).length > 0 ? d.vehicles : base.vehicles;
     store.drivers = d.drivers && Object.keys(d.drivers).length > 0 ? d.drivers : base.drivers;
