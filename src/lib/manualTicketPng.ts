@@ -1,6 +1,14 @@
 import type {Booking} from "../types";
 import {routeLabel,bookingDay} from "./dayDispatch";
 
+export function boardingNotice(time:unknown):string {
+ const m=String(time??"").trim().match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+ if(!m||Number(m[1])>23||Number(m[2])>59)return "Có mặt tại điểm đón trước giờ xe khởi hành ít nhất 30 phút.";
+ const n=Number(m[1])*60+Number(m[2])-30,t=(n+1440)%1440;
+ return "Có mặt tại điểm đón lúc "+String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0")+(n<0?" (ngày hôm trước)":"")+" – trước giờ khởi hành ít nhất 30 phút.";
+}
+export function ticketNotices(time:unknown):string[]{return [boardingNotice(time),"Giữ điện thoại để tài xế liên hệ; kiểm tra thông tin đặt vé.","Báo nhà xe sớm nếu đổi lịch hoặc có hành lý cồng kềnh.","Thanh toán số tiền còn lại theo xác nhận đặt vé."];}
+
 const clean=(v:unknown)=>String(v??"").normalize("NFC").replace(/\s+/g," ").trim();
 const money=(v:number)=>Math.max(0,Number(v)||0).toLocaleString("vi-VN")+" ₫";
 const sample="Tiếng Việt: Mộc Châu, Hà Nội, Đón trả, Nguyễn, ă â ê ô ơ ư đ";
@@ -29,7 +37,9 @@ export async function createTicketPng(b:Booking):Promise<string>{
  const green="#075541",dark="#103b30",gold="#f4d47d",muted="#50675e";
  const row1H=65+Math.max(nameLines.length,phoneLines.length)*42,row2H=65+serviceLines.length*42;
  const addrH=(list:string[])=>65+list.length*42;
- const height=550+row1H+row2H+addrH(pickup)+addrH(dropoff)+300;
+ font(27);const notices=ticketNotices(b.departureTime).flatMap(v=>lines("• "+v,990));
+ const noticeH=100+notices.length*39;
+ const height=550+row1H+row2H+addrH(pickup)+addrH(dropoff)+300+noticeH;
  c.height=height;
  const rect=(x:number,y:number,w:number,h:number,r:number,color:string)=>{ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=color;ctx.fill()};
  const text=(v:unknown,x:number,y:number,size:number,weight:number,color:string,maxWidth?:number)=>{font(size,weight);ctx.fillStyle=color;if(maxWidth===undefined)ctx.fillText(clean(v),x,y);else ctx.fillText(clean(v),x,y,maxWidth)};
@@ -63,6 +73,6 @@ export async function createTicketPng(b:Booking):Promise<string>{
  dash(y);y+=28;
  rect(66,y,1068,125,20,"#eff7f3");const pay=(l:string,v:number,x:number)=>{text(l,x,y+36,20,700,muted,310);text(money(v),x,y+88,35,700,green,310)};
  pay("TỔNG TIỀN VÉ",total,90);pay("CỌC ĐÃ GHI NHẬN",deposit,440);pay("CÒN THANH TOÁN",Math.max(0,total-deposit),790);
- y+=159;text("Tra cứu vé tại xedimocchau.com",80,y,27,700,green,1040);text("Nhập mã vé và số điện thoại để xem chi tiết.",80,y+34,22,600,muted,1040);
+ y+=155;rect(66,y,1068,noticeH-15,20,"#fff5da");text("LƯU Ý TRƯỚC CHUYẾN ĐI",90,y+40,28,700,green);notices.forEach((v,i)=>text(v,90,y+80+i*39,27,600,dark,1010));y+=noticeH+4;text("Tra cứu vé tại xedimocchau.com",80,y,27,700,green,1040);text("Nhập mã vé và số điện thoại để xem chi tiết.",80,y+34,22,600,muted,1040);
  return c.toDataURL("image/png");
 }
