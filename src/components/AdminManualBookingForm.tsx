@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import type { Booking, LocationPoint, LimousineConfig, SharedCarConfig } from "../types";
 import {routeLabel} from "../lib/dayDispatch";
 import {resolveLimousinePrice,resolveSharedCarPrice} from "../lib/pricing";
-import {createTicketPng} from "../lib/manualTicketPng";
+import {createTicketPng,ticketNotices} from "../lib/manualTicketPng";
 import { adminCreateManualBookingApi,fetchTicketPayersApi,fetchTicketAddressesApi,saveTicketAddressApi,type TicketAddressOverride,type TicketPayer } from "../lib/bookingApi";
 
 function todayVN() {
@@ -89,6 +89,8 @@ export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKI
     "Tổng tiền: "+money(created.totalPrice),
     "Đã cọc: "+money(createdDeposit),
     "Còn lại: "+money(createdRemaining),
+    "LƯU Ý TRƯỚC CHUYẾN ĐI",
+    ...ticketNotices(created.departureTime),
     "Tra cứu vé: https://xedimocchau.com",
     "Vào mục Tra cứu vé, nhập mã vé và số điện thoại để xem chi tiết."
   ].join("\n") : "";
