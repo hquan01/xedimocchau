@@ -2528,7 +2528,7 @@ bookingRouter.post("/admin/bookings/manual-create", async (req: Request, res: Re
 bookingRouter.post("/bookings/lookup", async (req: Request, res: Response) => {
   const { ticketCode, phone, lookupToken } = req.body || {};
   res.set("Cache-Control", "no-store");
-  const codeUpper = typeof ticketCode === "string" ? ticketCode.trim().replace(/\s+/g, "").toUpperCase() : "";
+  const codeUpper = typeof ticketCode === "string" ? ticketCode.normalize("NFKC").trim().replace(/^#/, "").replace(/\s+/g, "").toUpperCase() : "";
   const phoneKey = normalizePhoneKey(typeof phone === "string" ? phone : "");
   const validToken = typeof lookupToken === "string" && lookupToken.length >= 16 && lookupToken.length <= 128;
   if (!codeUpper && !phoneKey && !validToken) return res.status(400).json({error:"Nhập mã vé hoặc số điện thoại đặt vé."});
@@ -2541,16 +2541,8 @@ bookingRouter.post("/bookings/lookup", async (req: Request, res: Response) => {
     const phoneMatch = Boolean(phoneKey && normalizePhoneKey(bk.passengerPhone) === phoneKey);
     return codeUpper && phoneKey ? codeMatch && phoneMatch : codeUpper ? codeMatch : phoneMatch;
   });
-  if (!matches.length) return res.status(404).json({error:"Không tìm thấy vé phù hợp. Vui lòng kiểm tra thông tin đã nhập."});
-  if (!(codeUpper && phoneKey) && !validToken) {
-    // Single-identifier lookups are read-only summaries. Do not disclose the other identifier,
-    // passenger identity, itinerary, addresses, tokens, account identifiers or payment details.
-    const previews = matches.slice(0,20).map((b,index) => {
-      const code = b.ticketCode || b.charterRequestCode || "";
-      return {key:String(index+1),displayCode:codeUpper ? codeUpper : code ? "••••"+code.slice(-3) : "Yêu cầu",type:b.type,status:normalizeBookingStatus(b.status,b.paymentReported),charterQuoteStatus:b.charterQuoteStatus};
-    });
-    return res.json({bookings:[],reservedCredits:[],lookupLimited:true,previews});
-  }
+  if (!(codeUpper && phoneKey) && !validToken) return res.json({bookings:[],reservedCredits:[],lookupLimited:true,previews:[]});
+  if (!matches.length) return res.status(404).json({error:"Thông tin tra cứu không chính xác. Vui lòng kiểm tra lại."});
   // An invalid token may never turn a single-identifier request into a full lookup.
   if (!(codeUpper && phoneKey)) {
     const authorized = matches.filter(b=>validToken && b.lookupToken === lookupToken);
@@ -2563,9 +2555,9 @@ bookingRouter.post("/bookings/lookup", async (req: Request, res: Response) => {
   const fullList = Object.values(store.bookings)
     .filter((bk) => {
       if (matches.some((m) => m.id === bk.id)) return true;
-      return Boolean(bk.roundTripGroupId && groupIds.has(bk.roundTripGroupId));
+      return Boolean(bk.roundTripGroupId && groupIds.has(bk.roundTripGroupId) && matches.some(m=>m.roundTripGroupId===bk.roundTripGroupId && normalizePhoneKey(m.passengerPhone)===normalizePhoneKey(bk.passengerPhone)));
     })
-    .map(maskUnpublishedDriverInfo);
+    .map(b=>{const clean={...maskUnpublishedDriverInfo(b)}; delete clean.operatorNotes; return clean;});
 
   const nowMs = Date.now();
   const credits = Object.values(store.reservedCredits).filter(
