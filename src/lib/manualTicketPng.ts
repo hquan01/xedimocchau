@@ -29,10 +29,10 @@ export async function createTicketPng(b:Booking):Promise<string>{
  const green="#075541",dark="#103b30",gold="#f4d47d",muted="#50675e";
  const row1H=65+Math.max(nameLines.length,phoneLines.length)*42,row2H=65+serviceLines.length*42;
  const addrH=(list:string[])=>65+list.length*42;
- const height=550+row1H+row2H+addrH(pickup)+addrH(dropoff)+260;
+ const height=550+row1H+row2H+addrH(pickup)+addrH(dropoff)+300;
  c.height=height;
  const rect=(x:number,y:number,w:number,h:number,r:number,color:string)=>{ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=color;ctx.fill()};
- const text=(v:unknown,x:number,y:number,size:number,weight:number,color:string,maxWidth?:number)=>{font(size,weight);ctx.fillStyle=color;ctx.fillText(clean(v),x,y,maxWidth)};
+ const text=(v:unknown,x:number,y:number,size:number,weight:number,color:string,maxWidth?:number)=>{font(size,weight);ctx.fillStyle=color;if(maxWidth===undefined)ctx.fillText(clean(v),x,y);else ctx.fillText(clean(v),x,y,maxWidth)};
  const stack=(arr:string[],x:number,y:number)=>arr.forEach((v,i)=>text(v,x,y+i*42,30,600,dark));
  const dash=(y:number)=>{ctx.strokeStyle="#b9d6ca";ctx.lineWidth=2;ctx.setLineDash([9,9]);ctx.beginPath();ctx.moveTo(66,y);ctx.lineTo(1134,y);ctx.stroke();ctx.setLineDash([])};
  ctx.fillStyle="#e9f2eb";ctx.fillRect(0,0,1200,height);
