@@ -3,7 +3,7 @@ import {EXPLORE_SEO_GROUPS,exploreSeoPath,mapExploreGroup,editorialExploreGroup,
 import {EXPLORE_DETAIL_KEYS,validExploreDetails} from "../lib/exploreDetails";
 import {parseTrafficSnapshot} from "../lib/trafficSnapshot";
 import {LOCAL_SEO_ORG,publicContentSeo,localSeoGraph} from "../lib/localSeo";
-import {getSearchConsoleReport,submitSearchConsoleSitemap,searchConsoleError,oauthConfigured,newOAuthState,validOAuthState,oauthAuthorizationUrl,exchangeOAuthCode,clearSearchConsoleCache} from "./searchConsole";
+import {getLifecyclePageMetrics,getSearchConsoleReport,submitSearchConsoleSitemap,searchConsoleError,oauthConfigured,newOAuthState,validOAuthState,oauthAuthorizationUrl,exchangeOAuthCode,clearSearchConsoleCache} from "./searchConsole";
 import {businessAnalytics} from "../lib/businessAnalytics";
 import {normalizeMarketingAttribution,campaignSummary} from "../lib/marketingAttribution";
 import {inspectBackupEnvelope} from "./verifiedBackup";
@@ -3168,24 +3168,8 @@ bookingRouter.get("/cron/auto-seo",async(req,res)=>{
   const [catalog,destinations,explore]=await Promise.all([seoArticles(req,true),seoContentRows(req,"destinations"),seoContentRows(req,"explore")]);
   if(!catalog.complete||!destinations.complete||!explore.complete)return res.status(503).json({error:"CMS catalog incomplete; no changes"});
   const patches=planAutoSeo(catalog.articles);
-  // Lifecycle is advisory until complete page-level search and conversion history is verified.
-  try{
-   const report=await getSearchConsoleReport(90,readGscRefresh);
-   const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
-   const overlay=await managedArticleOverlay(store);
-   const metrics=store.managedTravel?.articleMetrics||{};
-   const lifecycle=catalog.articles.map(a=>{
-    const totals={view:0,like:0,save:0,share:0,booking_click:0};
-    for(const row of Object.values(metrics)){if(row.id===a.id)for(const event of contentEvents)totals[event as keyof typeof totals]+=Number(row[event])||0;}
-    const age=seoDate(a.date);
-    const old=!!age&&Date.now()-Date.parse(age)>180*86400000;
-    const seasonal=/hoa|mùa|tet|tết|săn mây|lễ hội/i.test(String(a.title));
-    const engaged=Object.values(totals).some(n=>n>0);
-    return {id:a.id,title:a.title,slug:seoSlug(a),views:totals.view,bookingClicks:totals.booking_click,ageKnown:!!age,status:engaged||seasonal||!old?"protected":"review",reason:engaged?"Có tương tác":seasonal?"Theo mùa":!old?"Bài mới hoặc chưa rõ tuổi":"Cần xác minh đầy đủ dữ liệu tìm kiếm và chuyển đổi"};
-   });
-   const previous=await readCmsFile("private_content_lifecycle_v1");
-   await writeCmsFile("private_content_lifecycle_v1",{updatedAt:new Date().toISOString(),searchDataAvailable:report.enabled===true,mode:"advisory",storageBytes:Buffer.byteLength(JSON.stringify(overlay.rows)),partitions:articleStorageParts(overlay.rows).length,items:lifecycle},previous?.sha);
-  }catch{/* Failure must never archive or delete content. */}
+  // Bounded daily review: never infer zero traffic from missing data.
+  try{await runArticleLifecycle(req,catalog.articles);}catch{/* SEO updates remain independent of lifecycle failures. */}
   const before=existing?.data?.patches||{};
   const coverage={articles:catalog.articles.length,destinations:destinations.rows.length,explore:explore.rows.length,map:seoMapPlaces(req).length,services:SEO_SERVICE_PAGES.length};
   const changed=Object.keys(patches).filter(id=>JSON.stringify(patches[id])!==JSON.stringify(before[id])).length;
@@ -3197,6 +3181,44 @@ bookingRouter.get("/cron/auto-seo",async(req,res)=>{
   return res.json({enabled:true,changed,scanned:data.scanned,eligible:Object.keys(patches).length});
  }catch{return res.status(503).json({error:"Auto SEO could not verify update"});}
 });
+async function runArticleLifecycle(req:Request,articles:any[]){
+ const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+ const overlay=await managedArticleOverlay(store);
+ const saved=await readCmsFile("private_content_lifecycle_v1");
+ const prior:Record<string,any>=Object.fromEntries((saved?.data?.items||[]).map((x:any)=>[x.id,x]));
+ const now=Date.now(),day=new Date(now).toISOString().slice(0,10);
+ const bookings=Object.values(store.bookings);
+ const items=articles.map(a=>{
+  const old=prior[a.id]||{};
+  const age=seoDate(a.date),updated=seoDate(a.updatedAt);
+  const mature=!!age&&now-Math.max(Date.parse(age),updated?Date.parse(updated):0)>180*86400000;
+  const seasonal=/hoa|mùa|tet|tết|săn mây|lễ hội|tháng|xuân|đông|hè|thu hoạch/i.test(String(a.title)+" "+String(a.categoryLabel||""));
+  const views=Object.values(store.managedTravel?.articleMetrics||{}).filter((m:any)=>m.id===a.id).reduce((n,m:any)=>n+(Number(m.view)||0),0);
+  const engagement=Object.values(store.managedTravel?.articleMetrics||{}).some((m:any)=>m.id===a.id&&["view","like","save","share","booking_click"].some(e=>Number(m[e])>0));
+  const converted=bookings.some((b:any)=>b.contentArticleId===a.id);
+  const editorial=Object.prototype.hasOwnProperty.call(overlay.rows,a.id);
+  const protectedReason=seasonal?"Theo mùa":!mature?"Bài mới hoặc chưa rõ tuổi":converted?"Có đơn liên kết":engagement?"Có tương tác":!editorial?"Bài gốc được bảo vệ":a.isHot?"Bài nổi bật":null;
+  return {...old,id:a.id,title:a.title,slug:seoSlug(a),views,converted,protectedReason,status:protectedReason?"protected":"pending",score:null};
+ });
+ const due=items.filter(x=>!x.protectedReason&&(!x.checkedAt||now-Date.parse(x.checkedAt)>7*86400000)).sort((a,b)=>String(a.checkedAt||"").localeCompare(String(b.checkedAt||""))).slice(0,2);
+ let available=false;
+ for(const item of due){
+  try{
+   const m=await getLifecyclePageMetrics(seoBase+"/cam-nang/"+encodeURIComponent(item.slug),readGscRefresh);
+   available=true;
+   item.search=m;item.checkedAt=new Date(now).toISOString();
+   item.score=Math.round(Math.min(25,m.clicks*2)+Math.min(20,m.impressions/10)+(m.position===null?0:m.position<=10?20:m.position<=30?12:4)+Math.min(15,item.views)+(item.converted?15:0)+5);
+   item.status=m.clicks>0||m.impressions>0?"protected":"review";
+   // No observed search row is not a verified zero; require manual review.
+   item.reason=item.status==="protected"?"Có tín hiệu tìm kiếm":"Không đủ căn cứ tự động loại bỏ";
+  }catch{item.status="pending";item.reason="Không đọc được dữ liệu Google; giữ bài";}
+ }
+ for(const item of items){
+  if(item.protectedReason){item.status="protected";item.reason=item.protectedReason;}
+  else if(item.search&&item.checkedAt&&now-Date.parse(item.checkedAt)<=8*86400000){item.score=Math.round(Math.min(25,item.search.clicks*2)+Math.min(20,item.search.impressions/10)+(item.search.position===null?0:item.search.position<=10?20:item.search.position<=30?12:4)+Math.min(15,item.views)+(item.converted?15:0)+5);item.status=item.search.impressions>0||item.search.clicks>0?"protected":"review";}
+ }
+ await writeCmsFile("private_content_lifecycle_v1",{updatedAt:new Date(now).toISOString(),day,searchDataAvailable:available,mode:"review-required",storageBytes:Buffer.byteLength(JSON.stringify(overlay.rows)),partitions:articleStorageParts(overlay.rows).length,items},saved?.sha);
+}
 bookingRouter.get("/admin/content-lifecycle",async(req,res)=>{
  res.set("Cache-Control","private, no-store");if(!await requireAdmin(req,res))return;
  try{const saved=await readCmsFile("private_content_lifecycle_v1");return res.json(saved?.data||{mode:"advisory",items:[],updatedAt:null});}catch{return res.status(503).json({error:"Không đọc được báo cáo vòng đời nội dung."});}
