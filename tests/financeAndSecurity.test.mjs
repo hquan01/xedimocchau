@@ -468,6 +468,25 @@ test("2. Server Admin Auth (scrypt + 30-day cookie + epoch revocation), Finance 
     assert.equal(restoreJson.preRestoreBackup.reason, "pre_restore");
     assert.equal(restoreJson.preRestoreBackup.counts.bookings, 2);
 
+    // Admin-only payer directory, ticket edits, and single-ledger settlement.
+    const headers={"content-type":"application/json","X-Admin-Session":"1",Cookie:adminCookie1};
+    const post=(url,body)=>fetch(baseUrl+url,{method:"POST",headers,body:JSON.stringify(body)});
+    const day=new Date(Date.now()+7*3600000+9*86400000).toISOString().slice(0,10);
+    const payer={name:"CTV kiểm thử",kind:"ctv"};
+    assert.equal((await fetch(baseUrl+"/admin/ticket-payers")).status,401);
+    const createdTicket=await post("/admin/bookings/manual-create",{type:"limousine",passengerName:"Khách kiểm thử",passengerPhone:"0912345678",travelDate:day,departureTime:"09:00",routeSelection:"Hà Nội ➔ Mộc Châu",pickupPoint:"Đón thử",dropoffPoint:"Trả thử",totalPrice:300000,depositAmount:0,seatCount:1,seatNumbers:["A1"],payer});
+    assert.equal(createdTicket.status,201);
+    const ticket=(await createdTicket.json()).booking;
+    assert.equal(ticket.payer,undefined,"private payer must not be embedded in customer ticket");
+    const lookupPayers=async()=>await (await fetch(baseUrl+"/admin/ticket-payers",{headers})).json();
+    let p=await lookupPayers();assert.equal(p.rows.find(r=>r.bookingId===ticket.id).remaining,300000);assert.equal(p.partners[0].name,payer.name);
+    const edit=await post("/admin/bookings/edit-details",{bookingId:ticket.id,patch:{passengerPhone:"0987654321",pickupPoint:"Đón mới",departureTime:"10:00"},expected:{passengerPhone:"0912345678",pickupPoint:"Đón thử",departureTime:"09:00"}});
+    assert.equal(edit.status,200);const edited=(await edit.json()).booking;assert.equal(edited.ticketCode,ticket.ticketCode);assert.equal(edited.pickupPoint,"Đón mới");assert.equal(edited.departureTime,"10:00");assert.equal(edited.totalPrice,300000);
+    const stale=await post("/admin/bookings/edit-details",{bookingId:ticket.id,patch:{pickupPoint:"Không ghi đè"},expected:{pickupPoint:"Đón thử"}});assert.equal(stale.status,409);
+    const pay=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:300000,method:"cash",type:"remaining_on_boarding",notes:"Đối soát kiểm thử"});assert.equal(pay.status,201);
+    p=await lookupPayers();assert.equal(p.rows.find(r=>r.bookingId===ticket.id).remaining,0);assert.equal(p.rows.find(r=>r.bookingId===ticket.id).paid,300000);
+    const duplicate=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:300000,method:"cash",type:"remaining_on_boarding"});assert.equal(duplicate.status,400);
+
     // 2f. Change Admin Password -> immediately revokes old cookie!
     const changePw = await fetch(`${baseUrl}/admin/auth/change-password`, {
       method: "POST",
