@@ -2350,7 +2350,7 @@ bookingRouter.get("/admin/ticket-payers",async(req,res)=>{
  const rows=Object.entries(store.ticketPayers||{}).flatMap(([id,payer])=>{
   const b=Object.hasOwn(store.bookings,id)?store.bookings[id]:undefined;if(!b)return [];
   const ledger=computeBookingLedgerBreakdown(b,store.transactions);
-  return [{bookingId:id,payer,ticketCode:b.ticketCode||id,passengerName:b.passengerName,passengerPhone:b.passengerPhone,travelDate:b.travelDate,departureTime:b.departureTime,routeSelection:b.routeSelection,seatCount:b.seatCount||b.seatNumbers?.length||1,type:b.type,status:normalizeBookingStatus(b.status,b.paymentReported),totalPrice:b.totalPrice,paid:ledger.netCashCollected,remaining:ledger.remainingDue}];
+  return [{bookingId:id,payer,ticketCode:b.ticketCode||id,passengerName:b.passengerName,passengerPhone:b.passengerPhone,travelDate:b.travelDate,departureTime:b.departureTime,routeSelection:b.routeSelection,seatCount:b.seatCount||b.seatNumbers?.length||1,type:b.type,status:normalizeBookingStatus(b.status,b.paymentReported),totalPrice:b.totalPrice,paid:ledger.netCashCollected,remaining:ledger.remainingDue,overpaid:ledger.overpaidAmount,refundableCash:ledger.refundableCash}];
  });
  return res.json({rows,partners:[...new Map([...Object.values(store.ticketPayerDirectory||{}),...Object.values(store.ticketPayers||{})].map(p=>[p.kind+":"+p.name.toLocaleLowerCase("vi"),p])).values()]});
  }catch(e:any){return res.status(503).json({error:"Chưa đọc được dữ liệu đối soát."});}
@@ -2383,9 +2383,7 @@ bookingRouter.post("/admin/bookings/edit-details",async(req,res)=>{
    if(!resizing)fail("Số ghế mới phải khác số ghế hiện tại.");
    if(status!=="confirmed")fail("Chỉ sửa số ghế của vé đã xác nhận và chưa kết thúc.");
    if(b.roundTripGroupId)fail("Vé khứ hồi cần xử lý riêng để không sai tiền cọc chung.");
-   const ledger=computeBookingLedgerBreakdown(b,store.transactions);
-   const minimum=Math.max(0,ledger.netCashCollected-ledger.extraSurchargePaid+ledger.reservedCreditUsed);
-   if(seatEdit.totalPrice<minimum)fail("Tổng giá mới thấp hơn tiền đã thu hoặc tín dụng đã sử dụng. Xử lý hoàn tiền/điều chỉnh trong Tài chính trước.");
+   // Keep actual collected funds intact; excess is derived in reconciliation from the new fare.
    const base=seatEdit.totalPrice-Number(b.pickupSurcharge||0)-Number(b.dropoffSurcharge||0)+Number(b.discountAmount||0);
    if(!Number.isSafeInteger(base)||base<0)fail("Tổng giá mới không đủ bù phụ phí hiện tại. Kiểm tra lại giá.");
    next.seatCount=seatEdit.count;
@@ -4803,7 +4801,7 @@ bookingRouter.post("/admin/finance/adjust", async (req: Request, res: Response) 
   const admin = await requireAdmin(req, res);
   if (!admin) return;
   try {
-    const { bookingId, type, method = "bank_transfer", amount, transactionCode, adjustmentOfTransactionId, notes } =
+    const { bookingId, type, method = "bank_transfer", amount, transactionCode, adjustmentOfTransactionId, notes, expectedRefundDue } =
       req.body as {
         bookingId?: string;
         type?: Extract<FinancialTransactionType, "refund" | "adjustment">;
@@ -4812,6 +4810,7 @@ bookingRouter.post("/admin/finance/adjust", async (req: Request, res: Response) 
         transactionCode?: string;
         adjustmentOfTransactionId?: string;
         notes?: string;
+        expectedRefundDue?:number;
       };
 
     if (!bookingId || !notes?.trim()) {
@@ -4829,6 +4828,11 @@ bookingRouter.post("/admin/finance/adjust", async (req: Request, res: Response) 
       const bk = store.bookings[bookingId];
       if (!bk) throw Object.assign(new Error("Không tìm thấy vé."), { statusCode: 404 });
 
+      if(expectedRefundDue!==undefined){
+        const ledger=computeBookingLedgerBreakdown(bk,store.transactions);
+        if(type!=="refund"||!Number.isSafeInteger(expectedRefundDue)||expectedRefundDue<=0||ledger.refundableCash!==expectedRefundDue||rawAmt<=0||rawAmt>ledger.refundableCash)throw Object.assign(Error("Khoản hoàn đã thay đổi. Hãy đồng bộ lại đối soát."),{statusCode:409});
+        if(!["cash","bank_transfer"].includes(method)||method==="bank_transfer"&&!transactionCode?.trim())throw Object.assign(Error("Chọn hình thức đã hoàn và nhập mã chuyển khoản nếu có."),{statusCode:400});
+      }
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
       const absAmt = Math.abs(rawAmt);
