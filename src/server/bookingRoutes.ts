@@ -558,7 +558,7 @@ function decodeCms(v:any):any{
 }
 function decodeCmsFields(fields:any):any{return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,decodeCms(v)]));}
 async function cmsFileRequest(name:string,method:"GET"|"PUT",body?:any){
- if(!/^(site|community|articles|destinations|cms_image_[a-f0-9]{64}|private_gsc_oauth_v1|private_auto_seo_v1)$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
+ if(!/^(site|community|articles|destinations|managed_articles_v1|cms_image_[a-f0-9]{64}|private_gsc_oauth_v1|private_auto_seo_v1)$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
  const cfg=getGitHubStoreConfig();
  const url="https://api.github.com/repos/"+cfg.repo+"/contents/github-data/cms-v2/"+name+".json"+(method==="GET"?"?ref="+encodeURIComponent(cfg.branch):"");
  return fetch(url,{method,headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"QT-CMS"},signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{})});
@@ -584,7 +584,7 @@ async function readCmsFile(name:string):Promise<{data:any,sha:string}|null>{
  return {data:cmsDecrypt(Buffer.from(j.content,"base64").toString("utf8")),sha:j.sha};
 }
 async function writeCmsFile(name:string,data:any,sha?:string){
- const encrypted=cmsEncrypt(data,name.startsWith("private_ecosystem_"));
+ const encrypted=cmsEncrypt(data,name.startsWith("private_ecosystem_")||name==="managed_articles_v1");
  if(Buffer.byteLength(encrypted)>950000)throw Object.assign(Error("Nội dung vượt giới hạn kho lưu trữ."),{statusCode:400});
  const cfg=getGitHubStoreConfig();
  const r=await cmsFileRequest(name,"PUT",{message:"chore(data): save CMS "+name,branch:cfg.branch,content:Buffer.from(encrypted).toString("base64"),...(sha?{sha}:{})});
@@ -2817,13 +2817,20 @@ function seoDate(value:unknown):string{
 function seoBreadcrumb(items:Array<{name:string,url:string}>){
  return {"@type":"BreadcrumbList","itemListElement":items.map((item,index)=>({"@type":"ListItem",position:index+1,name:item.name,item:item.url}))};
 }
+async function managedArticleOverlay(store:BookingEngineStore){
+ const legacy=store.managedTravel?.articles||{};
+ if(!process.env.VERCEL)return {rows:{...legacy},sha:undefined as string|undefined};
+ const saved=await readCmsFile("managed_articles_v1");
+ if(saved&&(!saved.data||typeof saved.data.rows!=="object"||Array.isArray(saved.data.rows)||!saved.data.rows))throw Error("Kho bài viết không hợp lệ; không ghi đè.");
+ return {rows:{...legacy,...(saved?.data.rows||{})},sha:saved?.sha};
+}
 async function seoArticles(req:Request,raw=false){
  const rows=new Map<string,any>([...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES].map(a=>[a.id,a]));
  let complete=true;
  try{const legacy=await loadCms("articles",false);for(const row of legacy.data.items||[])rows.set(row.id,{...rows.get(row.id),...row});}catch{complete=false;}
  const baseArticles=[...rows.values()];
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
- for(const [id,a] of Object.entries(store.managedTravel?.articles||{}))rows.set(id,{...rows.get(id),...a,id});
+ try{const overlay=await managedArticleOverlay(store);for(const [id,a] of Object.entries(overlay.rows))rows.set(id,{...rows.get(id),...(a as any),id});}catch{complete=false;for(const [id,a] of Object.entries(store.managedTravel?.articles||{}))rows.set(id,{...rows.get(id),...a,id});}
  const allArticles=[...rows.values()];
  let publicRows=allArticles;
  if(!raw){try{const saved=await readCmsFile("private_auto_seo_v1");if(saved?.data?.enabled!==false&&saved?.data?.patches)publicRows=allArticles.map(a=>applyAutoSeo(a,saved.data.patches[a.id]));}catch{/* Keep original published SEO if overlay unavailable. */}}
@@ -3247,13 +3254,13 @@ bookingRouter.post("/map/article-metrics",async(req,res)=>{
  }catch(e:any){return res.status(e.statusCode||503).json({error:"Không ghi nhận được tương tác."});}
 });
 const managedKinds=["articles","destinations","explore"];
-bookingRouter.get("/map/content", (req,res)=>{
+bookingRouter.get("/map/content", async(req,res)=>{
  res.set("Cache-Control","no-store");
  const kind=String(req.query.kind||"");
  if(!managedKinds.includes(kind))return res.status(400).json({error:"Danh mục không hợp lệ."});
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  // Preserve hiding overrides for client-side merging, without sending draft contents.
- return res.json({items:publicManagedRows(Object.values(store.managedTravel?.[kind]||{}))});
+ try{const rows=kind==="articles"?(await managedArticleOverlay(store)).rows:store.managedTravel?.[kind]||{};return res.json({items:publicManagedRows(Object.values(rows))});}catch{return res.status(503).json({error:"Kho bài viết tạm thời không đọc được."});}
 });
 bookingRouter.get("/admin/travel-content",async(req,res)=>{
  res.set("Cache-Control","private, no-store");
@@ -3261,7 +3268,7 @@ bookingRouter.get("/admin/travel-content",async(req,res)=>{
  const kind=String(req.query.kind||"");
  if(!managedKinds.includes(kind))return res.status(400).json({error:"Danh mục không hợp lệ."});
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
- return res.json({items:Object.values(store.managedTravel?.[kind]||{})});
+ try{const rows=kind==="articles"?(await managedArticleOverlay(store)).rows:store.managedTravel?.[kind]||{};return res.json({items:Object.values(rows)});}catch{return res.status(503).json({error:"Kho bài viết tạm thời không đọc được; không ghi đè."});}
 });
 bookingRouter.post("/admin/travel-content",async(req,res)=>{
  const admin=await requireAdmin(req,res);if(!admin)return;
@@ -3293,6 +3300,29 @@ bookingRouter.post("/admin/travel-content",async(req,res)=>{
    occupied.set(row.id,next);
    clean.push(next);
   }else clean.push(row);
+ }
+ if(kind==="articles"&&process.env.VERCEL){
+  if(process.env.VERCEL_ENV!=="production"&&!previewOnly)return res.status(403).json({error:"Bản thử nghiệm chỉ đọc."});
+  try{
+   const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
+   const overlay=await managedArticleOverlay(store);
+   const current=new Map<string,any>((existingArticles?.baseArticles||[]).map(a=>[a.id,a]));
+   for(const [id,row] of Object.entries(overlay.rows))current.set(id,{...current.get(id),...(row as any),id});
+   for(const row of clean){
+    const previous=current.get(row.id);
+    if(createOnly&&(previous||[...current.values()].some(a=>sameDraftTitle(a.title,row.title))))throw Object.assign(Error("Bài đã tồn tại; không ghi đè."),{statusCode:409});
+    if(previous&&seoSlug(previous)!==seoSlug(row))throw Object.assign(Error("Đường dẫn bài đã thay đổi; tải lại."),{statusCode:409});
+    if(!row.isDeleted&&conflictingArticlePath(row,[...current.values()]))throw Object.assign(Error("Đường dẫn SEO đã được sử dụng."),{statusCode:409});
+    current.set(row.id,row);
+   }
+   const rows={...overlay.rows,...Object.fromEntries(clean.map(row=>[row.id,row]))};
+   const payload={rows};
+   const bytes=Buffer.byteLength(JSON.stringify(payload));
+   if(bytes>1300000||Buffer.byteLength(cmsEncrypt(payload,true))>950000)throw Object.assign(Error("Kho bài viết riêng đã đạt giới hạn an toàn; không xóa dữ liệu cũ."),{statusCode:400});
+   if(previewOnly)return res.set("Cache-Control","private, no-store").json({preview:true,count:clean.length,projectedBytes:bytes,projectedStoreBytes:Buffer.byteLength(JSON.stringify(store)),items:clean.map(r=>({id:r.id,title:r.title,slug:r.slug,isPublished:false}))});
+   await writeCmsFile("managed_articles_v1",payload,overlay.sha);
+   return res.json({items:Object.values(rows)});
+  }catch(e:any){return res.status(Number(e.statusCode)||503).json({error:e.message||"Không lưu được kho bài viết riêng."});}
  }
  if(previewOnly){
   const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
