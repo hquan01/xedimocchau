@@ -50,6 +50,18 @@ export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKI
   const [created,setCreated]=useState<Booking|null>(null);
   const [ticketPng,setTicketPng]=useState("");
   const [copied,setCopied]=useState(false);
+  const [formVersion,setFormVersion]=useState(0);
+  const nameRef=React.useRef<HTMLInputElement>(null);
+  const resetForm=()=>{
+    if(saving)return;
+    if(!created&&(name||phone||notes||deposit||payerName)&&!window.confirm("Làm mới và bỏ thông tin vé đang nhập?"))return;
+    setName("");setPhone("");setDate(todayVN());setTime("06:30");setType("limousine");setRoute("Hà Nội ➔ Mộc Châu");
+    setPickup("Văn phòng Hà Nội");setDropoff("Văn phòng Mộc Châu");setSeats("");setSeatCount(1);setVehicle("Limousine VIP 9–11 chỗ");
+    setUnitOverride(null);setCharterPrice(0);setDeposit(0);setMethod("cash");setTransactionCode("");setNotes("");
+    setPayerKind("customer");setPayerName("");setCreated(null);setTicketPng("");setCopied(false);setError("");setFormVersion(v=>v+1);
+
+  };
+  useEffect(()=>{if(formVersion>0){nameRef.current?.focus();nameRef.current?.scrollIntoView({block:"center",behavior:"smooth"});}},[formVersion]);
   // Derive private suggestions from saved tickets; do not copy customer addresses into public location settings.
   const addressOptions=useMemo(()=>{
    const [from,to]=routeParts(route),sameService=(b:Booking)=>b.type===type;
@@ -95,10 +107,10 @@ export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKI
     "Vào mục Tra cứu vé, nhập mã vé và số điện thoại để xem chi tiết."
   ].join("\n") : "";
   const submit=async(e:React.FormEvent)=>{
-    e.preventDefault();if(saving)return;
+    e.preventDefault();if(saving||created)return;
     if(type!=="private_charter"&&seatList.length&&(seatList.length!==seatCount||new Set(seatList).size!==seatList.length)){setError("Nhập đủ mã ghế khác nhau theo số ghế đã chọn hoặc để trống mã ghế.");return;}
     if(!Number.isSafeInteger(price)||price<=0||deposit>price){setError("Kiểm tra tổng giá và tiền cọc thực nhận; tiền cọc không được vượt tổng giá.");return;}
-    setSaving(true);setError("");setCreated(null);
+    setSaving(true);setError("");setCopied(false);setCreated(null);
     try {
       const result=await adminCreateManualBookingApi({
         type,passengerName:name,passengerPhone:phone,travelDate:date,departureTime:time,
@@ -121,10 +133,10 @@ export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKI
       <button type="button" aria-expanded={expanded} aria-controls="manual-booking-fields" onClick={()=>setExpanded(v=>!v)} className="rounded-xl bg-emerald-800 text-white px-4 py-2.5 text-sm font-bold">{expanded?"Thu gọn ↑":"+ Tạo vé cho khách"}</button>
     </div>
     {expanded&&<div id="manual-booking-fields" className="space-y-4"><div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-      {([["limousine","Xe Limousine"],["shared_car","Xe ghép"],["private_charter","Bao xe riêng"]] as const).map(([v,label])=><button key={v} type="button" onClick={()=>{if(v!==type){setType(v);setUnitOverride(null);setSeats("");setCreated(null);}}} className={"rounded-xl border px-3 py-3 text-sm font-bold "+(type===v?"bg-emerald-800 text-white border-emerald-800":"bg-white text-stone-700 border-stone-200")}>{label}</button>)}
+      {([["limousine","Xe Limousine"],["shared_car","Xe ghép"],["private_charter","Bao xe riêng"]] as const).map(([v,label])=><button key={v} type="button" disabled={saving||!!created} onClick={()=>{if(v!==type){setType(v);setUnitOverride(null);setSeats("");setCreated(null);}}} className={"rounded-xl border px-3 py-3 text-sm font-bold "+(type===v?"bg-emerald-800 text-white border-emerald-800":"bg-white text-stone-700 border-stone-200")}>{label}</button>)}
     </div>
-    <form onSubmit={submit} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-      <label className="text-xs font-bold text-stone-700">Họ tên khách<input required maxLength={100} value={name} onChange={e=>setName(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="Nguyễn Văn A"/></label>
+    <form key={formVersion} onSubmit={submit} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <label className="text-xs font-bold text-stone-700">Họ tên khách<input ref={nameRef} required maxLength={100} value={name} onChange={e=>setName(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="Nguyễn Văn A"/></label>
       <label className="text-xs font-bold text-stone-700">Số điện thoại<input required inputMode="tel" value={phone} onChange={e=>setPhone(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="09xxxxxxxx"/></label>
       <label className="text-xs font-bold text-stone-700">Ngày đi<input required type="date" min={todayVN()} value={date} onChange={e=>setDate(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>
       <label className="text-xs font-bold text-stone-700">Giờ đi<input required type="time" value={time} onChange={e=>setTime(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>
@@ -151,7 +163,8 @@ export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKI
       <label className="text-xs font-bold text-stone-700 sm:col-span-2">Ghi chú<textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={2} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="Yêu cầu riêng của khách..."/></label>
       <div className="sm:col-span-2 rounded-xl bg-stone-50 p-3 text-sm flex flex-wrap justify-between gap-2"><span>Tổng: <b>{money(price)}</b></span><span>Đã cọc: <b className="text-emerald-700">{money(deposit)}</b></span><span>Còn lại: <b className="text-red-700">{money(remaining)}</b></span></div>
       {error && <p role="alert" className="sm:col-span-2 text-sm text-red-700 bg-red-50 rounded-lg p-3">{error}</p>}
-      <button disabled={saving} className="sm:col-span-2 rounded-xl bg-emerald-800 text-white py-3 font-black disabled:opacity-60">{saving?"ĐANG TẠO VÉ...":"TẠO VÉ VÀ PHÁT HÀNH MÃ VÉ"}</button>
+      <button disabled={saving||!!created} className="sm:col-span-2 rounded-xl bg-emerald-800 text-white py-3 font-black disabled:opacity-60">{saving?"ĐANG TẠO VÉ...":created?"ĐÃ PHÁT HÀNH VÉ":"TẠO VÉ VÀ PHÁT HÀNH MÃ VÉ"}</button>
+      <button type="button" disabled={saving} onClick={resetForm} className="sm:col-span-2 rounded-xl border border-emerald-700 py-3 font-bold text-emerald-900 disabled:opacity-60">↻ Làm mới / Tạo vé mới</button>
     </form>
     {created && <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-4 space-y-3">
       <div className="text-center"><p className="text-xs font-black tracking-wide text-emerald-800">ĐÃ TẠO VÉ THÀNH CÔNG</p><p className="text-3xl font-black tracking-wider text-emerald-950">{created.ticketCode}</p><p className="text-xs text-emerald-800">{created.userId ? "Vé đã tự động liên kết với tài khoản hội viên. Khách sẽ thấy vé trong mục Vé & Tài khoản." : "Chưa tự liên kết tài khoản: khách vẫn tra cứu được bằng mã vé và số điện thoại. Nếu khách đã có tài khoản, cần xác minh đúng số điện thoại để bảo đảm an toàn."}</p></div>
@@ -160,6 +173,7 @@ export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKI
       <button type="button" onClick={()=>void downloadTicketImage()} className="w-full rounded-xl bg-emerald-800 text-white py-3 font-black">Tải ảnh vé (PNG)</button>
       <button type="button" onClick={()=>void copyTicketText()} className="w-full rounded-xl border border-emerald-700 py-3 font-bold text-emerald-900">{copied?"Đã sao chép phiếu vé":"Sao chép phiếu vé để gửi Zalo / SMS"}</button>
       <a target="_blank" rel="noreferrer" href={"https://zalo.me/"+created.passengerPhone.replace(/\D/g,"")} className="block text-center rounded-xl border border-emerald-700 py-3 font-bold text-emerald-900">Mở Zalo khách</a>
+      <button type="button" disabled={saving} onClick={resetForm} className="w-full rounded-xl bg-emerald-800 text-white py-3 font-black disabled:opacity-60">+ TẠO VÉ MỚI CHO KHÁCH TIẾP THEO</button>
     </div>}
     </div>}
   </section>;
