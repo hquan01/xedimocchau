@@ -848,6 +848,13 @@ export default function OperatorPanel({
   };
   const handleDeleteBooking=(bookingId:string)=>void archiveBookings([bookingId],ticketScope==="trash"?"restore":"archive");
   const handleBulkDeleteBookings=()=>void archiveBookings(selectedBookingIds,ticketScope==="trash"?"restore":"archive");
+  const cancelAndArchive=async(bk:Booking)=>{
+    if(archiveBusy)return;
+    if(!window.confirm("Hủy vé "+(bk.ticketCode||bk.id)+" và chuyển vào thùng rác? Ghế sẽ được giải phóng; tiền cọc không tự hoàn hoặc bảo lưu, cần đối soát riêng."))return;
+    setArchiveBusy(true);setArchiveMessage("");
+    try{const result=await adminProcessCancelApi({bookingId:bk.id,action:"cancel_archive"});setArchiveOverrides(prev=>({...prev,[bk.id]:result.booking.adminArchivedAt??null}));setArchiveMessage("Đã hủy vé và chuyển vào thùng rác.");await onRefreshServerState();}
+    catch(err){alert((err as Error)?.message||"Không hủy được vé.");}finally{setArchiveBusy(false);}
+  };
   const exportTicketAgain=async(bk:Booking)=>{try{const url=await createTicketPng(bk);const a=document.createElement("a");a.href=url;a.download="Phieu-ve-"+bk.ticketCode+".png";document.body.appendChild(a);a.click();a.remove();}catch{window.alert("Không xuất được ảnh vé. Vui lòng thử lại.");}};
   const archiveControl=(bk:Booking)=><>{!!bk.ticketCode&&bk.type!=="combo"&&<button type="button" onClick={()=>void exportTicketAgain(bk)} className="min-h-[38px] px-3 rounded-xl border border-emerald-200 bg-white text-emerald-900 text-xs font-bold">Tải lại ảnh vé (PNG)</button>}{archiveEligible(bk)&&<><button type="button" disabled={archiveBusy} onClick={()=>handleDeleteBooking(bk.id)} className={"min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 "+(ticketScope==="trash"?"bg-emerald-50 border-emerald-200 text-emerald-900":"bg-red-50 border-red-200 text-red-700")}>{ticketScope==="trash"?<Check className="w-4 h-4"/>:<Trash2 className="w-4 h-4"/>}{ticketScope==="trash"?"Khôi phục":"Xóa vé"}</button></>}{ticketScope!=="trash"&&!!bk.ticketCode&&bk.type!=="combo"&&!archivedTicket(bk)&&<button type="button" disabled={archiveBusy} onClick={()=>setHistoryEdit(bk)} className="min-h-[38px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 text-xs font-bold flex items-center gap-1.5"><Edit3 className="w-4 h-4"/>Chỉnh sửa vé</button>}</>;
 
@@ -2199,7 +2206,7 @@ export default function OperatorPanel({
                                                 Không đến
                                               </button>
                                               <button
-                                                onClick={() => setBookingsSubView("operations")}
+                                                disabled={archiveBusy} onClick={() => void cancelAndArchive(bk)}
                                                 className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-red-600 hover:border-red-200 text-[10px] cursor-pointer"
                                                 title="Xử lý hủy/bảo lưu theo chính sách"
                                               >
@@ -2505,7 +2512,7 @@ export default function OperatorPanel({
                                         Không đến
                                       </button>
                                       <button
-                                        onClick={() => setBookingsSubView("operations")}
+                                        disabled={archiveBusy} onClick={() => void cancelAndArchive(bk)}
                                         className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-red-600 hover:border-red-200 text-[10px] cursor-pointer"
                                         title="Xử lý hủy/bảo lưu"
                                       >
