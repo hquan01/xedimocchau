@@ -489,10 +489,14 @@ test("2. Server Admin Auth (scrypt + 30-day cookie + epoch revocation), Finance 
     assert.equal((await seat(2,600000,1,300000,["A1"],["A1","A2"])).status,409,"stale quantity must be rejected");
     assert.equal((await seat(10,3000000,3,900000,["A1","A2","A3"],Array.from({length:10},(_,i)=>"A"+(i+1)))).status,409,"capacity exceeded");
     assert.equal((await seat(2,600000,3,900000,["A1","A2","A3"],["A1","A1"])).status,409,"duplicate assigned codes");
-    const reduce=await seat(1,300000,3,900000,["A1","A2","A3"],["A1"]);assert.equal(reduce.status,200);
-    const pay=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:300000,method:"cash",type:"remaining_on_boarding",notes:"Đối soát kiểm thử"});assert.equal(pay.status,201);
-    p=await lookupPayers();assert.equal(p.rows.find(r=>r.bookingId===ticket.id).remaining,0);assert.equal(p.rows.find(r=>r.bookingId===ticket.id).paid,300000);
-    const duplicate=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:300000,method:"cash",type:"remaining_on_boarding"});assert.equal(duplicate.status,400);
+    const pay=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:900000,method:"cash",type:"remaining_on_boarding",notes:"Đối soát kiểm thử"});assert.equal(pay.status,201);
+    p=await lookupPayers();assert.equal(p.rows.find(r=>r.bookingId===ticket.id).remaining,0);assert.equal(p.rows.find(r=>r.bookingId===ticket.id).paid,900000);
+    const duplicate=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:900000,method:"cash",type:"remaining_on_boarding"});assert.equal(duplicate.status,400);
+    const paidResize=await seat(2,600000,3,900000,["A1","A2","A3"],["A1","A2"]);const savedResize=await paidResize.json();assert.equal(paidResize.status,200,JSON.stringify(savedResize));assert.equal(savedResize.booking.seatCount,2);assert.equal(savedResize.booking.totalPrice,600000);assert.equal(savedResize.overpaidAmount,300000);assert.equal(savedResize.remainingDue,0);
+    p=await lookupPayers();let excess=p.rows.find(r=>r.bookingId===ticket.id);assert.equal(excess.paid,900000);assert.equal(excess.remaining,0);assert.equal(excess.overpaid,300000);assert.equal(excess.refundableCash,300000);
+    const refund=()=>post("/admin/finance/adjust",{bookingId:ticket.id,type:"refund",method:"cash",amount:300000,expectedRefundDue:300000,notes:"Hoàn khoản thu thừa kiểm thử"});
+    assert.equal((await refund()).status,201);p=await lookupPayers();excess=p.rows.find(r=>r.bookingId===ticket.id);assert.equal(excess.paid,600000);assert.equal(excess.overpaid,0);assert.equal((await refund()).status,409,"duplicate refund cannot be recorded");
+
     const oldDay=new Date(Date.now()-3*86400000).toISOString().slice(0,10);
     await withStoreLock(store=>{
       const fixture={...store.bookings[ticket.id],bookingChannel:"online",status:"awaiting_payment",paymentReported:false,bookingDate:new Date().toISOString(),needsManualSurchargeCheck:false};
@@ -503,11 +507,6 @@ test("2. Server Admin Auth (scrypt + 30-day cookie + epoch revocation), Finance 
     const alertRows=(await alertRes.json()).alerts;
     assert.equal(alertRows.some(a=>a.type==="booking_new"&&a.relatedId==="fixture-departed"),false);
     assert.equal(alertRows.some(a=>a.type==="booking_new"&&a.relatedId==="fixture-future"),true);
-
-    const paidResize=await seat(2,200000,1,300000,["A1"],["A1","A2"]);assert.equal(paidResize.status,200,"paid ticket resize should save and leave excess pending");
-    p=await lookupPayers();let excess=p.rows.find(r=>r.bookingId===ticket.id);assert.equal(excess.paid,300000);assert.equal(excess.remaining,0);assert.equal(excess.overpaid,100000);assert.equal(excess.refundableCash,100000);
-    const refund=()=>post("/admin/finance/adjust",{bookingId:ticket.id,type:"refund",method:"cash",amount:100000,expectedRefundDue:100000,notes:"Hoàn khoản thu thừa kiểm thử"});
-    assert.equal((await refund()).status,201);p=await lookupPayers();excess=p.rows.find(r=>r.bookingId===ticket.id);assert.equal(excess.paid,200000);assert.equal(excess.overpaid,0);assert.equal((await refund()).status,409,"duplicate refund cannot be recorded");
 
     // 2f. Change Admin Password -> immediately revokes old cookie!
     const changePw = await fetch(`${baseUrl}/admin/auth/change-password`, {
