@@ -1,3 +1,4 @@
+import TicketPayerReconciliation from "./TicketPayerReconciliation";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Banknote,
@@ -288,6 +289,7 @@ export default function FinanceReconciliationManagement({
         </div>
       )}
 
+      <TicketPayerReconciliation onRefresh={async()=>{await loadReport();await onRefreshAll?.()}}/>
       {/* Filters */}
       <div className="bg-white p-4 rounded-2xl border border-stone-200 flex flex-wrap gap-2.5 items-center justify-between">
         <div className="flex flex-wrap items-center gap-2">
