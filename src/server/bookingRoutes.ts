@@ -146,6 +146,7 @@ type TicketPayer={name:string;kind:"ctv"|"homestay"|"other"};
 interface BookingEngineStore {
   ticketPayers?:Record<string,TicketPayer>;
   ticketPayerDirectory?:Record<string,TicketPayer>;
+  ticketAddressOverrides?:Record<string,{scope:string;name:string;hidden:boolean}>;
   bookingCreateReceipts?:Record<string,BookingCreateReceipt>;
   adminAuth?: AdminAuthRecord;
   durablePush: DurablePushState;
@@ -2321,6 +2322,26 @@ function assignTicketPayer(store:BookingEngineStore,b:Booking,payer:TicketPayer|
   directory[key]=rows[b.id];
  }else delete rows[b.id];
 }
+// Private reusable address overrides never modify previously issued tickets or public pickup locations.
+bookingRouter.get("/admin/ticket-addresses",async(req,res)=>{
+ if(!await requireAdmin(req,res))return;res.set("Cache-Control","no-store");
+ try{const store=loadStoreFromDisk();return res.json({items:Object.values(store.ticketAddressOverrides||{})});}
+ catch{return res.status(503).json({error:"Không tải được danh mục địa chỉ."});}
+});
+bookingRouter.post("/admin/ticket-addresses",async(req,res)=>{
+ const admin=await requireAdmin(req,res);if(!admin)return;
+ const {scope,name,previous}=req.body||{};
+ if(typeof scope!=="string"||! /^(limousine|shared_car|private_charter)\|(pickup|dropoff)\|[^|]{1,100}$/.test(scope)||typeof name!=="string"||!name.trim()||name.trim().length>300||previous!==undefined&&(typeof previous!=="string"||!previous.trim()||previous.trim().length>300))return res.status(400).json({error:"Địa chỉ không hợp lệ."});
+ const norm=(v:string)=>v.trim().replace(/\s+/g," ").toLocaleLowerCase("vi");
+ try{const items=await withStoreLock(store=>{
+  const rows=store.ticketAddressOverrides||={};
+  const key=(v:string)=>createHash("sha256").update(scope+":"+norm(v)).digest("hex");
+  if(previous&&norm(previous)!==norm(name))rows[key(previous)]={scope,name:previous.trim(),hidden:true};
+  rows[key(name)]={scope,name:name.trim(),hidden:false};
+  appendAuditLog(store,{actor:admin.email||admin.uid,action:"Cập nhật địa chỉ gợi ý riêng",target:scope,status:"success",detail:"Không sửa địa chỉ vé đã phát hành."});
+  return Object.values(rows);
+ });return res.json({items});}catch(e:any){return res.status(Number(e?.statusCode)||500).json({error:e?.message||"Chưa lưu được địa chỉ."});}
+});
 bookingRouter.get("/admin/ticket-payers",async(req,res)=>{
  if(!await requireAdmin(req,res))return;res.set("Cache-Control","no-store");
  try{
@@ -5750,6 +5771,7 @@ async function applyRestoreFromData(params: {
     store.bookings = d.bookings || {};
     store.ticketPayers = d.ticketPayers && typeof d.ticketPayers==="object"&&!Array.isArray(d.ticketPayers)?d.ticketPayers:{};
     store.ticketPayerDirectory = d.ticketPayerDirectory && typeof d.ticketPayerDirectory==="object"&&!Array.isArray(d.ticketPayerDirectory)?d.ticketPayerDirectory:{};
+    store.ticketAddressOverrides = d.ticketAddressOverrides && typeof d.ticketAddressOverrides==="object"&&!Array.isArray(d.ticketAddressOverrides)?d.ticketAddressOverrides:{};
     store.tripOps = d.tripOps || {};
     store.vehicles = d.vehicles && Object.keys(d.vehicles).length > 0 ? d.vehicles : base.vehicles;
     store.drivers = d.drivers && Object.keys(d.drivers).length > 0 ? d.drivers : base.drivers;
