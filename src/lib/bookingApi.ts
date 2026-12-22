@@ -37,10 +37,10 @@ const GUEST_TOKENS_KEY = "xemc_guest_lookup_tokens_v1";
 export function rememberGuestLookupToken(bookingId: string, token?: string): void {
   if (!bookingId || !token) return;
   try {
-    const raw = sessionStorage.getItem(GUEST_TOKENS_KEY);
+    const raw = (localStorage.getItem(GUEST_TOKENS_KEY)||sessionStorage.getItem(GUEST_TOKENS_KEY));
     const map: Record<string, string> = raw ? JSON.parse(raw) : {};
     map[bookingId] = token;
-    sessionStorage.setItem(GUEST_TOKENS_KEY, JSON.stringify(map));
+    localStorage.setItem(GUEST_TOKENS_KEY, JSON.stringify(map));
   } catch {
     // ignore
   }
@@ -48,7 +48,7 @@ export function rememberGuestLookupToken(bookingId: string, token?: string): voi
 
 export function getGuestLookupToken(bookingId: string): string | undefined {
   try {
-    const raw = sessionStorage.getItem(GUEST_TOKENS_KEY);
+    const raw = (localStorage.getItem(GUEST_TOKENS_KEY)||sessionStorage.getItem(GUEST_TOKENS_KEY));
     const map: Record<string, string> = raw ? JSON.parse(raw) : {};
     return map[bookingId];
   } catch {
