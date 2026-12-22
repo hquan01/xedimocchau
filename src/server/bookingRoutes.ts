@@ -2367,7 +2367,7 @@ bookingRouter.post("/admin/bookings/edit-details",async(req,res)=>{
  if(patch.passengerPhone&&!isValidVnPhone(patch.passengerPhone))return res.status(400).json({error:"Số điện thoại không hợp lệ."});
  try{
  const nextPayer=hasPayer?readTicketPayer(payer):null;
- const booking=await withStoreLock(store=>{
+ const result=await withStoreLock(store=>{
   const b=Object.hasOwn(store.bookings,bookingId)?store.bookings[bookingId]:undefined;
   const fail=(message:string)=>{throw Object.assign(Error(message),{statusCode:409});};
   if(!b||!b.ticketCode||b.adminArchivedAt||b.type==="combo")throw Object.assign(Error("Không tìm thấy vé xe đang hiển thị."),{statusCode:404});
@@ -2428,9 +2428,10 @@ bookingRouter.post("/admin/bookings/edit-details",async(req,res)=>{
   store.bookings[b.id]=next;
   if(hasPayer)assignTicketPayer(store,next,nextPayer);
   appendAuditLog(store,{actor,action:"Chỉnh sửa thông tin vé",target:b.ticketCode||b.id,status:"success",detail:changed.join(", ")+(hasPayer?"; đơn vị thanh toán":"")+"; giữ nguyên sổ quỹ."});
-  return next;
+  const ledger=computeBookingLedgerBreakdown(next,store.transactions);
+  return {booking:next,remainingDue:ledger.remainingDue,overpaidAmount:ledger.overpaidAmount};
  });
- await mirrorBookingToFirestore(booking);return res.json({success:true,booking});
+ await mirrorBookingToFirestore(result.booking);return res.json({success:true,...result});
  }catch(e:any){return res.status(Number(e?.statusCode)||500).json({error:e?.message||"Không lưu được vé."});}
 });
 
