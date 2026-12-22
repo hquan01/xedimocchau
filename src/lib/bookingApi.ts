@@ -284,7 +284,7 @@ export function adminCreateManualBookingApi(payload: {
   passengerName: string; passengerPhone: string; travelDate: string; departureTime: string;
   routeSelection: string; pickupPoint: string; dropoffPoint: string; totalPrice: number;
   depositAmount: number; seatCount: number; seatNumbers: string[]; charterVehicle?: string;
-  paymentMethod: "cash" | "bank_transfer"; transactionCode?: string; notes?: string;
+  paymentMethod: "cash" | "bank_transfer"; transactionCode?: string; notes?: string; payer?:TicketPayer|null;
 }): Promise<{success:boolean;booking:Booking}> {
   return apiJson("/api/admin/bookings/manual-create", {method:"POST", body:JSON.stringify(payload)}, true);
 }
@@ -977,3 +977,9 @@ export function submitSearchConsoleSitemapApi(){return apiJson<{submitted:boolea
 export function startSearchConsoleOAuthApi(){return apiJson<{url:string}>("/api/admin/search-console/oauth/start",{method:"POST"},true);}
 
 export function fetchTrafficSnapshotApi(){return apiJson<{snapshot:import("./trafficSnapshot").TrafficSnapshot|null;reason?:string}>("/api/admin/traffic-snapshot",{},true);}
+
+export type TicketPayer={name:string;kind:"ctv"|"homestay"|"other"};
+export type TicketPayerRow={bookingId:string;payer:TicketPayer;ticketCode:string;passengerName:string;passengerPhone:string;travelDate:string;departureTime?:string;routeSelection?:string;seatCount:number;type:Booking["type"];status:string;totalPrice:number;paid:number;remaining:number};
+export type EditableTicketFields=Record<"passengerName"|"passengerPhone"|"passengerEmail"|"pickupPoint"|"dropoffPoint"|"travelDate"|"departureTime"|"routeSelection"|"notes"|"operatorNotes"|"charterVehicle",string>;
+export function fetchTicketPayersApi(){return apiJson<{rows:TicketPayerRow[];partners:TicketPayer[]}>("/api/admin/ticket-payers",{},true);}
+export function adminEditTicketDetailsApi(payload:{bookingId:string;patch:Partial<EditableTicketFields>;expected:EditableTicketFields;payer?:TicketPayer|null;expectedPayer?:TicketPayer|null}){return apiJson<{success:boolean;booking:Booking}>("/api/admin/bookings/edit-details",{method:"POST",body:JSON.stringify(payload)},true);}
