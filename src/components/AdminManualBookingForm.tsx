@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { Booking, LocationPoint } from "../types";
 import {routeLabel} from "../lib/dayDispatch";
-import { adminCreateManualBookingApi } from "../lib/bookingApi";
+import { adminCreateManualBookingApi,fetchTicketPayersApi,type TicketPayer } from "../lib/bookingApi";
 
 function todayVN() {
   return new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -81,6 +81,8 @@ function SavedAddressField({label,value,onChange,options}:{label:string;value:st
 }
 export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKINGS, locations=EMPTY_LOCATIONS }: { onCreated?: () => void | Promise<void>; bookings?:Booking[]; locations?:LocationPoint[] }) {
   const [expanded,setExpanded]=useState(false);
+  const [payerKind,setPayerKind]=useState<"customer"|TicketPayer["kind"]>("customer"),[payerName,setPayerName]=useState(""),[partners,setPartners]=useState<TicketPayer[]>([]),[partnerError,setPartnerError]=useState("");
+  useEffect(()=>{if(!expanded)return;let live=true;fetchTicketPayersApi().then(r=>{if(live){setPartners(r.partners);setPartnerError("")}}).catch(()=>{if(live)setPartnerError("Không tải được danh sách đối tác. Có thể nhập tên mới hoặc thử lại.")});return()=>{live=false}},[expanded]);
   const [type,setType]=useState<"limousine"|"shared_car"|"private_charter">("limousine");
   const [name,setName]=useState("");
   const [phone,setPhone]=useState("");
@@ -151,9 +153,10 @@ export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKI
         seatCount:type==="private_charter"?seatCount:seatList.length||seatCount,
         seatNumbers:type==="private_charter"?[]:seatList,
         charterVehicle:type==="private_charter"?vehicle:undefined,
-        paymentMethod:method,transactionCode:method==="bank_transfer"?transactionCode:undefined,notes
+        paymentMethod:method,transactionCode:method==="bank_transfer"?transactionCode:undefined,notes,payer:payerKind==="customer"?null:{kind:payerKind,name:payerName}
       });
       setCreated(result.booking);
+      if(payerKind!=="customer"){const p={kind:payerKind,name:payerName.trim()};setPartners(old=>old.some(x=>x.kind===p.kind&&x.name.toLocaleLowerCase("vi")===p.name.toLocaleLowerCase("vi"))?old:[...old,p]);}
       await onCreated?.();
     } catch(err:any) { setError(err?.message||"Không tạo được vé."); }
     finally { setSaving(false); }
@@ -180,6 +183,9 @@ export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKI
         <label className="text-xs font-bold text-stone-700">Số ghế<input type="number" min={1} max={20} value={seatCount} onChange={e=>setSeatCount(Math.max(1,Number(e.target.value)||1))} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>
         <label className="text-xs font-bold text-stone-700">Mã ghế, cách nhau dấu phẩy<input value={seats} onChange={e=>setSeats(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="A1, A2"/></label>
       </> : <label className="text-xs font-bold text-stone-700">Số hành khách<input type="number" min={1} max={20} value={seatCount} onChange={e=>setSeatCount(Math.max(1,Number(e.target.value)||1))} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>}
+      <label className="text-xs font-bold text-stone-700">Đơn vị thanh toán<select value={payerKind} onChange={e=>{setPayerKind(e.target.value as typeof payerKind);setPayerName("")}} className="mt-1 w-full min-h-[44px] border rounded-xl p-3 text-sm"><option value="customer">Khách tự thanh toán</option><option value="ctv">Cộng tác viên</option><option value="homestay">Homestay / khách sạn</option><option value="other">Đối tác khác</option></select></label>
+      {payerKind!=="customer"&&<SavedAddressField label="Tên đơn vị thanh toán" value={payerName} onChange={setPayerName} options={partners.filter(p=>p.kind===payerKind).map(p=>p.name)}/>}
+      {payerKind!=="customer"&&<p className="sm:col-span-2 text-xs text-emerald-900">Vé sẽ tự xuất hiện trong Tài chính → Đối soát CTV/homestay. Chỉ nhập tiền cọc đã thực nhận. {partnerError}</p>}
       <label className="text-xs font-bold text-stone-700">Tổng giá vé (VNĐ)<input required type="number" min={1} value={price} onChange={e=>setPrice(Math.max(0,Number(e.target.value)||0))} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>
       <label className="text-xs font-bold text-stone-700">Tiền cọc đã nhận (VNĐ)<input type="number" min={0} max={price} value={deposit} onChange={e=>setDeposit(Math.min(price,Math.max(0,Number(e.target.value)||0)))} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>
       {deposit>0 && <>
