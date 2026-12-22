@@ -983,3 +983,7 @@ export type TicketPayerRow={bookingId:string;payer:TicketPayer;ticketCode:string
 export type EditableTicketFields=Record<"passengerName"|"passengerPhone"|"passengerEmail"|"pickupPoint"|"dropoffPoint"|"travelDate"|"departureTime"|"routeSelection"|"notes"|"operatorNotes"|"charterVehicle",string>;
 export function fetchTicketPayersApi(){return apiJson<{rows:TicketPayerRow[];partners:TicketPayer[]}>("/api/admin/ticket-payers",{},true);}
 export function adminEditTicketDetailsApi(payload:{bookingId:string;patch:Partial<EditableTicketFields>;expected:EditableTicketFields;payer?:TicketPayer|null;expectedPayer?:TicketPayer|null}){return apiJson<{success:boolean;booking:Booking}>("/api/admin/bookings/edit-details",{method:"POST",body:JSON.stringify(payload)},true);}
+
+export type TicketAddressOverride={scope:string;name:string;hidden:boolean};
+export function fetchTicketAddressesApi(){return apiJson<{items:TicketAddressOverride[]}>("/api/admin/ticket-addresses",{},true);}
+export function saveTicketAddressApi(scope:string,name:string,previous?:string){return apiJson<{items:TicketAddressOverride[]}>("/api/admin/ticket-addresses",{method:"POST",body:JSON.stringify({scope,name,previous})},true);}
