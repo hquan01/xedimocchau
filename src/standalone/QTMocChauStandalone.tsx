@@ -1,3 +1,6 @@
+import {normalizeBookingPhone} from "../lib/deviceBookingHistory";
+import {createTicketPng} from "../lib/manualTicketPng";
+import {getGuestLookupToken} from "../lib/bookingApi";
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import {planId,planBudgetAmount,nextPlanDay,savePlanPhoto,deletePlanPhoto} from '../lib/travelPlanLocal';
 import {PLAN_ACTIVITY_TYPES,PLAN_BUDGET_GROUPS,vietnamDay,tripStatus,planDate,validActivity,sortPlanItems,movePlanDay,planProgress,planBudgetSummary} from '../lib/travelPlanSmart';
@@ -1224,6 +1227,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     showToast('info', 'Vé đã tạo ở trạng thái Chưa thanh toán • Chưa xác nhận.');
   };
 
+  const [secureLinkToken,setSecureLinkToken]=useState(()=>new URLSearchParams(window.location.hash.slice(1)).get("ve")||"");
+  useEffect(()=>{if(!secureLinkToken)return;setActiveTab("account");window.history.replaceState(null,"",window.location.pathname+window.location.search);},[secureLinkToken]);
   // Guest ticket lookup is always verified against the booking server, never browser-only demo data.
   useEffect(() => {
     const codeQ = guestCodeLookup.trim().replace(/\s+/g,'').toUpperCase();
@@ -1233,12 +1238,23 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     setGuestLookupPreviews([]);
     setGuestLookupError('');
     setGuestLookupLoading(false);
-    if (!codeQ && !phoneQ) return undefined;
-    if (phoneQ && !/^(?:0|84|\+84)[35789]\d{8}$/.test(phoneQ.replace(/[\s.()-]/g,''))) return undefined;
+    if (!codeQ && !phoneQ && !secureLinkToken) return undefined;
+    if (phoneQ && !/^0[35789]\d{8}$/.test(normalizeBookingPhone(phoneQ))) return undefined;
     let active = true;
     const handle = window.setTimeout(async () => {
       setGuestLookupLoading(true);
       try {
+        if(secureLinkToken||!codeQ||!phoneQ){
+          const tokenList=secureLinkToken?[secureLinkToken]:tickets.filter(t=>codeQ?String(t.ticketCode||"").toUpperCase()===codeQ:normalizeBookingPhone(t.passengerPhone)===normalizeBookingPhone(phoneQ)).map(t=>getGuestLookupToken(t.serverBookingId||t.id)).filter(Boolean);
+          const responses=await Promise.allSettled([...new Set(tokenList)].map(token=>lookupBookingsApi({lookupToken:String(token)})));
+          if(!active)return;
+          const rows=responses.flatMap(r=>r.status==="fulfilled"?r.value.bookings.map(toServerTicket):[]);
+          const unique=[...new Map(rows.map(b=>[b.id,b])).values()];
+          setGuestLookupTickets(unique);
+          if(unique.length)setTickets(prev=>[...unique,...prev.filter(t=>!unique.some(b=>b.id===t.id))]);
+          else setGuestLookupError("Để bảo mật, hãy mở link vé riêng nhà xe đã gửi hoặc nhập thêm mã vé và số điện thoại. Không cần OTP.");
+          return;
+        }
         const [vehicle,services] = await Promise.allSettled([lookupBookingsApi({ticketCode:codeQ,phone:phoneQ}),lookupServiceOrders(codeQ,phoneQ)]);
         if (!active) return;
         if(services.status==="fulfilled")setGuestServiceOrders(services.value.orders||[]);
@@ -1256,7 +1272,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       }
     }, 350);
     return () => { active = false; window.clearTimeout(handle); };
-  }, [guestCodeLookup, guestPhoneLookup, guestLookupAttempt]);
+  }, [guestCodeLookup, guestPhoneLookup, guestLookupAttempt,secureLinkToken]);
   // Refresh pending bookings on every public tab, not only the ticket page.
   useEffect(() => {
     if (activeTab === 'admin') return;
@@ -2496,13 +2512,13 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
               <div className="lg:col-span-7 bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
                 <div>
                   <h2 className="text-sm font-black text-[#064E3B]">Tra cứu vé điện tử (Không cần đăng nhập)</h2>
-                  <p className="text-[11px] text-stone-500">Chỉ cần nhập <strong>mã vé / mã yêu cầu hoặc số điện thoại đặt vé</strong>. Nhập cả hai nếu cần xem chi tiết hoặc thực hiện thao tác với vé.</p>
+                  <p className="text-[11px] text-stone-500">Nhập <strong>mã vé hoặc số điện thoại</strong> trên thiết bị đã xác minh. Thiết bị mới: mở link QR riêng hoặc nhập cả hai để bảo mật.</p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input type="text" placeholder="Mã vé / mã yêu cầu (QT, YC, DV, DVV...)" value={guestCodeLookup} onChange={(e) => setGuestCodeLookup(e.target.value.toUpperCase())} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] uppercase font-bold" />
-                  <input type="tel" placeholder="Nhập số điện thoại đã gửi yêu cầu / đặt vé..." value={guestPhoneLookup} onChange={(e) => setGuestPhoneLookup(e.target.value)} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] font-bold" />
+                  <input type="text" placeholder="Mã vé / mã yêu cầu (QT, YC, DV, DVV...)" value={guestCodeLookup} onChange={(e) => {setSecureLinkToken("");setGuestCodeLookup(e.target.value.toUpperCase());}} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] uppercase font-bold" />
+                  <input type="tel" placeholder="Nhập số điện thoại đã gửi yêu cầu / đặt vé..." value={guestPhoneLookup} onChange={(e) => {setSecureLinkToken("");setGuestPhoneLookup(e.target.value);}} className="min-h-[40px] px-3 rounded-xl border bg-[#FAFAF7] font-bold" />
                 </div>
-                <button type="button" disabled={guestLookupLoading} onClick={() => {if(!guestCodeLookup.trim() && !guestPhoneLookup.trim()){setGuestLookupError('Vui lòng nhập mã vé hoặc số điện thoại.');return;} if(guestPhoneLookup.trim() && !/^(?:0|84|\+84)[35789]\d{8}$/.test(guestPhoneLookup.replace(/[\s.()-]/g,''))){setGuestLookupError('Số điện thoại chưa đúng định dạng.');return;}setGuestLookupAttempt(n=>n+1);}} className="w-full py-3 rounded-xl bg-[#064E3B] text-white font-black disabled:opacity-50">{guestLookupLoading ? 'Đang tra cứu…' : 'Tra cứu vé'}</button>
+                <button type="button" disabled={guestLookupLoading} onClick={() => {if(!guestCodeLookup.trim() && !guestPhoneLookup.trim() && !secureLinkToken){setGuestLookupError('Vui lòng nhập mã vé hoặc số điện thoại.');return;} if(guestPhoneLookup.trim() && !/^0[35789]\d{8}$/.test(normalizeBookingPhone(guestPhoneLookup))){setGuestLookupError('Số điện thoại chưa đúng định dạng.');return;}setGuestLookupAttempt(n=>n+1);}} className="w-full py-3 rounded-xl bg-[#064E3B] text-white font-black disabled:opacity-50">{guestLookupLoading ? 'Đang tra cứu…' : 'Tra cứu vé'}</button>
                 {guestLookupError && <p role="alert" className="p-3 rounded-xl bg-red-50 text-red-800 border border-red-200">{guestLookupError}</p>}
                 {guestLookupPreviews.length > 0 ? (<div className="space-y-2"><p className="text-xs text-stone-500">Tìm thấy vé. Thông tin riêng tư được ẩn khi chỉ nhập một thông tin.</p>{guestLookupPreviews.map(p => <div key={p.key} className="p-3 rounded-xl border border-emerald-100 bg-emerald-50 flex flex-wrap justify-between gap-2"><div><strong className="text-emerald-900">{p.displayCode}</strong><p className="text-xs text-stone-600">{p.type === 'shared_car' ? 'Xe ghép' : p.type === 'private_charter' ? 'Bao xe riêng' : 'Limousine'}</p></div><span className="font-bold text-sm text-emerald-900">{p.type === 'private_charter' && p.charterQuoteStatus === 'quoted' ? 'Đã có báo giá' : ({awaiting_payment:'Chờ thanh toán',pending_admin_confirmation:'Chờ Admin xác nhận',payment_invalid:'Cần đối chiếu cọc',confirmed:'Đã xác nhận',completed:'Đã hoàn thành',cancelled:'Đã hủy',no_show:'Không đến'}[p.status] || 'Đang xử lý')}</span></div>)}</div>) : guestLookupResult.list.length === 0 ? (
                   <p className="p-4 rounded-2xl bg-[#FAFAF7] border border-stone-200 text-center text-stone-500">
@@ -2510,7 +2526,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {guestLookupResult.list.map((t) => renderTicketCard(t, { hideAddress: guestLookupResult.phoneOnly }))}
+                    {guestLookupResult.list.map((t) => <div key={t.id}>{renderTicketCard(t, { hideAddress: false })}<button type="button" className="w-full rounded-xl border p-3 font-bold" onClick={async()=>{try{const token=getGuestLookupToken(t.serverBookingId||t.id);const r=await lookupBookingsApi(token?{lookupToken:token}:{ticketCode:t.ticketCode,phone:t.passengerPhone});const b=r.bookings.find(b=>b.id===t.id);if(!b)throw Error("Không tìm thấy vé");const a=document.createElement("a");a.href=await createTicketPng(b);a.download="Phieu-ve-"+b.ticketCode+".png";a.click();}catch{setGuestLookupError("Chưa tải được ảnh vé.");}}}>Tải ảnh vé PNG</button></div>)}
                   </div>
                 )}
                 {guestServiceOrders.length>0&&<div className="space-y-2"><h3 className="font-black text-emerald-900">Đơn và vé dịch vụ</h3><Suspense fallback={<div role="status" className="text-xs">Đang tải vé dịch vụ…</div>}>{guestServiceOrders.map((o,i)=><ServiceTicket key={o.id+":"+i} order={o}/>)}</Suspense></div>}
