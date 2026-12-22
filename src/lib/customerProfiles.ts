@@ -42,6 +42,7 @@ export interface CustomerDossier {
 export function normalizePhoneKey(raw?: string): string {
   const digits = String(raw || "").replace(/[^0-9]/g, "");
   if (!digits) return "";
+  if (digits.startsWith("0084") && digits.length === 13) return "0" + digits.slice(4);
   if (digits.startsWith("84") && digits.length >= 10) {
     return "0" + digits.slice(2);
   }
