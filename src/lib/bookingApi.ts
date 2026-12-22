@@ -435,7 +435,7 @@ export function adminSetBookingStatusApi(payload: {
 
 export function adminProcessCancelApi(payload: {
   bookingId: string;
-  action: "auto" | "refund" | "reschedule_free" | "reserve_6_months" | "forfeit";
+  action: "cancel_archive" | "auto" | "refund" | "reschedule_free" | "reserve_6_months" | "forfeit";
   newTravelDate?: string;
   newDepartureTime?: string;
   note?: string;
