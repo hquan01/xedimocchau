@@ -3188,6 +3188,12 @@ async function runArticleLifecycle(req:Request,articles:any[]){
  const prior:Record<string,any>=Object.fromEntries((saved?.data?.items||[]).map((x:any)=>[x.id,x]));
  const now=Date.now(),day=new Date(now).toISOString().slice(0,10);
  const bookings=Object.values(store.bookings);
+ const metricRows=Object.values(store.managedTravel?.articleMetrics||{});
+ const observedDays=new Set(metricRows.filter((m:any)=>Number(m.view)>0&&m.day>=new Date(now-30*86400000).toISOString().slice(0,10)).map((m:any)=>m.day)).size;
+ const searchReport=await getSearchConsoleReport(90,readGscRefresh).catch(()=>null);
+ const healthySearch=searchReport?.enabled===true&&searchReport.totals.impressions>0&&searchReport.daily.filter(d=>d.impressions>0).length>=30;
+ const archiveEnabled=saved?.data?.archiveEnabled!==false;
+ const trackingHealthy=observedDays>=20&&healthySearch;
  const items=articles.map(a=>{
   const old=prior[a.id]||{};
   const age=seoDate(a.date),updated=seoDate(a.updatedAt);
@@ -3198,7 +3204,8 @@ async function runArticleLifecycle(req:Request,articles:any[]){
   const converted=bookings.some((b:any)=>b.contentArticleId===a.id);
   const editorial=Object.prototype.hasOwnProperty.call(overlay.rows,a.id);
   const protectedReason=seasonal?"Theo mùa":!mature?"Bài mới hoặc chưa rõ tuổi":converted?"Có đơn liên kết":engagement?"Có tương tác":!editorial?"Bài gốc được bảo vệ":a.isHot?"Bài nổi bật":null;
-  return {...old,id:a.id,title:a.title,slug:seoSlug(a),views,converted,protectedReason,status:protectedReason?"protected":"pending",score:null};
+  const fingerprint=createHash("sha256").update(JSON.stringify([a.title,a.content,a.updatedAt,a.slug,a.imageUrl,a.isPublished])).digest("hex");
+  return {...(old.fingerprint===fingerprint?old:{}),id:a.id,title:a.title,slug:seoSlug(a),fingerprint,views,converted,protectedReason,status:protectedReason?"protected":"pending",score:null};
  });
  const due=items.filter(x=>!x.protectedReason&&(!x.checkedAt||now-Date.parse(x.checkedAt)>7*86400000)).sort((a,b)=>String(a.checkedAt||"").localeCompare(String(b.checkedAt||""))).slice(0,2);
  let available=false;
@@ -3209,19 +3216,52 @@ async function runArticleLifecycle(req:Request,articles:any[]){
    item.search=m;item.checkedAt=new Date(now).toISOString();
    item.score=Math.round(Math.min(25,m.clicks*2)+Math.min(20,m.impressions/10)+(m.position===null?0:m.position<=10?20:m.position<=30?12:4)+Math.min(15,item.views)+(item.converted?15:0)+5);
    item.status=m.clicks>0||m.impressions>0?"protected":"review";
-   // No observed search row is not a verified zero; require manual review.
-   item.reason=item.status==="protected"?"Có tín hiệu tìm kiếm":"Không đủ căn cứ tự động loại bỏ";
-  }catch{item.status="pending";item.reason="Không đọc được dữ liệu Google; giữ bài";}
+   if(item.status==="protected"||!trackingHealthy){item.quietSince=null;item.quietChecks=0;}else if(item.lastQuietDay!==day){item.quietSince=item.quietSince||day;item.quietChecks=(Number(item.quietChecks)||0)+1;item.lastQuietDay=day;}
+   item.reason=item.status==="protected"?"Có tín hiệu tìm kiếm":"Không ghi nhận tín hiệu tìm kiếm; tiếp tục theo dõi";
+  }catch{item.status="pending";item.search=null;item.quietSince=null;item.quietChecks=0;item.reason="Không đọc được dữ liệu Google; giữ bài";}
  }
  for(const item of items){
-  if(item.protectedReason){item.status="protected";item.reason=item.protectedReason;}
+  if(item.protectedReason){item.status="protected";item.reason=item.protectedReason;item.quietSince=null;item.quietChecks=0;}
   else if(item.search&&item.checkedAt&&now-Date.parse(item.checkedAt)<=8*86400000){item.score=Math.round(Math.min(25,item.search.clicks*2)+Math.min(20,item.search.impressions/10)+(item.search.position===null?0:item.search.position<=10?20:item.search.position<=30?12:4)+Math.min(15,item.views)+(item.converted?15:0)+5);item.status=item.search.impressions>0||item.search.clicks>0?"protected":"review";}
  }
- await writeCmsFile("private_content_lifecycle_v1",{updatedAt:new Date(now).toISOString(),day,searchDataAvailable:available,mode:"review-required",storageBytes:Buffer.byteLength(JSON.stringify(overlay.rows)),partitions:articleStorageParts(overlay.rows).length,items},saved?.sha);
+ // Archive at most one freshly reviewed, mature editorial article per day; preserve its full record.
+ const candidate=archiveEnabled&&trackingHealthy&&saved?.data?.lastArchiveDay!==day?due.find(item=>!item.protectedReason&&item.status==="review"&&item.checkedAt===new Date(now).toISOString()&&item.search&&item.search.clicks===0&&item.search.impressions===0&&Number(item.quietChecks)>=4&&item.quietSince&&now-Date.parse(item.quietSince)>=30*86400000):null;
+ let lastArchiveDay=saved?.data?.lastArchiveDay||null;
+ if(candidate){
+  const latest=await readEncryptedGitHubStore();
+  const current=await managedArticleOverlay(latest.store);
+  const row=current.rows[candidate.id];
+  const active=Object.values(latest.store.managedTravel?.articleMetrics||{}).some((m:any)=>m.id===candidate.id&&["view","like","save","share","booking_click"].some(e=>Number(m[e])>0))||Object.values(latest.store.bookings).some((b:any)=>b.contentArticleId===candidate.id);
+  if(current.sha===overlay.sha&&row&&!row.isDeleted&&row.isPublished!==false&&!active){
+   const rows={...current.rows,[candidate.id]:{...row,isPublished:false,lifecycleArchivedAt:new Date(now).toISOString()}};
+   await saveManagedArticleParts(articleStorageParts(rows),current.sha);
+   candidate.status="archived";candidate.reason="Lưu trữ sau nhiều lần kiểm tra; có thể khôi phục";lastArchiveDay=day;
+  }
+ }
+ const archived=Object.values(overlay.rows).filter((a:any)=>a.lifecycleArchivedAt&&a.isPublished===false).map((a:any)=>({id:a.id,title:a.title,slug:seoSlug(a),archivedAt:a.lifecycleArchivedAt,status:"archived"}));
+ const visibleItems=items.filter(x=>x.status!=="archived");
+ if(candidate?.status==="archived")archived.push({id:candidate.id,title:candidate.title,slug:candidate.slug,archivedAt:new Date(now).toISOString(),status:"archived"});
+ await writeCmsFile("private_content_lifecycle_v1",{updatedAt:new Date(now).toISOString(),day,searchDataAvailable:healthySearch,trackingHealthy,observedDays,mode:"guarded-archive",archiveEnabled,lastArchiveDay,storageBytes:Buffer.byteLength(JSON.stringify(overlay.rows)),partitions:articleStorageParts(overlay.rows).length,items:visibleItems.concat(archived as any)},saved?.sha);
 }
 bookingRouter.get("/admin/content-lifecycle",async(req,res)=>{
  res.set("Cache-Control","private, no-store");if(!await requireAdmin(req,res))return;
  try{const saved=await readCmsFile("private_content_lifecycle_v1");return res.json(saved?.data||{mode:"advisory",items:[],updatedAt:null});}catch{return res.status(503).json({error:"Không đọc được báo cáo vòng đời nội dung."});}
+});
+bookingRouter.post("/admin/content-lifecycle",async(req,res)=>{
+ res.set("Cache-Control","private, no-store");const admin=await requireAdmin(req,res);if(!admin)return;
+ if(process.env.VERCEL_ENV!=="production")return res.status(403).end();
+ const {action,id,enabled}=req.body||{};
+ try{
+  if(action==="settings"&&typeof enabled==="boolean"){
+   const saved=await readCmsFile("private_content_lifecycle_v1");await writeCmsFile("private_content_lifecycle_v1",{...(saved?.data||{}),archiveEnabled:enabled},saved?.sha);return res.json({ok:true,archiveEnabled:enabled});
+  }
+  if(action!=="restore"||typeof id!=="string"||!/^[A-Za-z0-9_-]{1,100}$/.test(id)||["__proto__","constructor","prototype"].includes(id))return res.status(400).json({error:"Yêu cầu không hợp lệ."});
+  const snapshot=await readEncryptedGitHubStore(),overlay=await managedArticleOverlay(snapshot.store),row=overlay.rows[id];
+  if(!row?.lifecycleArchivedAt||row.isPublished!==false||row.isDeleted)return res.status(409).json({error:"Bài không thuộc kho lưu trữ tự động."});
+  const {lifecycleArchivedAt,...rest}=row;
+  await saveManagedArticleParts(articleStorageParts({...overlay.rows,[id]:{...rest,isPublished:true,updatedAt:new Date().toISOString()}}),overlay.sha);
+  return res.json({ok:true,id});
+ }catch(e:any){return res.status(Number(e.statusCode)||503).json({error:"Không cập nhật được vòng đời bài viết; tải lại trước khi thử."});}
 });
 bookingRouter.get("/admin/auto-seo",async(req,res)=>{
  res.set("Cache-Control","no-store");if(!await requireAdmin(req,res))return;
