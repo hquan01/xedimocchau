@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 import type {Booking} from "../types";
 import {routeLabel,bookingDay} from "./dayDispatch";
 
@@ -39,7 +40,8 @@ export async function createTicketPng(b:Booking):Promise<string>{
  const addrH=(list:string[])=>65+list.length*42;
  font(27);const notices=ticketNotices(b.departureTime).flatMap(v=>lines("• "+v,990));
  const noticeH=100+notices.length*39;
- const height=550+row1H+row2H+addrH(pickup)+addrH(dropoff)+300+noticeH;
+ const qr=b.lookupToken?await QRCode.toDataURL("https://xedimocchau.com/#ve="+encodeURIComponent(b.lookupToken),{width:220,margin:2}).catch(()=>null):null;
+ const height=550+row1H+row2H+addrH(pickup)+addrH(dropoff)+300+noticeH+(qr?240:0);
  c.height=height;
  const rect=(x:number,y:number,w:number,h:number,r:number,color:string)=>{ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=color;ctx.fill()};
  const text=(v:unknown,x:number,y:number,size:number,weight:number,color:string,maxWidth?:number)=>{font(size,weight);ctx.fillStyle=color;if(maxWidth===undefined)ctx.fillText(clean(v),x,y);else ctx.fillText(clean(v),x,y,maxWidth)};
@@ -74,5 +76,6 @@ export async function createTicketPng(b:Booking):Promise<string>{
  rect(66,y,1068,125,20,"#eff7f3");const pay=(l:string,v:number,x:number)=>{text(l,x,y+36,20,700,muted,310);text(money(v),x,y+88,35,700,green,310)};
  pay("TỔNG TIỀN VÉ",total,90);pay("CỌC ĐÃ GHI NHẬN",deposit,440);pay("CÒN THANH TOÁN",Math.max(0,total-deposit),790);
  y+=155;rect(66,y,1068,noticeH-15,20,"#fff5da");text("LƯU Ý TRƯỚC CHUYẾN ĐI",90,y+40,28,700,green);notices.forEach((v,i)=>text(v,90,y+80+i*39,27,600,dark,1010));y+=noticeH+4;text("Tra cứu vé tại xedimocchau.com",80,y,27,700,green,1040);text("Nhập mã vé và số điện thoại để xem chi tiết.",80,y+34,22,600,muted,1040);
+ if(qr){const img=new Image();img.src=qr;await img.decode();ctx.drawImage(img,80,y+55,220,220);text("Quét QR để xem vé riêng",320,y+115,27,700,green,780);text("Không chia sẻ mã QR cho người lạ.",320,y+155,23,600,muted,780);}
  return c.toDataURL("image/png");
 }
