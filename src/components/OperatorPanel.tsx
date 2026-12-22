@@ -625,12 +625,12 @@ export default function OperatorPanel({
   const resetFocus=()=>{setFocusedTrip(null);setPendingOnly(false);setFocusNotice("");setSearchTerm("");setDateFilter("");setTypeFilter("all");setStatusFilter("all");};
   // Filtered booking lists
   const filteredBookings = scopedBookings.filter((bk) => {
-    const sTerm = searchTerm.toLowerCase();
+    const sTerm = searchTerm.trim().toLowerCase();
     const matchesSearch =
       (bk.passengerName || "").toLowerCase().includes(sTerm) ||
       (bk.passengerPhone || "").includes(sTerm) ||
       (bk.seatNumbers && bk.seatNumbers.join(", ").toLowerCase().includes(sTerm)) ||
-      ((bk.ticketCode || "").toLowerCase().includes(sTerm)) ||
+      ((bk.ticketCode || "").toLowerCase().replace(/\s/g,"").includes(sTerm.replace(/^#/,"").replace(/\s/g,""))) ||
       ((bk.id || "").toLowerCase().includes(sTerm)) ||
       ((bk.driverName || "").toLowerCase().includes(sTerm)) ||
       ((bk.driverPhone || "").includes(sTerm)) ||
@@ -1462,7 +1462,7 @@ export default function OperatorPanel({
                 type="text"
                 placeholder="Tìm tên, SĐT, ghế ngồi, mã vé..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => {setSearchTerm(e.target.value);if(e.target.value.trim()){setTicketScope("all");setTypeFilter("all");setStatusFilter("all");setDateFilter("");setFocusedTrip(null);setPendingOnly(false);}}}
                 className="w-full pl-9 pr-4 py-2 bg-white border border-stone-200 rounded-xl text-xs font-semibold text-stone-800 placeholder-stone-400 focus:outline-none focus:border-emerald-500"
               />
             </div>
