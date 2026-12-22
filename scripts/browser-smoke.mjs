@@ -450,7 +450,7 @@ try{
  await scenario("Admin isolated history ticket edits, schedule locking and verified backup safeguards",async()=>{
  const {createServer}=await import("vite");
  const entry="/__ops_fixture.tsx";
- const vite=await createServer({configFile:false,plugins:[{name:"ops-fixture",resolveId(id){if(id===entry)return id},load(id){if(id===entry)return `import React from "react";import {createRoot} from "react-dom/client";import History from "/src/components/operator/HistoryBookingEditor.tsx";import Backup from "/src/components/operator/VerifiedBackupPanel.tsx";import Schedule from "/src/components/operator/ScheduleManagement.tsx";const booking={id:"fixture-ticket",ticketCode:"TEST-ONLY",type:"limousine",passengerName:"Fixture",passengerPhone:"0912345678",passengerEmail:"",pickupPoint:"A",dropoffPoint:"B",operatorNotes:"",notes:"",travelDate:new Date(Date.now()+9*86400000).toISOString().slice(0,10),departureTime:"09:00",routeSelection:"HN_MC",totalPrice:300000,seatCount:1,status:"confirmed"};function App(){const [open,setOpen]=React.useState(true);const tab=location.search.slice(1);return tab==="history"?React.createElement(React.Fragment,null,React.createElement("button",{onClick:()=>setOpen(true)},"Mở sửa vé"),open&&React.createElement(History,{booking,onClose:()=>setOpen(false),onSaved:b=>{window.savedTicket=b}})):tab==="backup"?React.createElement(Backup):React.createElement(Schedule,{limousineConfig:{scheduleExceptions:[]},onUpdateLimousineConfig:()=>{},onRefreshServerState:()=>{}})}createRoot(document.getElementById("root")).render(React.createElement(App));`;}}],server:{host:"127.0.0.1",port:0},logLevel:"error"});
+ const vite=await createServer({configFile:false,plugins:[{name:"ops-fixture",resolveId(id){if(id===entry)return id},load(id){if(id===entry)return `import React from "react";import {createRoot} from "react-dom/client";import History from "/src/components/operator/HistoryBookingEditor.tsx";import Manual from "/src/components/AdminManualBookingForm.tsx";import Backup from "/src/components/operator/VerifiedBackupPanel.tsx";import Schedule from "/src/components/operator/ScheduleManagement.tsx";const booking={id:"fixture-ticket",ticketCode:"TEST-ONLY",type:"limousine",passengerName:"Fixture",passengerPhone:"0912345678",passengerEmail:"",pickupPoint:"A",dropoffPoint:"B",operatorNotes:"",notes:"",travelDate:new Date(Date.now()+9*86400000).toISOString().slice(0,10),departureTime:"09:00",routeSelection:"HN_MC",totalPrice:300000,seatCount:1,status:"confirmed"};function App(){const [open,setOpen]=React.useState(true);const tab=location.search.slice(1);return tab==="manual"?React.createElement(Manual,{limousineConfig:{weekdayPriceStandard:280000,weekendPriceStandard:300000,weekendPriceVip:300000,weekdayDiscountPercentage:7},sharedCarConfig:{weekdayPriceStandard:320000,weekendPriceStandard:350000,weekdayDiscountPercentage:9}}):tab==="history"?React.createElement(React.Fragment,null,React.createElement("button",{onClick:()=>setOpen(true)},"Mở sửa vé"),open&&React.createElement(History,{booking,onClose:()=>setOpen(false),onSaved:b=>{window.savedTicket=b}})):tab==="backup"?React.createElement(Backup):React.createElement(Schedule,{limousineConfig:{scheduleExceptions:[]},onUpdateLimousineConfig:()=>{},onRefreshServerState:()=>{}})}createRoot(document.getElementById("root")).render(React.createElement(App));`;}}],server:{host:"127.0.0.1",port:0},logLevel:"error"});
  await vite.listen();const local="http://127.0.0.1:"+vite.httpServer.address().port;
  try{for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
  const ctx=await browser.newContext({viewport,serviceWorkers:"block"});let writes=[],exceptions=[],readOnly=true,fail=false,created=false;
@@ -458,6 +458,9 @@ try{
  if(!u.pathname.startsWith("/api/"))return route.continue();
  const body=req.method()==="POST"?req.postDataJSON():null;if(body)writes.push({path:u.pathname,body});
  if(u.pathname==="/api/admin/ticket-payers")return route.fulfill({json:{rows:[],partners:[]}});
+ if(u.pathname==="/api/admin/ticket-addresses")return route.fulfill({json:{items:[]}});
+ if(u.pathname==="/api/admin/bookings/manual-create")return route.fulfill({status:201,json:{success:true,booking:{id:"manual-fixture",ticketCode:"QTTESTONLY",status:"confirmed",...body}}});
+
  if(u.pathname==="/api/admin/bookings/edit-details")return route.fulfill({status:fail?409:200,json:fail?{error:"fixture conflict"}:{success:true,booking:{id:"fixture-ticket",...body.patch}}});
  if(u.pathname==="/api/admin/verified-backups"){const snapshot={id:"fixture-backup",createdDay:"2026-12-17",bytes:1024,sha256:"a".repeat(64)};if(body){created=true;return route.fulfill({json:{snapshot}})}return route.fulfill({json:{snapshots:created?[snapshot]:[],checkedDays:["2026-12-17"],readOnly}})}
  if(u.pathname==="/api/admin/schedule-change"){for(const date of body.dates){exceptions=exceptions.filter(e=>!(e.date===date&&e.route===body.route&&e.time===body.time));if(body.action==="block"||body.action==="extra")exceptions.push({id:date+body.time,date,route:body.route,time:body.time,type:body.action==="block"?"blocked":"extra"})}return route.fulfill({json:{limousineConfig:{scheduleExceptions:exceptions}}})}
@@ -465,6 +468,28 @@ try{
  return route.fulfill({status:403,json:{error:"isolated fixture"}});
  });
  const page=await ctx.newPage();const errors=[];page.on("pageerror",e=>errors.push(e.message));page.on("dialog",d=>d.accept());
+ await page.goto(local+"/__ops?manual");
+ await page.getByRole("button",{name:"+ Tạo vé cho khách",exact:true}).click();
+ const monday=new Date(Date.now()+9*86400000);while(monday.getUTCDay()!==1)monday.setUTCDate(monday.getUTCDate()+1);
+ const travelDay=monday.toISOString().slice(0,10);
+ await page.getByLabel("Ngày đi",{exact:true}).fill(travelDay);
+ await page.getByLabel("Số ghế",{exact:true}).fill("5");
+ assert.equal(await page.getByLabel("Tổng giá vé (VNĐ)",{exact:true}).inputValue(),"1400000");
+ await page.getByLabel("Đơn giá mỗi ghế (VNĐ)",{exact:true}).fill("300000");
+ assert.equal(await page.getByLabel("Tổng giá vé (VNĐ)",{exact:true}).inputValue(),"1500000");
+ await page.getByLabel("Số ghế",{exact:true}).fill("3");
+ assert.equal(await page.getByLabel("Tổng giá vé (VNĐ)",{exact:true}).inputValue(),"900000");
+ await page.getByLabel("Mã ghế (không bắt buộc)",{exact:true}).fill("A1");
+ await page.getByLabel("Họ tên khách",{exact:true}).fill("Nguyễn Thị Ánh");
+ await page.getByLabel("Số điện thoại",{exact:true}).fill("0912345678");
+ await page.getByRole("button",{name:"TẠO VÉ VÀ PHÁT HÀNH MÃ VÉ",exact:true}).click();
+ await page.getByRole("alert").waitFor();assert.equal(writes.length,0);
+ await page.getByLabel("Mã ghế (không bắt buộc)",{exact:true}).fill("");
+ await page.getByRole("button",{name:"TẠO VÉ VÀ PHÁT HÀNH MÃ VÉ",exact:true}).click();
+ const img=page.getByRole("img",{name:"Ảnh vé QTTESTONLY"});await img.waitFor();
+ assert.equal(writes.at(-1).body.seatCount,3);assert.equal(writes.at(-1).body.totalPrice,900000);assert.deepEqual(writes.at(-1).body.seatNumbers,[]);
+ await img.evaluate(el=>el.decode());assert.equal(await img.evaluate(el=>el.naturalWidth),1200);assert.ok(await img.evaluate(el=>el.naturalHeight>1000));
+ writes=[];
  await page.goto(local+"/__ops?history");await page.getByRole("button",{name:"Hủy",exact:true}).click();assert.equal(writes.length,0);
  await page.getByRole("button",{name:"Mở sửa vé"}).click();await page.getByRole("button",{name:"Lưu thay đổi"}).click();await page.getByRole("dialog").waitFor({state:"detached"});assert.equal(writes.length,0);
  await page.getByRole("button",{name:"Mở sửa vé"}).click();await page.getByLabel("Tên hành khách").fill("Fixture edited");fail=true;await page.getByRole("button",{name:"Lưu thay đổi"}).click();await page.getByRole("alert").waitFor();fail=false;await page.getByRole("button",{name:"Lưu thay đổi"}).click();await page.getByRole("dialog").waitFor({state:"detached"});assert.deepEqual(writes.at(-1).body.patch,{passengerName:"Fixture edited"});assert.equal(writes.at(-1).body.expected.passengerName,"Fixture");
