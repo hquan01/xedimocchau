@@ -1,3 +1,4 @@
+import {isFutureBookingDeparture} from "../lib/newBookingAlert";
 import {EXPLORE_SEO_GROUPS,exploreSeoPath,mapExploreGroup,editorialExploreGroup,categoryItems,indexableExploreGroups,type ExploreSeoItem} from "../lib/exploreSeo";
 import {EXPLORE_DETAIL_KEYS,validExploreDetails} from "../lib/exploreDetails";
 import {parseTrafficSnapshot} from "../lib/trafficSnapshot";
@@ -5551,8 +5552,9 @@ bookingRouter.get("/admin/alerts", async (req: Request, res: Response) => {
 
   for (const bk of Object.values(store.bookings)) {
     const canonical = normalizeBookingStatus(bk.status, bk.paymentReported);
+    if(bk.adminArchivedAt||bk.charterArchivedAt)continue;
     if(bk.type==="private_charter"&&!bk.ticketCode){
-      if(["pending_quote","customer_accepted"].includes(String(bk.charterQuoteStatus)))alerts.push({id:"alert_charter_"+bk.id+"_"+bk.charterQuoteStatus,type:"booking_new",severity:"info",title:(bk.charterQuoteStatus==="customer_accepted"?"Khách đồng ý giá · ":"Yêu cầu báo giá · ")+(bk.charterRequestCode||bk.id),message:bk.passengerName+" · "+bk.travelDate+" "+(bk.departureTime||""),timestamp:bk.charterQuoteAcceptedAt||bk.bookingDate,relatedId:bk.id,targetModule:"charter_quotes"});
+      if(isFutureBookingDeparture(bk,nowMs)&&["pending_quote","customer_accepted"].includes(String(bk.charterQuoteStatus)))alerts.push({id:"alert_charter_"+bk.id+"_"+bk.charterQuoteStatus,type:"booking_new",severity:"info",title:(bk.charterQuoteStatus==="customer_accepted"?"Khách đồng ý giá · ":"Yêu cầu báo giá · ")+(bk.charterRequestCode||bk.id),message:bk.passengerName+" · "+bk.travelDate+" "+(bk.departureTime||""),timestamp:bk.charterQuoteAcceptedAt||bk.bookingDate,relatedId:bk.id,targetModule:"charter_quotes"});
       continue;
     }
     if (canonical === "pending_admin_confirmation") {
@@ -5566,7 +5568,7 @@ bookingRouter.get("/admin/alerts", async (req: Request, res: Response) => {
         relatedId: bk.id,
         targetModule: "limousine_bookings",
       });
-    } else if (canonical === "awaiting_payment") {
+    } else if (canonical === "awaiting_payment" && isFutureBookingDeparture(bk,nowMs) && bk.bookingChannel!=="admin") {
       alerts.push({
         id: `alert_new_${bk.id}`,
         type: "booking_new",
