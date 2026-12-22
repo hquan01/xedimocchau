@@ -661,6 +661,7 @@ export function recordFinanceAdjustmentApi(payload: {
   amount: number;
   transactionCode?: string;
   adjustmentOfTransactionId?: string;
+  expectedRefundDue?: number;
   notes: string;
 }): Promise<{ success: boolean; transaction: FinancialTransaction }> {
   return apiJson(
@@ -979,7 +980,7 @@ export function startSearchConsoleOAuthApi(){return apiJson<{url:string}>("/api/
 export function fetchTrafficSnapshotApi(){return apiJson<{snapshot:import("./trafficSnapshot").TrafficSnapshot|null;reason?:string}>("/api/admin/traffic-snapshot",{},true);}
 
 export type TicketPayer={name:string;kind:"ctv"|"homestay"|"other"};
-export type TicketPayerRow={bookingId:string;payer:TicketPayer;ticketCode:string;passengerName:string;passengerPhone:string;travelDate:string;departureTime?:string;routeSelection?:string;seatCount:number;type:Booking["type"];status:string;totalPrice:number;paid:number;remaining:number};
+export type TicketPayerRow={bookingId:string;payer:TicketPayer;ticketCode:string;passengerName:string;passengerPhone:string;travelDate:string;departureTime?:string;routeSelection?:string;seatCount:number;type:Booking["type"];status:string;totalPrice:number;paid:number;remaining:number;overpaid:number;refundableCash:number};
 export type EditableTicketFields=Record<"passengerName"|"passengerPhone"|"passengerEmail"|"pickupPoint"|"dropoffPoint"|"travelDate"|"departureTime"|"routeSelection"|"notes"|"operatorNotes"|"charterVehicle",string>;
 export function fetchTicketPayersApi(){return apiJson<{rows:TicketPayerRow[];partners:TicketPayer[]}>("/api/admin/ticket-payers",{},true);}
 export type TicketSeatEdit={count:number;totalPrice:number;seatNumbers:string[];expectedCount:number;expectedPrice:number;expectedSeatNumbers:string[]};
