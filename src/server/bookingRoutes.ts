@@ -3944,7 +3944,7 @@ bookingRouter.post("/admin/bookings/process-cancel", async (req: Request, res: R
   try {
     const { bookingId, action = "auto", newTravelDate, newDepartureTime, note } = req.body as {
       bookingId?: string;
-      action?: "auto" | "refund" | "reschedule_free" | "reserve_6_months" | "forfeit";
+      action?: "cancel_archive" | "auto" | "refund" | "reschedule_free" | "reserve_6_months" | "forfeit";
       newTravelDate?: string;
       newDepartureTime?: string;
       note?: string;
@@ -3958,6 +3958,15 @@ bookingRouter.post("/admin/bookings/process-cancel", async (req: Request, res: R
       if(bk.type==="private_charter"&&!bk.ticketCode)throw Object.assign(Error("Yêu cầu chưa phát hành vé. Hủy tại Báo giá Bao xe riêng."),{statusCode:409});
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
+      if(action==="cancel_archive"){
+        const status=normalizeBookingStatus(bk.status,bk.paymentReported);
+        if(bk.adminArchivedAt&&status==="cancelled")return bk;
+        if(["completed","no_show","cancelled"].includes(status))throw Object.assign(Error("Vé đã kết thúc; dùng chức năng chuyển vào thùng rác."),{statusCode:409});
+        bk.status="cancelled";bk.adminArchivedAt=nowIso;
+        bk.statusHistory=appendStatusHistory(bk.statusHistory,{status:"cancelled",at:nowIso,by:admin.email||admin.uid,note:"Hủy và chuyển vào thùng rác; chưa xử lý tiền cọc."});
+        appendAuditLog(store,{actor:admin.email||admin.uid,action:"Hủy và chuyển vé vào thùng rác",target:bk.ticketCode||bk.id,status:"warning",detail:"Giữ nguyên sổ quỹ; tiền cọc cần đối soát riêng."});
+        return bk;
+      }
       const depositPaid = Number(bk.depositAmount || bk.actualAmountReceived || 0);
       const policy = evaluateCancelPolicy({
         travelDate: bk.travelDate,
