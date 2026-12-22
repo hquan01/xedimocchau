@@ -483,9 +483,17 @@ test("2. Server Admin Auth (scrypt + 30-day cookie + epoch revocation), Finance 
     const edit=await post("/admin/bookings/edit-details",{bookingId:ticket.id,patch:{passengerPhone:"0987654321",pickupPoint:"Đón mới",departureTime:"10:00"},expected:{passengerPhone:"0912345678",pickupPoint:"Đón thử",departureTime:"09:00"}});
     assert.equal(edit.status,200);const edited=(await edit.json()).booking;assert.equal(edited.ticketCode,ticket.ticketCode);assert.equal(edited.pickupPoint,"Đón mới");assert.equal(edited.departureTime,"10:00");assert.equal(edited.totalPrice,300000);
     const stale=await post("/admin/bookings/edit-details",{bookingId:ticket.id,patch:{pickupPoint:"Không ghi đè"},expected:{pickupPoint:"Đón thử"}});assert.equal(stale.status,409);
+    const seat=(count,totalPrice,expectedCount,expectedPrice,expectedSeatNumbers,seatNumbers)=>post("/admin/bookings/edit-details",{bookingId:ticket.id,patch:{},expected:{},seatEdit:{count,totalPrice,expectedCount,expectedPrice,expectedSeatNumbers,seatNumbers}});
+    const resize=await seat(3,900000,1,300000,["A1"],["A1","A2","A3"]);assert.equal(resize.status,200);const resized=(await resize.json()).booking;assert.equal(resized.seatCount,3);assert.equal(resized.totalPrice,900000);assert.equal(resized.ticketCode,ticket.ticketCode);assert.equal(resized.depositAmount,0);assert.equal(resized.requiredDepositAmount,450000);
+    p=await lookupPayers();assert.equal(p.rows.find(r=>r.bookingId===ticket.id).remaining,900000);assert.equal(p.rows.find(r=>r.bookingId===ticket.id).seatCount,3);
+    assert.equal((await seat(2,600000,1,300000,["A1"],["A1","A2"])).status,409,"stale quantity must be rejected");
+    assert.equal((await seat(10,3000000,3,900000,["A1","A2","A3"],Array.from({length:10},(_,i)=>"A"+(i+1)))).status,409,"capacity exceeded");
+    assert.equal((await seat(2,600000,3,900000,["A1","A2","A3"],["A1","A1"])).status,409,"duplicate assigned codes");
+    const reduce=await seat(1,300000,3,900000,["A1","A2","A3"],["A1"]);assert.equal(reduce.status,200);
     const pay=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:300000,method:"cash",type:"remaining_on_boarding",notes:"Đối soát kiểm thử"});assert.equal(pay.status,201);
     p=await lookupPayers();assert.equal(p.rows.find(r=>r.bookingId===ticket.id).remaining,0);assert.equal(p.rows.find(r=>r.bookingId===ticket.id).paid,300000);
     const duplicate=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:300000,method:"cash",type:"remaining_on_boarding"});assert.equal(duplicate.status,400);
+    assert.equal((await seat(2,200000,1,300000,["A1"],["A1","A2"])).status,409,"cannot reduce total below received funds");
 
     // 2f. Change Admin Password -> immediately revokes old cookie!
     const changePw = await fetch(`${baseUrl}/admin/auth/change-password`, {
