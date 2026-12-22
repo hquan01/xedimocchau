@@ -29,3 +29,19 @@ test("seven-day direction totals separate reverse routes, other routes, charters
  assert.equal(c.HN_MC.seatTickets+c.MC_HN.seatTickets+c.other.seatTickets,dispatchTicketCounts(day.rows).seatTickets);
  assert.equal(dispatchDirectionCounts(dayDispatch(rows,"2026-12-15","departure").rows).HN_MC.seatTickets,1);
 });
+
+test("new booking alerts reject old documents replayed during sync, departed trips and processed orders",async()=>{
+ const {isNewBookingAlertEligible,isRecentAlertTimestamp}=await import("../src/lib/newBookingAlert.ts");
+ const now=Date.parse("2026-12-22T07:00:00Z");
+ const b={...base,type:"limousine",bookingDate:"2026-12-22T06:55:00Z",travelDate:"2026-12-23",departureTime:"06:00",status:"awaiting_payment",paymentReported:false};
+ assert.equal(isNewBookingAlertEligible(b,now),true);
+ assert.equal(isNewBookingAlertEligible({...b,travelDate:"2026-12-19"},now),false);
+ assert.equal(isNewBookingAlertEligible({...b,bookingDate:"2026-12-19T00:00:00Z"},now),false);
+ assert.equal(isNewBookingAlertEligible({...b,travelDate:"2026-12-22",departureTime:"06:00"},now),false);
+ for(const status of ["confirmed","completed","cancelled","no_show","payment_invalid"])assert.equal(isNewBookingAlertEligible({...b,status},now),false);
+ assert.equal(isNewBookingAlertEligible({...b,bookingChannel:"admin"},now),false);
+ assert.equal(isNewBookingAlertEligible({...b,adminArchivedAt:"2026-12-22"},now),false);
+ assert.equal(isRecentAlertTimestamp("2026-12-19T00:00:00Z",now),false);
+ assert.equal(isRecentAlertTimestamp(undefined,now),false);
+ assert.equal(isRecentAlertTimestamp("2026-12-23T00:00:00Z",now),false);
+});
