@@ -45,7 +45,7 @@ async function query(token:string,site:string,startDate:string,endDate:string,di
 }
 // Exact URL filters, not a truncated top-query report. Absence of rows is not evidence of indexing.
 export async function getLifecyclePageMetrics(url:string,loadRefresh:()=>Promise<string|null>){
- const u=new URL(url);if(u.origin!=="https://xedimocchau.com"||!u.pathname.startsWith("/cam-nang/"))throw Error("invalid-page");
+ const u=new URL(url);if(u.origin!=="https://xedimocchau.com"||!/^\/(cam-nang\/[^/]+|kham-pha\/(explore|destinations)\/[^/]+)$/.test(u.pathname)||u.search||u.hash||u.username||u.password)throw Error("invalid-page");
  const oauth=oauthConfigured(),credential=oauth?null:credentials(),refresh=oauth?await loadRefresh():null;
  if(!credential&&!refresh)throw Error("not-configured");
  const token=refresh?await refreshOAuthToken(refresh):await accessToken(credential!);
