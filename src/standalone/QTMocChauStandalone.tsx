@@ -606,7 +606,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
 
   // Navigation & Auth
   const tabFromPath = () => standaloneTabFromLocation(window.location.pathname,window.location.hash,window.location.search);
-  const [activeTab, setActiveTab] = useState(tabFromPath);
+  const [secureLinkToken,setSecureLinkToken]=useState(()=>new URLSearchParams(window.location.hash.slice(1)).get("ve")||"");
+  const [activeTab, setActiveTab] = useState(()=>secureLinkToken?"account":tabFromPath());
   const [globalSearchOpen,setGlobalSearchOpen]=useState(false);
   const [guideArticleId,setGuideArticleId]=useState<string|null>(()=>new URLSearchParams(window.location.search).get('bai-viet'));
   const clearGuideArticle=()=>{setGuideArticleId(null);const u=new URL(window.location.href);if(u.searchParams.has('bai-viet')){u.searchParams.delete('bai-viet');window.history.replaceState({},'',u.pathname+u.search+u.hash)}};
@@ -1227,8 +1228,8 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
     showToast('info', 'Vé đã tạo ở trạng thái Chưa thanh toán • Chưa xác nhận.');
   };
 
-  const [secureLinkToken,setSecureLinkToken]=useState(()=>new URLSearchParams(window.location.hash.slice(1)).get("ve")||"");
-  useEffect(()=>{if(!secureLinkToken)return;setActiveTab("account");window.history.replaceState(null,"",window.location.pathname+window.location.search);},[secureLinkToken]);
+
+  useEffect(()=>{if(!secureLinkToken)return;setActiveTab("account");},[secureLinkToken]);
   // Guest ticket lookup is always verified against the booking server, never browser-only demo data.
   useEffect(() => {
     const codeQ = guestCodeLookup.trim().replace(/\s+/g,'').toUpperCase();
@@ -1252,7 +1253,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
           const unique=[...new Map(rows.map(b=>[b.id,b])).values()];
           setGuestLookupTickets(unique);
           if(unique.length)setTickets(prev=>[...unique,...prev.filter(t=>!unique.some(b=>b.id===t.id))]);
-          else setGuestLookupError("Để bảo mật, hãy mở link vé riêng nhà xe đã gửi hoặc nhập thêm mã vé và số điện thoại. Không cần OTP.");
+          else setGuestLookupError(secureLinkToken?"Mã QR không mở được vé. Vui lòng thử lại hoặc liên hệ nhà xe để nhận phiếu mới.":"Để bảo mật, hãy mở link vé riêng nhà xe đã gửi hoặc nhập thêm mã vé và số điện thoại. Không cần OTP.");
           return;
         }
         const [vehicle,services] = await Promise.allSettled([lookupBookingsApi({ticketCode:codeQ,phone:phoneQ}),lookupServiceOrders(codeQ,phoneQ)]);
@@ -2498,7 +2499,7 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {activeTab === 'account' && (
         <main className="max-w-5xl mx-auto px-3 sm:px-5 pt-3 space-y-4 text-xs">
 
-          {!activeCustomer ? (
+          {secureLinkToken ? <section className="max-w-xl mx-auto rounded-3xl border bg-white p-4 sm:p-6 space-y-3"><h1 className="text-xl font-black text-emerald-900">PHIẾU VÉ ĐIỆN TỬ QT LIMOUSINE</h1>{guestLookupLoading?<p role="status">Đang xác minh mã QR và tải vé…</p>:guestLookupError?<p role="alert" className="text-red-700">{guestLookupError}</p>:!guestLookupTickets.length?<p role="status">Đang mở vé…</p>:guestLookupTickets.map(t=><div key={t.id} className="space-y-2">{renderTicketCard(t,{hideAddress:false})}<button type="button" className="w-full rounded-xl bg-emerald-800 text-white p-3 font-bold" onClick={async()=>{try{const r=await lookupBookingsApi({lookupToken:secureLinkToken});const b=r.bookings.find(b=>b.id===t.id);if(!b)throw Error("Không tìm thấy vé");const a=document.createElement("a");a.href=await createTicketPng(b);a.download="Phieu-ve-"+b.ticketCode+".png";a.click();}catch{showToast("error","Không tải được ảnh vé.");}}}>Tải ảnh vé PNG</button></div>)}<button type="button" className="w-full border rounded-xl p-3 font-bold" onClick={()=>{setSecureLinkToken("");window.history.replaceState(null,"","/#account");}}>Về mục tra cứu vé</button></section> : !activeCustomer ? (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               {/* ĐĂNG NHẬP / ĐĂNG KÝ / QUÊN MK */}
               <div className="lg:col-span-5 bg-white rounded-3xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
