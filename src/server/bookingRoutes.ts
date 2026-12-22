@@ -2356,12 +2356,13 @@ bookingRouter.get("/admin/ticket-payers",async(req,res)=>{
 });
 bookingRouter.post("/admin/bookings/edit-details",async(req,res)=>{
  const admin=await requireAdmin(req,res);if(!admin)return;
- const {bookingId,patch,expected,payer,expectedPayer}=req.body||{};
+ const {bookingId,patch,expected,payer,expectedPayer,seatEdit}=req.body||{};
  const fields=["passengerName","passengerPhone","passengerEmail","pickupPoint","dropoffPoint","travelDate","departureTime","routeSelection","notes","operatorNotes","charterVehicle"] as const;
  const limits:Record<string,number>={passengerName:120,passengerPhone:20,passengerEmail:200,pickupPoint:300,dropoffPoint:300,travelDate:10,departureTime:5,routeSelection:100,notes:2000,operatorNotes:2000,charterVehicle:100};
  const hasPayer=Object.hasOwn(req.body||{},"payer");
- if(typeof bookingId!=="string"||!bookingId||bookingId.length>200||!patch||typeof patch!=="object"||Array.isArray(patch)||!expected||typeof expected!=="object"||Array.isArray(expected)||Object.keys(patch).some(k=>!fields.includes(k as typeof fields[number]))||!Object.keys(patch).length&&!hasPayer)return res.status(400).json({error:"Thông tin sửa không hợp lệ."});
+ if(typeof bookingId!=="string"||!bookingId||bookingId.length>200||!patch||typeof patch!=="object"||Array.isArray(patch)||!expected||typeof expected!=="object"||Array.isArray(expected)||Object.keys(patch).some(k=>!fields.includes(k as typeof fields[number]))||!Object.keys(patch).length&&!hasPayer&&!seatEdit)return res.status(400).json({error:"Thông tin sửa không hợp lệ."});
  for(const k of fields)if(Object.hasOwn(patch,k)&&(typeof patch[k]!=="string"||patch[k].trim().length>limits[k]||typeof expected[k]!=="string"||(["passengerName","passengerPhone","pickupPoint","dropoffPoint","travelDate","departureTime","routeSelection"].includes(k)&&!patch[k].trim())))return res.status(400).json({error:"Kiểm tra lại "+k});
+ if(seatEdit!==undefined&&(!seatEdit||typeof seatEdit!=="object"||!Number.isSafeInteger(seatEdit.count)||seatEdit.count<1||seatEdit.count>20||!Number.isSafeInteger(seatEdit.totalPrice)||seatEdit.totalPrice<1||!Number.isSafeInteger(seatEdit.expectedCount)||!Number.isSafeInteger(seatEdit.expectedPrice)||!Array.isArray(seatEdit.expectedSeatNumbers)||seatEdit.expectedSeatNumbers.some((n:unknown)=>typeof n!=="string")||!Array.isArray(seatEdit.seatNumbers)||seatEdit.seatNumbers.length>20||seatEdit.seatNumbers.some((n:unknown)=>typeof n!=="string"||! /^[A-Z0-9_-]{1,12}$/i.test(n))))return res.status(400).json({error:"Số ghế, mã ghế hoặc tổng tiền mới không hợp lệ."});
  if(patch.passengerPhone&&!isValidVnPhone(patch.passengerPhone))return res.status(400).json({error:"Số điện thoại không hợp lệ."});
  try{
  const nextPayer=hasPayer?readTicketPayer(payer):null;
@@ -2371,24 +2372,53 @@ bookingRouter.post("/admin/bookings/edit-details",async(req,res)=>{
   if(!b||!b.ticketCode||b.adminArchivedAt||b.type==="combo")throw Object.assign(Error("Không tìm thấy vé xe đang hiển thị."),{statusCode:404});
   const next={...b};const changed:string[]=[];
   for(const k of fields){if(!Object.hasOwn(patch,k))continue;if((b[k]||"")!==expected[k])fail("Vé vừa thay đổi, hãy tải lại.");const val=k==="passengerPhone"?normalizePhoneKey(patch[k]):patch[k].trim();if((b[k]||"")!==val){next[k]=val;changed.push(k);}}
+  const oldCount=Math.max(1,b.seatCount||b.seatNumbers?.length||1),oldCodes=b.seatNumbers||[];
   const moving=changed.some(k=>["travelDate","departureTime","routeSelection"].includes(k));
-  if(moving){
-   if(!["confirmed","pending_admin_confirmation","awaiting_payment","payment_invalid"].includes(normalizeBookingStatus(b.status,b.paymentReported)))fail("Vé đã kết thúc không được chuyển chuyến.");
-   if(!validTripDay(next.travelDate)||!isFutureTripTime(next.travelDate,next.departureTime||""))fail("Ngày giờ mới phải hợp lệ và chưa khởi hành.");
+  const resizing=!!seatEdit&&seatEdit.count!==oldCount;
+  const status=normalizeBookingStatus(b.status,b.paymentReported);
+  const generic=(codes:string[])=>codes.length===0||codes.every((n,i)=>String(n).toUpperCase()==="G"+(i+1));
+  if(seatEdit){
+   if(seatEdit.expectedCount!==oldCount||seatEdit.expectedPrice!==b.totalPrice||JSON.stringify(seatEdit.expectedSeatNumbers)!==JSON.stringify(oldCodes))fail("Số ghế hoặc giá vé vừa thay đổi. Hãy tải lại.");
+   if(!resizing)fail("Số ghế mới phải khác số ghế hiện tại.");
+   if(status!=="confirmed")fail("Chỉ sửa số ghế của vé đã xác nhận và chưa kết thúc.");
+   if(b.roundTripGroupId)fail("Vé khứ hồi cần xử lý riêng để không sai tiền cọc chung.");
+   const ledger=computeBookingLedgerBreakdown(b,store.transactions);
+   const minimum=Math.max(0,ledger.netCashCollected-ledger.extraSurchargePaid+ledger.reservedCreditUsed);
+   if(seatEdit.totalPrice<minimum)fail("Tổng giá mới thấp hơn tiền đã thu hoặc tín dụng đã sử dụng. Xử lý hoàn tiền/điều chỉnh trong Tài chính trước.");
+   const base=seatEdit.totalPrice-Number(b.pickupSurcharge||0)-Number(b.dropoffSurcharge||0)+Number(b.discountAmount||0);
+   if(!Number.isSafeInteger(base)||base<0)fail("Tổng giá mới không đủ bù phụ phí hiện tại. Kiểm tra lại giá.");
+   next.seatCount=seatEdit.count;
+   if(b.type==="private_charter"){next.seatNumbers=[];next.charterQuoteAmount=seatEdit.totalPrice;}
+   else if(generic(oldCodes)){next.seatNumbers=Array.from({length:seatEdit.count},(_,i)=>"G"+(i+1));}
+   else{const codes=seatEdit.seatNumbers.map((v:string)=>v.toUpperCase());if(codes.length!==seatEdit.count||new Set(codes).size!==codes.length||codes.some((n:string)=>/^G\d+$/.test(n)))fail("Nhập đủ mã ghế riêng, không trùng, đúng số ghế mới.");next.seatNumbers=codes;}
+   next.totalPrice=seatEdit.totalPrice;next.requiredDepositAmount=Math.round(next.totalPrice*0.5);
+   if(b.baseFareAmount!==undefined)next.baseFareAmount=base;
+   if(b.pickupSurcharge||b.dropoffSurcharge||b.pickupMode||b.dropoffMode)next.needsManualSurchargeCheck=true;
+   changed.push("seatCount","seatNumbers","totalPrice","requiredDepositAmount");
+   if(b.baseFareAmount!==undefined)changed.push("baseFareAmount");
+   if(b.type==="private_charter")changed.push("charterQuoteAmount");
+  }
+  if(moving||resizing){
+   if(!["confirmed","pending_admin_confirmation","awaiting_payment","payment_invalid"].includes(status))fail("Vé đã kết thúc không được đổi chuyến hoặc số ghế.");
+   if(!validTripDay(next.travelDate)||!isFutureTripTime(next.travelDate,next.departureTime||""))fail("Chuyến phải chưa khởi hành.");
    if(b.roundTripGroupId)fail("Vé khứ hồi cần xử lý cả hai chiều theo quy trình đổi vé.");
    if(b.type!=="private_charter"){
-    if(!["Hà Nội ➔ Mộc Châu","Mộc Châu ➔ Hà Nội","HN_MC","MC_HN"].includes(next.routeSelection||""))fail("Chỉ hỗ trợ đổi chuyến hai tuyến chính; tuyến khác cần điều hành riêng.");
+    if(!["Hà Nội ➔ Mộc Châu","Mộc Châu ➔ Hà Nội","HN_MC","MC_HN","Hà Nội → Mộc Châu","Mộc Châu → Hà Nội"].includes(next.routeSelection||""))fail("Chỉ hỗ trợ hai tuyến chính; tuyến khác cần điều hành riêng.");
     const key=buildTripKey(next.travelDate,next.routeSelection||"",next.departureTime||"");
     const peers=Object.values(store.bookings).filter(x=>x.id!==b.id&&x.type===b.type&&buildTripKey(x.travelDate,x.routeSelection||"",x.departureTime||"")===key);
-    const needed=Math.max(1,b.seatCount||b.seatNumbers?.length||1);
+    const needed=Math.max(1,next.seatCount||next.seatNumbers?.length||1);
     const occupied=peers.filter(x=>isHoldingSeats(x)||["confirmed","completed"].includes(normalizeBookingStatus(x.status,x.paymentReported)));
-    if(occupied.some(x=>x.seatNumbers?.some(n=>b.seatNumbers?.includes(n))))fail("Chuyến mới có ghế trùng. Hãy chọn chuyến khác.");
-    if(b.type==="limousine"){
-     const m=computeTripSeatMetrics(store,key,Date.now(),peers);
-     if(["cancelled","departed"].includes(m.tripStatus)||m.remainingSeats<needed||(store.limousineConfig.scheduleExceptions||[]).some(e=>e.type==="blocked"&&e.date===next.travelDate&&normalizeRouteLabel(e.route)===normalizeRouteLabel(next.routeSelection)&&e.time===next.departureTime))fail("Chuyến mới đã khóa hoặc không đủ chỗ.");
-    }else if(occupied.reduce((n,x)=>n+Math.max(1,x.seatCount||x.seatNumbers?.length||1),0)+needed>6)fail("Chuyến xe ghép mới không đủ chỗ.");
+    // G1..Gn are per-order quantity markers, not assigned vehicle seats.
+    if(!generic(next.seatNumbers||[])&&occupied.some(x=>!generic(x.seatNumbers||[])&&x.seatNumbers?.some(n=>next.seatNumbers?.includes(String(n).toUpperCase()))))fail("Chuyến có mã ghế trùng. Hãy chọn mã ghế khác.");
+    // Reducing an existing reservation releases capacity even when a trip is locked.
+    if(moving||needed>oldCount){
+     if(b.type==="limousine"){
+      const m=computeTripSeatMetrics(store,key,Date.now(),peers);
+      if(["cancelled","departed"].includes(m.tripStatus)||m.remainingSeats<needed||(store.limousineConfig.scheduleExceptions||[]).some(e=>e.type==="blocked"&&e.date===next.travelDate&&normalizeRouteLabel(e.route)===normalizeRouteLabel(next.routeSelection)&&e.time===next.departureTime))fail("Chuyến mới đã khóa hoặc không đủ chỗ. Vui lòng kiểm tra sức chứa.");
+     }else if(occupied.reduce((n,x)=>n+Math.max(1,x.seatCount||x.seatNumbers?.length||1),0)+needed>6)fail("Chuyến xe ghép không đủ chỗ.");
+    }
    }
-   next.driverPublished=false;next.driverId="";next.driverName="";next.driverPhone="";next.vehicleId="";next.vehiclePlate="";
+   if(moving){next.driverPublished=false;next.driverId="";next.driverName="";next.driverPhone="";next.vehicleId="";next.vehiclePlate="";}
   }
   if(changed.includes("charterVehicle")&&b.type!=="private_charter")fail("Chỉ sửa loại xe trên vé bao xe.");
   if(changed.includes("pickupPoint")){next.pickupCoords=null;next.needsManualSurchargeCheck=true;}
