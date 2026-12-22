@@ -847,7 +847,7 @@ export default function OperatorPanel({
   };
   const handleDeleteBooking=(bookingId:string)=>void archiveBookings([bookingId],ticketScope==="trash"?"restore":"archive");
   const handleBulkDeleteBookings=()=>void archiveBookings(selectedBookingIds,ticketScope==="trash"?"restore":"archive");
-  const archiveControl=(bk:Booking)=>archiveEligible(bk)?<><button type="button" disabled={archiveBusy} onClick={()=>handleDeleteBooking(bk.id)} className={"min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 "+(ticketScope==="trash"?"bg-emerald-50 border-emerald-200 text-emerald-900":"bg-red-50 border-red-200 text-red-700")}>{ticketScope==="trash"?<Check className="w-4 h-4"/>:<Trash2 className="w-4 h-4"/>}{ticketScope==="trash"?"Khôi phục":"Xóa vé"}</button>{ticketScope!=="trash"&&closedTicket(bk)&&!archivedTicket(bk)&&<button type="button" disabled={archiveBusy} onClick={()=>setHistoryEdit(bk)} className="min-h-[38px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 text-xs font-bold flex items-center gap-1.5"><Edit3 className="w-4 h-4"/>Chỉnh sửa vé</button>}</>:null;
+  const archiveControl=(bk:Booking)=><>{archiveEligible(bk)&&<><button type="button" disabled={archiveBusy} onClick={()=>handleDeleteBooking(bk.id)} className={"min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 "+(ticketScope==="trash"?"bg-emerald-50 border-emerald-200 text-emerald-900":"bg-red-50 border-red-200 text-red-700")}>{ticketScope==="trash"?<Check className="w-4 h-4"/>:<Trash2 className="w-4 h-4"/>}{ticketScope==="trash"?"Khôi phục":"Xóa vé"}</button></>}{ticketScope!=="trash"&&!!bk.ticketCode&&bk.type!=="combo"&&!archivedTicket(bk)&&<button type="button" disabled={archiveBusy} onClick={()=>setHistoryEdit(bk)} className="min-h-[38px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 text-xs font-bold flex items-center gap-1.5"><Edit3 className="w-4 h-4"/>Chỉnh sửa vé</button>}</>;
 
   // Toggle seat blocking:
   const getBlockedItemForSeat = (seatId: string) => {
@@ -3968,7 +3968,7 @@ export default function OperatorPanel({
           </div>
         </div>
       )}
-      {historyEdit&&<HistoryBookingEditor key={historyEdit.id} booking={historyEdit} onClose={()=>setHistoryEdit(null)} onSaved={async()=>{setArchiveMessage("Đã lưu thay đổi vé cũ.");await onRefreshServerState()}}/>}
+      {historyEdit&&<HistoryBookingEditor key={historyEdit.id} booking={historyEdit} bookings={bookings} onClose={()=>setHistoryEdit(null)} onSaved={async()=>{setArchiveMessage("Đã lưu thay đổi vé.");await onRefreshServerState()}}/>}
     </div>
   );
 }
