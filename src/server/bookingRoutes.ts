@@ -145,6 +145,7 @@ export interface DailyWorkItem {id:string; title:string; detail:string; time:str
 type TicketPayer={name:string;kind:"ctv"|"homestay"|"other"};
 interface BookingEngineStore {
   ticketPayers?:Record<string,TicketPayer>;
+  ticketPayerDirectory?:Record<string,TicketPayer>;
   bookingCreateReceipts?:Record<string,BookingCreateReceipt>;
   adminAuth?: AdminAuthRecord;
   durablePush: DurablePushState;
@@ -2314,7 +2315,10 @@ function assignTicketPayer(store:BookingEngineStore,b:Booking,payer:TicketPayer|
  const rows=store.ticketPayers||={};
  if(payer){
   const known=Object.values(rows).find(p=>p.kind===payer.kind&&p.name.toLocaleLowerCase("vi")===payer.name.toLocaleLowerCase("vi"));
-  rows[b.id]=known||payer;
+  const directory=store.ticketPayerDirectory||={};
+  const key=createHash("sha256").update(payer.kind+":"+payer.name.toLocaleLowerCase("vi")).digest("hex");
+  rows[b.id]=directory[key]||known||payer;
+  directory[key]=rows[b.id];
  }else delete rows[b.id];
 }
 bookingRouter.get("/admin/ticket-payers",async(req,res)=>{
@@ -2326,7 +2330,7 @@ bookingRouter.get("/admin/ticket-payers",async(req,res)=>{
   const ledger=computeBookingLedgerBreakdown(b,store.transactions);
   return [{bookingId:id,payer,ticketCode:b.ticketCode||id,passengerName:b.passengerName,passengerPhone:b.passengerPhone,travelDate:b.travelDate,departureTime:b.departureTime,routeSelection:b.routeSelection,seatCount:b.seatCount||b.seatNumbers?.length||1,type:b.type,status:normalizeBookingStatus(b.status,b.paymentReported),totalPrice:b.totalPrice,paid:ledger.netCashCollected,remaining:ledger.remainingDue}];
  });
- return res.json({rows,partners:[...new Map(Object.values(store.ticketPayers||{}).map(p=>[p.kind+":"+p.name.toLocaleLowerCase("vi"),p])).values()]});
+ return res.json({rows,partners:[...new Map([...Object.values(store.ticketPayerDirectory||{}),...Object.values(store.ticketPayers||{})].map(p=>[p.kind+":"+p.name.toLocaleLowerCase("vi"),p])).values()]});
  }catch(e:any){return res.status(503).json({error:"Chưa đọc được dữ liệu đối soát."});}
 });
 bookingRouter.post("/admin/bookings/edit-details",async(req,res)=>{
@@ -5745,6 +5749,7 @@ async function applyRestoreFromData(params: {
     store.ticketSequences = d.ticketSequences || {};
     store.bookings = d.bookings || {};
     store.ticketPayers = d.ticketPayers && typeof d.ticketPayers==="object"&&!Array.isArray(d.ticketPayers)?d.ticketPayers:{};
+    store.ticketPayerDirectory = d.ticketPayerDirectory && typeof d.ticketPayerDirectory==="object"&&!Array.isArray(d.ticketPayerDirectory)?d.ticketPayerDirectory:{};
     store.tripOps = d.tripOps || {};
     store.vehicles = d.vehicles && Object.keys(d.vehicles).length > 0 ? d.vehicles : base.vehicles;
     store.drivers = d.drivers && Object.keys(d.drivers).length > 0 ? d.drivers : base.drivers;
