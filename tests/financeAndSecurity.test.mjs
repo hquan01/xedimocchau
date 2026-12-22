@@ -504,7 +504,10 @@ test("2. Server Admin Auth (scrypt + 30-day cookie + epoch revocation), Finance 
     assert.equal(alertRows.some(a=>a.type==="booking_new"&&a.relatedId==="fixture-departed"),false);
     assert.equal(alertRows.some(a=>a.type==="booking_new"&&a.relatedId==="fixture-future"),true);
 
-    assert.equal((await seat(2,200000,1,300000,["A1"],["A1","A2"])).status,409,"cannot reduce total below received funds");
+    const paidResize=await seat(2,200000,1,300000,["A1"],["A1","A2"]);assert.equal(paidResize.status,200,"paid ticket resize should save and leave excess pending");
+    p=await lookupPayers();let excess=p.rows.find(r=>r.bookingId===ticket.id);assert.equal(excess.paid,300000);assert.equal(excess.remaining,0);assert.equal(excess.overpaid,100000);assert.equal(excess.refundableCash,100000);
+    const refund=()=>post("/admin/finance/adjust",{bookingId:ticket.id,type:"refund",method:"cash",amount:100000,expectedRefundDue:100000,notes:"Hoàn khoản thu thừa kiểm thử"});
+    assert.equal((await refund()).status,201);p=await lookupPayers();excess=p.rows.find(r=>r.bookingId===ticket.id);assert.equal(excess.paid,200000);assert.equal(excess.overpaid,0);assert.equal((await refund()).status,409,"duplicate refund cannot be recorded");
 
     // 2f. Change Admin Password -> immediately revokes old cookie!
     const changePw = await fetch(`${baseUrl}/admin/auth/change-password`, {
