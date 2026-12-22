@@ -43,6 +43,19 @@ async function query(token:string,site:string,startDate:string,endDate:string,di
  const r=await google(ROOT+encodeURIComponent(site)+"/searchAnalytics/query",token,{method:"POST",body:JSON.stringify({startDate,endDate,type:"web",dataState:"final",dimensions,rowLimit})});
  const data=await r.json() as GscResult;return Array.isArray(data.rows)?data.rows:[];
 }
+// Exact URL filters, not a truncated top-query report. Absence of rows is not evidence of indexing.
+export async function getLifecyclePageMetrics(url:string,loadRefresh:()=>Promise<string|null>){
+ const u=new URL(url);if(u.origin!=="https://xedimocchau.com"||!u.pathname.startsWith("/cam-nang/"))throw Error("invalid-page");
+ const oauth=oauthConfigured(),credential=oauth?null:credentials(),refresh=oauth?await loadRefresh():null;
+ if(!credential&&!refresh)throw Error("not-configured");
+ const token=refresh?await refreshOAuthToken(refresh):await accessToken(credential!);
+ const range=searchConsoleRange(90);
+ const r=await google(ROOT+encodeURIComponent(property())+"/searchAnalytics/query",token,{method:"POST",body:JSON.stringify({startDate:range.previousStart,endDate:range.end,type:"web",dataState:"final",dimensions:["page"],dimensionFilterGroups:[{filters:[{dimension:"page",operator:"equals",expression:url}]}],rowLimit:10})});
+ const data=await r.json() as GscResult;
+ if(data.rows!==undefined&&!Array.isArray(data.rows))throw Error("invalid-report");
+ if((data.rows||[]).some(row=>row.keys?.[0]!==url))throw Error("invalid-report");
+ return {...searchConsoleMetrics(data.rows?.[0]),start:range.previousStart,end:range.end,observed:!!data.rows?.length};
+}
 async function fetchReport(days:7|28|90,loadRefresh?:()=>Promise<string|null>){
  const range=searchConsoleRange(days),oauth=oauthConfigured();
  const credential=oauth?null:credentials();
