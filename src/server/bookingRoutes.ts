@@ -558,7 +558,7 @@ function decodeCms(v:any):any{
 }
 function decodeCmsFields(fields:any):any{return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,decodeCms(v)]));}
 async function cmsFileRequest(name:string,method:"GET"|"PUT",body?:any){
- if(!/^(site|community|articles|destinations|managed_articles_v1|managed_article_part_[a-f0-9]{64}|private_content_lifecycle_v1|cms_image_[a-f0-9]{64}|private_gsc_oauth_v1|private_auto_seo_v1)$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
+ if(!/^(site|community|articles|destinations|managed_articles_v1|managed_explore_v1|managed_destinations_v1|managed_article_part_[a-f0-9]{64}|private_content_lifecycle_v1|cms_image_[a-f0-9]{64}|private_gsc_oauth_v1|private_auto_seo_v1)$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
  const cfg=getGitHubStoreConfig();
  const url="https://api.github.com/repos/"+cfg.repo+"/contents/github-data/cms-v2/"+name+".json"+(method==="GET"?"?ref="+encodeURIComponent(cfg.branch):"");
  return fetch(url,{method,headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"QT-CMS"},signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{})});
@@ -584,7 +584,7 @@ async function readCmsFile(name:string):Promise<{data:any,sha:string}|null>{
  return {data:cmsDecrypt(Buffer.from(j.content,"base64").toString("utf8")),sha:j.sha};
 }
 async function writeCmsFile(name:string,data:any,sha?:string){
- const encrypted=cmsEncrypt(data,name.startsWith("private_ecosystem_")||name==="managed_articles_v1"||name.startsWith("managed_article_part_")||name==="private_content_lifecycle_v1");
+ const encrypted=cmsEncrypt(data,name.startsWith("private_ecosystem_")||["managed_articles_v1","managed_explore_v1","managed_destinations_v1"].includes(name)||name.startsWith("managed_article_part_")||name==="private_content_lifecycle_v1");
  if(Buffer.byteLength(encrypted)>950000)throw Object.assign(Error("Nội dung vượt giới hạn kho lưu trữ."),{statusCode:400});
  const cfg=getGitHubStoreConfig();
  const r=await cmsFileRequest(name,"PUT",{message:"chore(data): save CMS "+name,branch:cfg.branch,content:Buffer.from(encrypted).toString("base64"),...(sha?{sha}:{})});
@@ -2817,10 +2817,12 @@ function seoDate(value:unknown):string{
 function seoBreadcrumb(items:Array<{name:string,url:string}>){
  return {"@type":"BreadcrumbList","itemListElement":items.map((item,index)=>({"@type":"ListItem",position:index+1,name:item.name,item:item.url}))};
 }
-async function managedArticleOverlay(store:BookingEngineStore){
- const legacy=store.managedTravel?.articles||{};
+type EditorialKind="articles"|"explore"|"destinations";
+const editorialManifest=(kind:EditorialKind)=>kind==="articles"?"managed_articles_v1":kind==="explore"?"managed_explore_v1":"managed_destinations_v1";
+async function managedArticleOverlay(store:BookingEngineStore,kind:EditorialKind="articles"){
+ const legacy=store.managedTravel?.[kind]||{};
  if(!process.env.VERCEL)return {rows:{...legacy},sha:undefined as string|undefined};
- const saved=await readCmsFile("managed_articles_v1");
+ const saved=await readCmsFile(editorialManifest(kind));
  if(saved?.data?.version===2){
   const parts=saved.data.parts;
   if(!Array.isArray(parts)||parts.length>128||parts.some((p:any)=>typeof p!=="string"||!/^managed_article_part_[a-f0-9]{64}$/.test(p))||new Set(parts).size!==parts.length)throw Error("Danh mục kho bài viết không hợp lệ.");
@@ -2845,13 +2847,13 @@ function articleStorageParts(rows:Record<string,any>){
  }
  flush();if(parts.length>128)throw Object.assign(Error("Kho đã đạt 128 phân vùng an toàn."),{statusCode:400});return parts;
 }
-async function saveManagedArticleParts(parts:ReturnType<typeof articleStorageParts>,sha?:string){
+async function saveManagedArticleParts(parts:ReturnType<typeof articleStorageParts>,sha?:string,kind:EditorialKind="articles"){
  for(const part of parts){
   if(await readCmsFile(part.name))continue;
   try{await writeCmsFile(part.name,part.data);}catch(e){if(!await readCmsFile(part.name))throw e;}
  }
  // Only publish a manifest after every referenced immutable partition exists.
- await writeCmsFile("managed_articles_v1",{version:2,parts:parts.map(p=>p.name)},sha);
+ await writeCmsFile(editorialManifest(kind),{version:2,parts:parts.map(p=>p.name)},sha);
 }
 async function seoArticles(req:Request,raw=false){
  const rows=new Map<string,any>([...INITIAL_ARTICLES,...NEW_TRAVEL_GUIDES].map(a=>[a.id,a]));
@@ -2895,7 +2897,7 @@ async function seoContentRows(req:Request,kind:SeoContentKind){
  let complete=true;
  if(kind==="destinations")try{const legacy=await loadCms(kind,false);for(const a of defaults)rows.set(a.id,a);for(const row of legacy.data.items||[])rows.set(row.id,{...rows.get(row.id),...row});}catch{complete=false;}
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
- for(const [id,row] of Object.entries(store.managedTravel?.[kind]||{}))rows.set(id,{...rows.get(id),...row,id});
+ try{const managed=await managedArticleOverlay(store,kind);for(const [id,row] of Object.entries(managed.rows))rows.set(id,{...rows.get(id),...(row as any),id});}catch{complete=false;for(const [id,row] of Object.entries(store.managedTravel?.[kind]||{}))rows.set(id,{...rows.get(id),...row,id});}
  return {complete,rows:[...rows.values()].filter(row=>!row.isDeleted&&row.isPublished!==false&&typeof row.id==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(row.id)&&seoText(row.name)&&seoText(row.description))};
 }
 async function universalPublicLinks(req:Request,current:{name:string;description:string;path:string;group:string}){
@@ -3373,7 +3375,7 @@ bookingRouter.get("/map/content", async(req,res)=>{
  if(!managedKinds.includes(kind))return res.status(400).json({error:"Danh mục không hợp lệ."});
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  // Preserve hiding overrides for client-side merging, without sending draft contents.
- try{const rows=kind==="articles"?(await managedArticleOverlay(store)).rows:store.managedTravel?.[kind]||{};return res.json({items:publicManagedRows(Object.values(rows))});}catch{return res.status(503).json({error:"Kho bài viết tạm thời không đọc được."});}
+ try{const rows=(await managedArticleOverlay(store,kind as EditorialKind)).rows;return res.json({items:publicManagedRows(Object.values(rows))});}catch{return res.status(503).json({error:"Kho bài viết tạm thời không đọc được."});}
 });
 bookingRouter.get("/admin/travel-content",async(req,res)=>{
  res.set("Cache-Control","private, no-store");
@@ -3381,7 +3383,7 @@ bookingRouter.get("/admin/travel-content",async(req,res)=>{
  const kind=String(req.query.kind||"");
  if(!managedKinds.includes(kind))return res.status(400).json({error:"Danh mục không hợp lệ."});
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
- try{const rows=kind==="articles"?(await managedArticleOverlay(store)).rows:store.managedTravel?.[kind]||{};return res.json({items:Object.values(rows)});}catch{return res.status(503).json({error:"Kho bài viết tạm thời không đọc được; không ghi đè."});}
+ try{const rows=(await managedArticleOverlay(store,kind as EditorialKind)).rows;return res.json({items:Object.values(rows)});}catch{return res.status(503).json({error:"Kho bài viết tạm thời không đọc được; không ghi đè."});}
 });
 bookingRouter.post("/admin/travel-content",async(req,res)=>{
  const admin=await requireAdmin(req,res);if(!admin)return;
@@ -3413,6 +3415,18 @@ bookingRouter.post("/admin/travel-content",async(req,res)=>{
    occupied.set(row.id,next);
    clean.push(next);
   }else clean.push(row);
+ }
+ // All public editorial collections use separate revision-protected manifests, not booking storage.
+ if((kind==="explore"||kind==="destinations")&&process.env.VERCEL){
+  if(process.env.VERCEL_ENV!=="production")return res.status(403).json({error:"Bản thử nghiệm chỉ đọc."});
+  try{
+   const latest=await readEncryptedGitHubStore();
+   const overlay=await managedArticleOverlay(latest.store,kind);
+   const rows={...overlay.rows,...Object.fromEntries(clean.map(row=>[row.id,row]))};
+   const parts=articleStorageParts(rows);
+   await saveManagedArticleParts(parts,overlay.sha,kind);
+   return res.json({items:Object.values(rows)});
+  }catch(e:any){return res.status(Number(e.statusCode)||503).json({error:e.statusCode?e.message:"Không lưu được kho Khám phá. Nội dung cũ được giữ nguyên; hãy thử lại."});}
  }
  if(kind==="articles"&&process.env.VERCEL){
   if(process.env.VERCEL_ENV!=="production"&&!previewOnly)return res.status(403).json({error:"Bản thử nghiệm chỉ đọc."});
