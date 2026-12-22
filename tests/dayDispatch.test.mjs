@@ -1,5 +1,5 @@
 import test from "node:test";import assert from "node:assert/strict";
-import {dayDispatch,bookingDay,bookingTime,bookedSeats,vietnamDay,shiftDay,dispatchTicketCounts,dispatchTicketLabel} from "../src/lib/dayDispatch.ts";
+import {dayDispatch,bookingDay,bookingTime,bookedSeats,vietnamDay,shiftDay,dispatchTicketCounts,dispatchTicketLabel,dispatchDirectionCounts} from "../src/lib/dayDispatch.ts";
 const base={id:"a",type:"limousine",ticketCode:"QT1",bookingDate:"2026-12-13T18:00:00Z",travelDate:"14/12/2026",departureTime:"6:00",routeSelection:"HN_MC",status:"confirmed",seatCount:6,seatNumbers:["s1"],totalPrice:1800000,depositAmount:900000};
 test("Vietnam date and legacy date formats, strict calendar",()=>{assert.equal(vietnamDay(Date.parse("2026-12-13T18:00:00Z")),"2026-12-14");assert.equal(bookingDay(base.bookingDate,true),"2026-12-14");assert.equal(bookingDay("14/12/2026"),"2026-12-14");assert.equal(bookingDay("31/02/2026"),"");assert.equal(shiftDay("2026-12-31",1),"2027-01-01");assert.equal(bookingTime("6:00"),"06:00");assert.equal(bookingTime("25:00"),"");});
 test("seat count takes precedence over partial assigned seat list",()=>{assert.equal(bookedSeats(base),6);assert.equal(bookedSeats({seatNumbers:["s1","s2"]}),2);assert.equal(bookedSeats({}),0);});
@@ -20,4 +20,12 @@ test("dispatch buffer detects same slot, adjacent slots, midnight crossings and 
  assert.deepEqual(keys("","d1",2),["same","bad"]);
  assert.deepEqual(keys("","",6),[]);
  assert.ok(keys("v1","",7).includes("boundary"));
+});
+
+test("seven-day direction totals separate reverse routes, other routes, charters and inactive orders",()=>{
+ const rows=[base,{...base,id:"return",routeSelection:"Mộc Châu ➔ Hà Nội",seatCount:3},{...base,id:"other",routeSelection:"Hà Nội ➔ Vân Hồ",seatCount:2},{...base,id:"charter",type:"private_charter",seatCount:9},{...base,id:"cancel",status:"cancelled",seatCount:5},{...base,id:"tomorrow",travelDate:"2026-12-15",seatCount:1},base];
+ const day=dayDispatch(rows,"2026-12-14","departure"),c=dispatchDirectionCounts(day.rows);
+ assert.equal(c.HN_MC.seatTickets,6);assert.equal(c.MC_HN.seatTickets,3);assert.equal(c.other.seatTickets,2);assert.equal(c.charter.charters,1);assert.equal(c.charter.seatTickets,0);assert.equal(c.HN_MC.activeOrders,1);
+ assert.equal(c.HN_MC.seatTickets+c.MC_HN.seatTickets+c.other.seatTickets,dispatchTicketCounts(day.rows).seatTickets);
+ assert.equal(dispatchDirectionCounts(dayDispatch(rows,"2026-12-15","departure").rows).HN_MC.seatTickets,1);
 });
