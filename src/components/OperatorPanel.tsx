@@ -3968,7 +3968,7 @@ export default function OperatorPanel({
           </div>
         </div>
       )}
-      {historyEdit&&<HistoryBookingEditor key={historyEdit.id} booking={historyEdit} bookings={bookings} onClose={()=>setHistoryEdit(null)} onSaved={async()=>{setArchiveMessage("Đã lưu thay đổi vé.");await onRefreshServerState()}}/>}
+      {historyEdit&&<HistoryBookingEditor key={historyEdit.id} booking={historyEdit} bookings={bookings} onClose={()=>setHistoryEdit(null)} onSaved={async(_,balance)=>{setArchiveMessage(balance?.overpaidAmount?"Đã lưu vé. Thu thừa "+balance.overpaidAmount.toLocaleString("vi-VN")+"đ; đã chuyển sang mục Tài chính → Chờ hoàn tiền.":"Đã lưu thay đổi vé.");await onRefreshServerState()}}/>}
     </div>
   );
 }
