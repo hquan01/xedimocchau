@@ -2,7 +2,7 @@ import {isFutureBookingDeparture} from "../lib/newBookingAlert";
 import {EXPLORE_SEO_GROUPS,exploreSeoPath,mapExploreGroup,editorialExploreGroup,categoryItems,indexableExploreGroups,type ExploreSeoItem} from "../lib/exploreSeo";
 import {EXPLORE_DETAIL_KEYS,validExploreDetails} from "../lib/exploreDetails";
 import {parseTrafficSnapshot} from "../lib/trafficSnapshot";
-import {LOCAL_SEO_ORG,publicContentSeo,localSeoGraph} from "../lib/localSeo";
+import {LOCAL_SEO_ORG,publicContentSeo,localSeoGraph,editorialSeo,editorialPath,editorialSlug} from "../lib/localSeo";
 import {getLifecyclePageMetrics,getSearchConsoleReport,submitSearchConsoleSitemap,searchConsoleError,oauthConfigured,newOAuthState,validOAuthState,oauthAuthorizationUrl,exchangeOAuthCode,clearSearchConsoleCache} from "./searchConsole";
 import {businessAnalytics} from "../lib/businessAnalytics";
 import {normalizeMarketingAttribution,campaignSummary} from "../lib/marketingAttribution";
@@ -558,7 +558,7 @@ function decodeCms(v:any):any{
 }
 function decodeCmsFields(fields:any):any{return Object.fromEntries(Object.entries(fields||{}).map(([k,v])=>[k,decodeCms(v)]));}
 async function cmsFileRequest(name:string,method:"GET"|"PUT",body?:any){
- if(!/^(site|community|articles|destinations|managed_articles_v1|managed_explore_v1|managed_destinations_v1|managed_article_part_[a-f0-9]{64}|private_content_lifecycle_v1|cms_image_[a-f0-9]{64}|private_gsc_oauth_v1|private_auto_seo_v1)$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
+ if(!/^(site|community|articles|destinations|managed_articles_v1|managed_explore_v1|managed_destinations_v1|managed_article_part_[a-f0-9]{64}|private_content_lifecycle_v1|private_editorial_search_v1|cms_image_[a-f0-9]{64}|private_gsc_oauth_v1|private_auto_seo_v1)$/.test(name)&&!(name.startsWith("private_ecosystem_")&&isEcosystemKind(name.slice("private_ecosystem_".length))))throw Error("Unknown CMS file");
  const cfg=getGitHubStoreConfig();
  const url="https://api.github.com/repos/"+cfg.repo+"/contents/github-data/cms-v2/"+name+".json"+(method==="GET"?"?ref="+encodeURIComponent(cfg.branch):"");
  return fetch(url,{method,headers:{Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json","Content-Type":"application/json","User-Agent":"QT-CMS"},signal:AbortSignal.timeout(10000),...(body?{body:JSON.stringify(body)}:{})});
@@ -584,7 +584,7 @@ async function readCmsFile(name:string):Promise<{data:any,sha:string}|null>{
  return {data:cmsDecrypt(Buffer.from(j.content,"base64").toString("utf8")),sha:j.sha};
 }
 async function writeCmsFile(name:string,data:any,sha?:string){
- const encrypted=cmsEncrypt(data,name.startsWith("private_ecosystem_")||["managed_articles_v1","managed_explore_v1","managed_destinations_v1"].includes(name)||name.startsWith("managed_article_part_")||name==="private_content_lifecycle_v1");
+ const encrypted=cmsEncrypt(data,name.startsWith("private_ecosystem_")||["managed_articles_v1","managed_explore_v1","managed_destinations_v1"].includes(name)||name.startsWith("managed_article_part_")||name==="private_content_lifecycle_v1"||name==="private_editorial_search_v1");
  if(Buffer.byteLength(encrypted)>950000)throw Object.assign(Error("Nội dung vượt giới hạn kho lưu trữ."),{statusCode:400});
  const cfg=getGitHubStoreConfig();
  const r=await cmsFileRequest(name,"PUT",{message:"chore(data): save CMS "+name,branch:cfg.branch,content:Buffer.from(encrypted).toString("base64"),...(sha?{sha}:{})});
@@ -2887,7 +2887,7 @@ type SeoContentKind=typeof seoContentKinds[number];
 const seoText=(value:unknown)=>typeof value==="string"?value.trim():"";
 const seoContentSlug=(name:string)=>name.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/gi,"d").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,100).replace(/-$/,"")||"moc-chau";
 function seoContentPath(kind:SeoContentKind,row:any){
- return "/kham-pha/"+kind+"/"+seoContentSlug(row.name)+"--"+encodeURIComponent(row.id);
+ return editorialPath(kind,row);
 }
 async function seoContentRows(req:Request,kind:SeoContentKind){
  const defaults=kind==="destinations"?INITIAL_DESTINATIONS:INITIAL_ECOSYSTEM;
@@ -2899,6 +2899,28 @@ async function seoContentRows(req:Request,kind:SeoContentKind){
  const store=requestBookingSnapshots.get(req)||loadStoreFromDisk();
  try{const managed=await managedArticleOverlay(store,kind);for(const [id,row] of Object.entries(managed.rows))rows.set(id,{...rows.get(id),...(row as any),id});}catch{complete=false;for(const [id,row] of Object.entries(store.managedTravel?.[kind]||{}))rows.set(id,{...rows.get(id),...row,id});}
  return {complete,rows:[...rows.values()].filter(row=>!row.isDeleted&&row.isPublished!==false&&typeof row.id==="string"&&/^[A-Za-z0-9_-]{1,100}$/.test(row.id)&&seoText(row.name)&&seoText(row.description))};
+}
+let editorialSearchCache:{at:number;rows:Record<string,any>}|null=null;
+async function readEditorialSearch(path:string){
+ try{
+  if(!editorialSearchCache||Date.now()-editorialSearchCache.at>300000){const file=await readCmsFile("private_editorial_search_v1");editorialSearchCache={at:Date.now(),rows:file?.data?.rows||{}};}
+  const row=editorialSearchCache.rows[path];
+  return row&&Date.now()-Date.parse(row.checkedAt)<30*86400000?row:null;
+ }catch{return null;}
+}
+async function refreshEditorialSearch(entries:{kind:SeoContentKind;rows:any[]}[]){
+ const saved=await readCmsFile("private_editorial_search_v1");
+ const previous=saved?.data?.rows||{};
+ const all=entries.flatMap(({kind,rows})=>rows.map(row=>({path:seoContentPath(kind,row),row,kind})));
+ const next:Record<string,any>={};
+ for(const item of all)if(previous[item.path])next[item.path]=previous[item.path];
+ const due=all.filter(item=>!next[item.path]?.checkedAt||Date.now()-Date.parse(next[item.path].checkedAt)>7*86400000).sort((a,b)=>String(next[a.path]?.checkedAt||"").localeCompare(String(next[b.path]?.checkedAt||""))).slice(0,2);
+ for(const item of due){
+  try{const metrics=await getLifecyclePageMetrics(seoBase+item.path,readGscRefresh);next[item.path]={...metrics,checkedAt:new Date().toISOString(),score:editorialSeo(item.row,item.kind,metrics).score};}
+  catch{/* Preserve existing measurement; never fabricate search metrics. */}
+ }
+ if(JSON.stringify(previous)!==JSON.stringify(next))await writeCmsFile("private_editorial_search_v1",{rows:next,updatedAt:new Date().toISOString()},saved?.sha);
+ editorialSearchCache=null;
 }
 async function universalPublicLinks(req:Request,current:{name:string;description:string;path:string;group:string}){
  try{
@@ -2928,13 +2950,15 @@ bookingRouter.get("/map/seo-content/:kind/:slug?",async(req,res)=>{
  if(!row)return res.status(complete?404:503).set("Cache-Control","no-store").set("X-Robots-Tag","noindex").send("Nội dung không khả dụng");
  const pathname=seoContentPath(kind,row),canonical=seoBase+pathname;
  if(hub+"/"+slug!==pathname)return res.redirect(301,canonical);
- const name=seoText(row.name),{description,title}=publicContentSeo(name,row.description,kind==="destinations"?"destination":"explore");
+ const name=seoText(row.name);
+ const search=await readEditorialSearch(pathname);
+ const {description,title,imageAlt}=editorialSeo(row,kind,search||undefined);
  const image=seoImage({imageUrl:row.imageUrl||row.image});
  const details=(kind==="destinations"?[["Đặc điểm",row.tag],["Khoảng cách",row.distance],["Thời điểm",row.bestTime],["Lưu ý",row.tips]]:[["Danh mục",row.category],["Giá tham khảo / liên hệ",row.priceText]]).concat([["Khu vực",row.area],["Loại trải nghiệm",row.subcategory],["Giá tham khảo",typeof row.priceVnd==="number"&&row.priceUnit?row.priceVnd.toLocaleString("vi-VN")+"đ/"+row.priceUnit:""]]).filter(([,value])=>seoText(value)).map(([heading,value])=>'<h2>'+seoEscape(heading)+'</h2><p>'+seoEscape(value)+'</p>').join("");
  const relatedGroup=EXPLORE_SEO_GROUPS.find(g=>g.id===editorialExploreGroup(row,kind));
  const crossLinks=await universalPublicLinks(req,{name,description:row.description,path:pathname,group:editorialExploreGroup(row,kind)});
- const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">'+seoEscape(label)+'</a></nav><article><h1>'+seoEscape(name)+'</h1><img style="max-width:100%;height:auto;border-radius:12px" src="'+seoEscape(image)+'" alt="'+seoEscape(name)+'"><p>'+seoEscape(row.description)+'</p>'+details+(relatedGroup?'<p><a href="'+exploreSeoPath(relatedGroup.slug)+'">'+seoEscape(relatedGroup.title)+'</a></p>':'')+'<p>Giá, giờ hoạt động và khả năng phục vụ cần xác nhận trực tiếp trước chuyến đi.</p><div class="cta"><a href="/#booking">Tra cứu chuyến và đặt vé</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/dich-vu">Xem dịch vụ xe</a></div></article>'+crossLinks;
- const graph={"@context":"https://schema.org","@graph":[LOCAL_SEO_ORG,{...localSeoGraph(kind==="destinations"?"destination":"explore",name,description,canonical,typeof (row.imageUrl||row.image)==="string"&&(row.imageUrl||row.image).startsWith("/")?image:undefined),"@type":publicSchemaType(row.category,kind==="destinations"?"destination":"explore")},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name,url:canonical}])]};
+ const body='<nav class="crumb"><a href="/">Trang chủ</a> › <a href="'+hub+'">'+seoEscape(label)+'</a></nav><article><h1>'+seoEscape(name)+'</h1><img style="max-width:100%;height:auto;border-radius:12px" src="'+seoEscape(image)+'" alt="'+seoEscape(imageAlt)+'"><p>'+seoEscape(row.description)+'</p>'+details+(relatedGroup?'<p><a href="'+exploreSeoPath(relatedGroup.slug)+'">'+seoEscape(relatedGroup.title)+'</a></p>':'')+'<p>Giá, giờ hoạt động và khả năng phục vụ cần xác nhận trực tiếp trước chuyến đi.</p><div class="cta"><a href="/#booking">Tra cứu chuyến và đặt vé</a><a href="/lap-lich-trinh-moc-chau">Lập lịch trình</a><a href="/dich-vu">Xem dịch vụ xe</a></div></article>'+crossLinks;
+ const graph={"@context":"https://schema.org","@graph":[LOCAL_SEO_ORG,{...localSeoGraph(kind==="destinations"?"destination":"explore",name,description,canonical,typeof (row.imageUrl||row.image)==="string"&&safeCmsImage(row.imageUrl||row.image)?image:undefined),"@type":publicSchemaType(row.category,kind==="destinations"?"destination":"explore"),...(typeof row.lat==="number"&&typeof row.lng==="number"&&Math.abs(row.lat)<=90&&Math.abs(row.lng)<=180?{geo:{"@type":"GeoCoordinates",latitude:row.lat,longitude:row.lng}}:{})},seoBreadcrumb([{name:"Trang chủ",url:seoBase+"/"},{name:label,url:seoBase+hub},{name,url:canonical}])]};
  return res.set("Cache-Control","public, max-age=0, s-maxage=60").type("html").send(seoCategoryShell({title,description,canonical,body,graph,image}));
  }catch{return res.status(503).set("Cache-Control","no-store").send("Content temporarily unavailable");}
 });
@@ -3022,7 +3046,7 @@ async function seoInventory(req:Request){
    ...maps.map(p=>({path:mapPlaceSeoPath(p)})),
    ...SEO_SERVICE_PAGES.map(page=>({path:"/dich-vu/"+page.slug})),
    ...SEO_EXTRA_PAGES.map(page=>({path:page.path})),
-   ...cmsEntries.flatMap(({kind,rows})=>[{path:"/kham-pha/"+kind},...rows.map(row=>({path:seoContentPath(kind,row)}))]),
+   ...cmsEntries.flatMap(({kind,rows})=>[{path:"/kham-pha/"+kind},...rows.map(row=>({path:seoContentPath(kind,row),lastmod:seoDate(row.updatedAt).slice(0,10)}))]),
    ...indexableExploreGroups(exploreSeoItems(cmsEntries,maps),cmsEntries.every(x=>x.complete)).map(g=>({path:exploreSeoPath(g.slug)})),
    ...articles.map(a=>({path:"/cam-nang/"+encodeURIComponent(seoSlug(a)),lastmod:seoDate(a.updatedAt).slice(0,10)}))
  ];
@@ -3106,7 +3130,7 @@ bookingRouter.get("/admin/seo-audit",async(req,res)=>{
  const source:SeoAuditEntry[]=[
  ...articles.map(a=>({kind:"article" as const,id:String(a.id),path:"/cam-nang/"+encodeURIComponent(seoSlug(a)),title:articleSeoFields(a,a).seoTitle,description:articleSeoFields(a,a).metaDescription,body:a.content.filter((p:any)=>typeof p==="string").join(" "),image:seoText(a.imageUrl),imageAlt:seoText(a.imageAlt),relatedCount:articles.filter(x=>x.id!==a.id&&x.category===a.category).length,editor:"articles_guide"})),
  ...maps.map(p=>({kind:"map" as const,id:p.id,path:mapPlaceSeoPath(p),...publicContentSeo(p.name,p.description,"map"),image:p.photos?.find(ph=>!!mapHttps(ph.url))?.url,editor:"travel_map"})),
- ...cmsEntries.flatMap(({kind,rows})=>rows.map(row=>({kind:kind==="destinations"?"destination" as const:"explore" as const,id:row.id,path:seoContentPath(kind,row),...publicContentSeo(row.name,row.description,kind==="destinations"?"destination":"explore"),editor:kind==="destinations"?"destinations":"accommodations_combos"}))),
+ ...cmsEntries.flatMap(({kind,rows})=>rows.map(row=>({kind:kind==="destinations"?"destination" as const:"explore" as const,id:row.id,path:seoContentPath(kind,row),...editorialSeo(row,kind),editor:"destinations"}))),
  ...indexableExploreGroups(exploreSeoItems(cmsEntries,maps),cmsEntries.every(x=>x.complete)).map(g=>({kind:"hub" as const,id:g.id,path:exploreSeoPath(g.slug),title:g.title,description:g.description,editor:""})),
  ...SEO_SERVICE_PAGES.map(p=>({kind:"service" as const,id:p.slug,path:"/dich-vu/"+p.slug,title:p.title,description:p.description,editor:""}))
  ];
@@ -3172,6 +3196,7 @@ bookingRouter.get("/cron/auto-seo",async(req,res)=>{
   const patches=planAutoSeo(catalog.articles);
   // Bounded daily review: never infer zero traffic from missing data.
   try{await runArticleLifecycle(req,catalog.articles);}catch{/* SEO updates remain independent of lifecycle failures. */}
+  try{await refreshEditorialSearch([{kind:"destinations",rows:destinations.rows},{kind:"explore",rows:explore.rows}]);}catch{/* Preserve original metadata if Search Console is unavailable. */}
   const before=existing?.data?.patches||{};
   const coverage={articles:catalog.articles.length,destinations:destinations.rows.length,explore:explore.rows.length,map:seoMapPlaces(req).length,services:SEO_SERVICE_PAGES.length};
   const changed=Object.keys(patches).filter(id=>JSON.stringify(patches[id])!==JSON.stringify(before[id])).length;
@@ -3245,6 +3270,14 @@ async function runArticleLifecycle(req:Request,articles:any[]){
  if(candidate?.status==="archived")archived.push({id:candidate.id,title:candidate.title,slug:candidate.slug,archivedAt:new Date(now).toISOString(),status:"archived"});
  await writeCmsFile("private_content_lifecycle_v1",{updatedAt:new Date(now).toISOString(),day,searchDataAvailable:healthySearch,trackingHealthy,observedDays,mode:"guarded-archive",archiveEnabled,lastArchiveDay,storageBytes:Buffer.byteLength(JSON.stringify(overlay.rows)),partitions:articleStorageParts(overlay.rows).length,items:visibleItems.concat(archived as any)},saved?.sha);
 }
+bookingRouter.get("/admin/editorial-seo",async(req,res)=>{
+ res.set("Cache-Control","private, no-store");if(!await requireAdmin(req,res))return;
+ try{const [explore,destinations,saved]=await Promise.all([seoContentRows(req,"explore"),seoContentRows(req,"destinations"),readCmsFile("private_editorial_search_v1")]);
+ if(!explore.complete||!destinations.complete)return res.status(503).json({error:"Kho nội dung chưa đồng bộ"});
+ const rows=[{kind:"explore" as const,rows:explore.rows},{kind:"destinations" as const,rows:destinations.rows}].flatMap(({kind,rows})=>rows.map(row=>{const path=seoContentPath(kind,row),search=saved?.data?.rows?.[path]||null;return {id:row.id,name:row.name,kind,...editorialSeo(row,kind,search||undefined),search};}));
+ return res.json({rows,updatedAt:saved?.data?.updatedAt||null});
+ }catch{return res.status(503).json({error:"Không đọc được báo cáo SEO danh mục"});}
+});
 bookingRouter.get("/admin/content-lifecycle",async(req,res)=>{
  res.set("Cache-Control","private, no-store");if(!await requireAdmin(req,res))return;
  try{const saved=await readCmsFile("private_content_lifecycle_v1");return res.json(saved?.data||{mode:"advisory",items:[],updatedAt:null});}catch{return res.status(503).json({error:"Không đọc được báo cáo vòng đời nội dung."});}
@@ -3422,7 +3455,14 @@ bookingRouter.post("/admin/travel-content",async(req,res)=>{
   try{
    const latest=await readEncryptedGitHubStore();
    const overlay=await managedArticleOverlay(latest.store,kind);
-   const rows={...overlay.rows,...Object.fromEntries(clean.map(row=>[row.id,row]))};
+   const catalog=await seoContentRows(req,kind);
+   if(!catalog.complete)throw Error("Không đọc đủ danh mục SEO");
+   const existing=new Map(catalog.rows.map(row=>[row.id,row]));
+   const rows={...overlay.rows};
+   for(const row of clean){
+    const prior=rows[row.id]||existing.get(row.id);
+    rows[row.id]={...row,seoSlug:prior?.seoSlug||editorialSlug(prior?.name||row.name),updatedAt:new Date().toISOString()};
+   }
    const parts=articleStorageParts(rows);
    await saveManagedArticleParts(parts,overlay.sha,kind);
    return res.json({items:Object.values(rows)});
