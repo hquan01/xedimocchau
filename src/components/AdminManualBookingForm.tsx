@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Booking } from "../types";
+import type { Booking, LocationPoint } from "../types";
+import {routeLabel} from "../lib/dayDispatch";
 import { adminCreateManualBookingApi } from "../lib/bookingApi";
 
 function todayVN() {
@@ -71,7 +72,14 @@ function createTicketPng(booking: Booking): string {
 }
 
 
-export default function AdminManualBookingForm({ onCreated }: { onCreated?: () => void | Promise<void> }) {
+const EMPTY_BOOKINGS:Booking[]=[];
+const EMPTY_LOCATIONS:LocationPoint[]=[];
+const locationKey=(v:string)=>v.trim().replace(/\s+/g," ").toLocaleLowerCase("vi");
+const routeParts=(route:string)=>route.split(/\s*(?:➔|→|->| - )\s*/);
+function SavedAddressField({label,value,onChange,options}:{label:string;value:string;onChange:(s:string)=>void;options:string[]}){
+ return <div className="min-w-0 space-y-1"><label className="block text-xs font-bold text-stone-700">{label}<input required maxLength={500} value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="Nhập địa chỉ mới hoặc sửa địa chỉ đã chọn"/></label><select aria-label={"Chọn "+label.toLowerCase()+" đã dùng"} value="" onChange={e=>{if(e.target.value)onChange(e.target.value)}} className="w-full min-h-[44px] rounded-xl border border-emerald-100 bg-emerald-50 text-emerald-950 px-2 text-sm"><option value="">Chọn địa điểm đã dùng ({options.length})</option>{options.map(v=><option key={v} value={v}>{v}</option>)}</select></div>;
+}
+export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKINGS, locations=EMPTY_LOCATIONS }: { onCreated?: () => void | Promise<void>; bookings?:Booking[]; locations?:LocationPoint[] }) {
   const [expanded,setExpanded]=useState(false);
   const [type,setType]=useState<"limousine"|"shared_car"|"private_charter">("limousine");
   const [name,setName]=useState("");
@@ -94,6 +102,18 @@ export default function AdminManualBookingForm({ onCreated }: { onCreated?: () =
   const [created,setCreated]=useState<Booking|null>(null);
   const [ticketPng,setTicketPng]=useState("");
   const [copied,setCopied]=useState(false);
+  // Derive private suggestions from saved tickets; do not copy customer addresses into public location settings.
+  const addressOptions=useMemo(()=>{
+   const [from,to]=routeParts(route),sameService=(b:Booking)=>b.type===type;
+   const rows=[...(created?[created]:[]),...bookings].filter(b=>sameService(b)&&!b.adminArchivedAt&&b.status!=="cancelled").sort((a,b)=>String(b.bookingDate||"").localeCompare(String(a.bookingDate||"")));
+   const unique=(items:string[])=>{const seen=new Set<string>();return items.map(v=>String(v||"").trim()).filter(v=>{const k=locationKey(v);if(!k||seen.has(k))return false;seen.add(k);return true;}).slice(0,150)};
+   const get=(side:"pickup"|"dropoff",city:string)=>{
+    const official=locations.filter(l=>l.type===side&&l.city===city&&(l.serviceType==="both"||l.serviceType===(type==="limousine"?"limousine":"shared"))).map(l=>l.name);
+    const remembered=rows.filter(b=>type==="private_charter"||routeParts(routeLabel(b))[side==="pickup"?0:1]===city).map(b=>side==="pickup"?b.pickupPoint:b.dropoffPoint);
+    return unique([...official,...remembered]);
+   };
+   return {pickup:get("pickup",from),dropoff:get("dropoff",to)};
+  },[bookings,locations,created,type,route]);
   const createdDeposit=created?Math.max(0,Number(created.depositAmount??created.actualAmountReceived??0)||0):0;
   const createdRemaining=created?Math.max(0,Number(created.totalPrice||0)-createdDeposit):0;
   useEffect(()=>{if(!created){setTicketPng("");return;}try{setTicketPng(createTicketPng(created));}catch{setTicketPng("");}},[created]);
@@ -151,10 +171,11 @@ export default function AdminManualBookingForm({ onCreated }: { onCreated?: () =
       <label className="text-xs font-bold text-stone-700">Số điện thoại<input required inputMode="tel" value={phone} onChange={e=>setPhone(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="09xxxxxxxx"/></label>
       <label className="text-xs font-bold text-stone-700">Ngày đi<input required type="date" min={todayVN()} value={date} onChange={e=>setDate(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>
       <label className="text-xs font-bold text-stone-700">Giờ đi<input required type="time" value={time} onChange={e=>setTime(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>
-      {type!=="private_charter" && <label className="text-xs font-bold text-stone-700 sm:col-span-2">Tuyến đường<select value={route} onChange={e=>setRoute(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm"><option>Hà Nội ➔ Mộc Châu</option><option>Mộc Châu ➔ Hà Nội</option><option>Hà Nội ➔ Vân Hồ</option><option>Vân Hồ ➔ Hà Nội</option><option>Mộc Châu ➔ Vân Hồ</option><option>Vân Hồ ➔ Mộc Châu</option></select></label>}
+      {type!=="private_charter" && <label className="text-xs font-bold text-stone-700 sm:col-span-2">Tuyến đường<select value={route} onChange={e=>{const [from,to]=routeParts(route),[nextFrom,nextTo]=routeParts(e.target.value);if(pickup==="Văn phòng "+from)setPickup("Văn phòng "+nextFrom);if(dropoff==="Văn phòng "+to)setDropoff("Văn phòng "+nextTo);setRoute(e.target.value)}} className="mt-1 w-full rounded-xl border p-3 text-sm"><option>Hà Nội ➔ Mộc Châu</option><option>Mộc Châu ➔ Hà Nội</option><option>Hà Nội ➔ Vân Hồ</option><option>Vân Hồ ➔ Hà Nội</option><option>Mộc Châu ➔ Vân Hồ</option><option>Vân Hồ ➔ Mộc Châu</option></select></label>}
       {type==="private_charter" && <label className="text-xs font-bold text-stone-700 sm:col-span-2">Loại xe<input value={vehicle} onChange={e=>setVehicle(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="Limousine 9–11 chỗ, xe 16 chỗ..."/></label>}
-      <label className="text-xs font-bold text-stone-700">Điểm đón<input required value={pickup} onChange={e=>setPickup(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="Địa chỉ đón khách"/></label>
-      <label className="text-xs font-bold text-stone-700">Điểm trả<input required value={dropoff} onChange={e=>setDropoff(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="Địa chỉ trả khách"/></label>
+      <SavedAddressField label="Điểm đón" value={pickup} onChange={setPickup} options={addressOptions.pickup}/>
+      <SavedAddressField label="Điểm trả" value={dropoff} onChange={setDropoff} options={addressOptions.dropoff}/>
+      <p className="sm:col-span-2 text-xs text-stone-600">Địa chỉ mới sẽ được gợi ý từ vé đã lưu thành công. Bạn có thể chọn địa chỉ cũ rồi chỉnh lại cho vé này; thông tin các vé trước không bị thay đổi.</p>
       {type!=="private_charter" ? <>
         <label className="text-xs font-bold text-stone-700">Số ghế<input type="number" min={1} max={20} value={seatCount} onChange={e=>setSeatCount(Math.max(1,Number(e.target.value)||1))} className="mt-1 w-full rounded-xl border p-3 text-sm"/></label>
         <label className="text-xs font-bold text-stone-700">Mã ghế, cách nhau dấu phẩy<input value={seats} onChange={e=>setSeats(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="A1, A2"/></label>
