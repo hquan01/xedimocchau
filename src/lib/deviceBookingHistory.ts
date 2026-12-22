@@ -39,7 +39,7 @@ export function readDeviceBookingHistory():Booking[] {
     // Never import a different-device booking from any cached admin list.
     if(Array.isArray(legacy)){
       for(const row of legacy){
-        if(!valid(row)||row.deviceId&&row.deviceId!==deviceId)continue;
+        if(!valid(row)||!deviceId||row.deviceId!==deviceId)continue;
         combined.set(row.id,row);
       }
     }
@@ -59,6 +59,7 @@ export function rememberDeviceBooking(booking:Booking):boolean {
   // arbitrary untrusted fields in a public browser's localStorage.
   const record:Booking = {
     id:booking.id,
+    ticketCode:booking.ticketCode,
     type:booking.type,
     bookingDate:booking.bookingDate,
     travelDate:booking.travelDate,
