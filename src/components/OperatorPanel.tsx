@@ -310,12 +310,12 @@ export default function OperatorPanel({
     community_zalo:"zaloCommunity"
   } as const;
   const panelTab = modulePanels[activeModuleId as keyof typeof modulePanels] ?? null;
-  const [activeContentTab, setActiveContentTab] = useState<"destinations" | "articles">("destinations");
+  const [activeContentTab, setActiveContentTab] = useState<"destinations" | "articles" | "explore">("explore");
   const [userToDelete, setUserToDelete] = useState<any>(null);
 
   const handleSelectModule = (modId: string) => {
     setActiveModuleId(modId);setFocusedService("");setFocusedCharter("");
-    if (modId === "destinations") setActiveContentTab("destinations");
+    if (modId === "destinations") setActiveContentTab("explore");
     if (modId === "articles_guide") setActiveContentTab("articles");
     // Each selection begins at the heading of its own workspace.
     workspaceRef.current?.scrollTo({top:0,behavior:"auto"});
@@ -1159,6 +1159,7 @@ export default function OperatorPanel({
 
         <main className="p-3 sm:p-6 lg:p-8 pb-[calc(10rem+env(safe-area-inset-bottom,0px))] sm:pb-[calc(10rem+env(safe-area-inset-bottom,0px))] xl:pb-8 shrink-0 max-w-7xl w-full mx-auto space-y-6">
           <section className="rounded-2xl border border-emerald-100 bg-white p-3 space-y-3" aria-label="Tìm vé toàn hệ thống"><h2 className="font-black text-emerald-950">Tìm vé nhanh</h2><label className="flex items-center gap-2 rounded-xl border px-3"><Search size={19}/><input type="search" aria-label="Tìm tên khách, số điện thoại hoặc mã vé" value={globalTicketQuery} onChange={e=>setGlobalTicketQuery(e.target.value)} placeholder="Tên khách, SĐT, mã vé..." className="w-full min-w-0 min-h-[48px] text-base outline-none"/></label>{globalTicketQuery.trim()&&(()=>{const q=globalTicketQuery.trim().toLowerCase();const digits=q.replace(/\D/g,"");const found=bookings.filter(b=>[b.ticketCode,b.charterRequestCode,b.id,b.passengerName,b.passengerPhone].some(v=>String(v||"").toLowerCase().includes(q))||(digits.length>=4&&/^[+\d\s.()-]+$/.test(q)&&String(b.passengerPhone||"").replace(/\D/g,"").includes(digits)));return <div className="space-y-2"><p className="text-xs text-stone-600">{found.length} kết quả{found.length>20?" · Hiển thị 20 vé đầu, nhập thêm để thu hẹp":""}</p>{found.slice(0,20).map(b=><button type="button" key={b.id} onClick={()=>{openBooking(b.id);setGlobalTicketQuery("");}} className="w-full text-left rounded-xl border p-3 min-h-[48px]"><b>{b.ticketCode||b.charterRequestCode||b.id} · {b.passengerName}</b><p className="text-xs">{b.passengerPhone} · {b.travelDate} {b.departureTime} · {getBookingStatusMeta(b.status,b.paymentReported).shortLabel}{archivedTicket(b)?" · Thùng rác":""}</p></button>)}</div>})()}<div className="grid grid-cols-2 sm:grid-cols-4 gap-2"><button type="button" onClick={()=>{handleSelectModule("limousine_bookings");setBookingsSubView("daily");}} className="rounded-xl bg-emerald-900 text-white p-3 min-h-[48px] font-bold text-sm">Lịch xe / Tạo vé</button><button type="button" onClick={()=>{resetFocus();setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setTicketScope("all");}} className="rounded-xl border p-3 min-h-[48px] font-bold text-sm">Tất cả vé</button><button type="button" onClick={()=>openPending()} className="rounded-xl border p-3 min-h-[48px] font-bold text-sm">Chờ xử lý ({pendingBookingsCount})</button><button type="button" onClick={()=>{handleSelectModule("limousine_bookings");setBookingsSubView("operations");}} className="rounded-xl border p-3 min-h-[48px] font-bold text-sm">Điều phối / Đối soát</button></div></section><details className="rounded-xl border bg-white p-2"><summary className="cursor-pointer p-2 text-sm font-bold text-emerald-900">Các chức năng quản trị khác</summary><AdminQuickAccess active={activeModuleId} onSelect={handleSelectModule}/></details>
+          <button type="button" onClick={()=>handleSelectModule("destinations")} className="w-full flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-left min-h-[48px]"><Compass size={22} className="shrink-0 text-emerald-800"/><span className="flex-1"><strong className="block text-sm text-emerald-950">Quản lý Khám phá</strong><span className="text-xs text-stone-600">Thêm nhà hàng, điểm chơi, nơi ở, dịch vụ, combo, đặc sản</span></span><ArrowRight size={18}/></button>
           {/* Sub Navigation banner on mobile for quick feedback */}
           <div className="md:hidden flex items-center justify-between bg-white px-4 py-2.5 rounded-2xl border border-stone-200 shadow-2xs">
             <span className="text-xs font-bold text-stone-600 truncate">
@@ -3563,14 +3564,14 @@ export default function OperatorPanel({
         <div className="bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden" id="content_manager_section">
           <div className="flex border-b border-stone-100 bg-stone-50/50">
             <button
-              onClick={() => setActiveContentTab("destinations")}
+              onClick={() => setActiveContentTab("explore")}
               className={`flex-1 py-4 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest transition-all cursor-pointer ${
-                activeContentTab === "destinations"
+                activeContentTab === "explore"
                   ? "bg-white text-emerald-800 border-b-2 border-emerald-600 shadow-sm"
                   : "text-stone-400 hover:text-stone-600"
               }`}
             >
-              <MapPin className={`w-4 h-4 ${activeContentTab === "destinations" ? "text-emerald-600" : "text-stone-300"}`} />
+              <MapPin className={`w-4 h-4 ${activeContentTab === "explore" ? "text-emerald-600" : "text-stone-300"}`} />
               Khám phá Mộc Châu
             </button>
             <button
@@ -3587,7 +3588,7 @@ export default function OperatorPanel({
           </div>
 
           <div className="p-6 sm:p-8">
-            <ManagedTravelStudio key={activeContentTab} initial={activeContentTab}/>
+            <ManagedTravelStudio key={activeContentTab} initial={activeContentTab} onTrust={()=>handleSelectModule("trust_management")}/>
           </div>
         </div>
       )}
