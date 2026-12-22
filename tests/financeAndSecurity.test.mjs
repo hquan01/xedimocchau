@@ -493,6 +493,17 @@ test("2. Server Admin Auth (scrypt + 30-day cookie + epoch revocation), Finance 
     const pay=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:300000,method:"cash",type:"remaining_on_boarding",notes:"Đối soát kiểm thử"});assert.equal(pay.status,201);
     p=await lookupPayers();assert.equal(p.rows.find(r=>r.bookingId===ticket.id).remaining,0);assert.equal(p.rows.find(r=>r.bookingId===ticket.id).paid,300000);
     const duplicate=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:300000,method:"cash",type:"remaining_on_boarding"});assert.equal(duplicate.status,400);
+    const oldDay=new Date(Date.now()-3*86400000).toISOString().slice(0,10);
+    await withStoreLock(store=>{
+      const fixture={...store.bookings[ticket.id],bookingChannel:"online",status:"awaiting_payment",paymentReported:false,bookingDate:new Date().toISOString(),needsManualSurchargeCheck:false};
+      store.bookings["fixture-departed"]={...fixture,id:"fixture-departed",travelDate:oldDay};
+      store.bookings["fixture-future"]={...fixture,id:"fixture-future"};
+    });
+    const alertRes=await fetch(baseUrl+"/admin/alerts",{headers});assert.equal(alertRes.status,200);
+    const alertRows=(await alertRes.json()).alerts;
+    assert.equal(alertRows.some(a=>a.type==="booking_new"&&a.relatedId==="fixture-departed"),false);
+    assert.equal(alertRows.some(a=>a.type==="booking_new"&&a.relatedId==="fixture-future"),true);
+
     assert.equal((await seat(2,200000,1,300000,["A1"],["A1","A2"])).status,409,"cannot reduce total below received funds");
 
     // 2f. Change Admin Password -> immediately revokes old cookie!
