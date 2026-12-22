@@ -77,7 +77,7 @@ const EMPTY_LOCATIONS:LocationPoint[]=[];
 const locationKey=(v:string)=>v.trim().replace(/\s+/g," ").toLocaleLowerCase("vi");
 const routeParts=(route:string)=>route.split(/\s*(?:➔|→|->| - )\s*/);
 function SavedAddressField({label,value,onChange,options}:{label:string;value:string;onChange:(s:string)=>void;options:string[]}){
- return <div className="min-w-0 space-y-1"><label className="block text-xs font-bold text-stone-700">{label}<input required maxLength={500} value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="Nhập địa chỉ mới hoặc sửa địa chỉ đã chọn"/></label><select aria-label={"Chọn "+label.toLowerCase()+" đã dùng"} value="" onChange={e=>{if(e.target.value)onChange(e.target.value)}} className="w-full min-h-[44px] rounded-xl border border-emerald-100 bg-emerald-50 text-emerald-950 px-2 text-sm"><option value="">Chọn địa điểm đã dùng ({options.length})</option>{options.map(v=><option key={v} value={v}>{v}</option>)}</select></div>;
+ return <div className="min-w-0 space-y-1"><label className="block text-xs font-bold text-stone-700">{label}<input required maxLength={300} value={value} onChange={e=>onChange(e.target.value)} className="mt-1 w-full rounded-xl border p-3 text-sm" placeholder="Nhập địa chỉ mới hoặc sửa địa chỉ đã chọn"/></label><select aria-label={"Chọn "+label.toLowerCase()+" đã dùng"} value="" onChange={e=>{if(e.target.value)onChange(e.target.value)}} className="w-full min-h-[44px] rounded-xl border border-emerald-100 bg-emerald-50 text-emerald-950 px-2 text-sm"><option value="">Chọn địa điểm đã dùng ({options.length})</option>{options.map(v=><option key={v} value={v}>{v}</option>)}</select></div>;
 }
 export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKINGS, locations=EMPTY_LOCATIONS }: { onCreated?: () => void | Promise<void>; bookings?:Booking[]; locations?:LocationPoint[] }) {
   const [expanded,setExpanded]=useState(false);
@@ -106,7 +106,7 @@ export default function AdminManualBookingForm({ onCreated, bookings=EMPTY_BOOKI
   const addressOptions=useMemo(()=>{
    const [from,to]=routeParts(route),sameService=(b:Booking)=>b.type===type;
    const rows=[...(created?[created]:[]),...bookings].filter(b=>sameService(b)&&!b.adminArchivedAt&&b.status!=="cancelled").sort((a,b)=>String(b.bookingDate||"").localeCompare(String(a.bookingDate||"")));
-   const unique=(items:string[])=>{const seen=new Set<string>();return items.map(v=>String(v||"").trim()).filter(v=>{const k=locationKey(v);if(!k||seen.has(k))return false;seen.add(k);return true;}).slice(0,150)};
+   const unique=(items:string[])=>{const seen=new Set<string>();return items.map(v=>String(v||"").trim()).filter(v=>{const k=locationKey(v);if(!k||v.length>300||seen.has(k))return false;seen.add(k);return true;}).slice(0,150)};
    const get=(side:"pickup"|"dropoff",city:string)=>{
     const official=locations.filter(l=>l.type===side&&l.city===city&&(l.serviceType==="both"||l.serviceType===(type==="limousine"?"limousine":"shared"))).map(l=>l.name);
     const remembered=rows.filter(b=>type==="private_charter"||routeParts(routeLabel(b))[side==="pickup"?0:1]===city).map(b=>side==="pickup"?b.pickupPoint:b.dropoffPoint);
