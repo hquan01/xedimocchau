@@ -59,6 +59,7 @@ try{
     const pause=intro.getByRole("button",{name:"Tạm dừng banner",exact:true});
     await pause.waitFor();
     const card=page.locator("#home-booking-card"),before=await card.boundingBox();
+    const beforeDocumentY=await card.evaluate(el=>el.getBoundingClientRect().top+window.scrollY);
     const artwork=await intro.locator("[data-premium-banner]").boundingBox(),strip=await intro.locator("[data-slogan-strip]").boundingBox(),slogan=await intro.getByRole("heading",{name:/Đặt QT Limousine.*An tâm lên xe/}).boundingBox();
     const controls=await intro.locator("[data-banner-controls]").boundingBox();
     assert.ok(before.y+before.height<=artwork.y,"booking-first layout must not overlap artwork");
@@ -73,7 +74,7 @@ try{
     assert.equal(await intro.locator("[data-premium-banner] img").count(),1,"old artwork remains underneath");
     await pause.click();
     assert.equal(await intro.getByRole("button",{name:"Phát banner",exact:true}).getAttribute("aria-pressed"),"true");
-    const after=await card.boundingBox();assert.equal(after.y,before.y,"banner navigation shifts booking form");
+    const afterDocumentY=await card.evaluate(el=>el.getBoundingClientRect().top+window.scrollY);assert.ok(Math.abs(afterDocumentY-beforeDocumentY)<=1,"banner navigation shifts booking form in document");
     if(viewport.width>=1024){const search=card.getByRole("button",{name:"TÌM CHUYẾN XE"});const date=card.getByLabel("Ngày đi",{exact:true});const sb=await search.boundingBox(),db=await date.boundingBox();assert.ok(Math.abs(sb.y+sb.height-(db.y+db.height))<4,"desktop search must align with fields");}
     
     assert.equal(await page.locator("[data-journey-loading]").count(),0,"loader must disappear when app is ready");
