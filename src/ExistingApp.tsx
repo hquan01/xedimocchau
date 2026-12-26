@@ -1,6 +1,6 @@
 import React, { useState, lazy, Suspense } from "react";
 import { ArrowLeft, House } from "lucide-react";
-import { doc, deleteDoc, writeBatch, collection, onSnapshot } from "firebase/firestore";
+import { doc, deleteDoc, writeBatch } from "firebase/firestore";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
 const Hero = lazy(() => import("./components/Hero"));
@@ -46,6 +46,7 @@ const TravelPlanStudio = lazy(() => import("./components/TravelPlanV2Studio"));
 const TrustCheckView = lazy(() => import("./components/TrustCheckView"));
 
 import { Booking, AppNotification } from "./types";
+import {isNewBookingAlertEligible,isRecentAlertTimestamp} from "./lib/newBookingAlert";
 import { useFirebaseSync } from "./hooks/useFirebaseSync";
 import { auth, db } from "./firebase";
 import { signOut, onAuthStateChanged } from "firebase/auth";
@@ -260,62 +261,30 @@ export default function ExistingApp({ embedded = false, portalMode = "", onNavig
     }
   }, [notifications, currentUser]);
 
-  // Admin: show a prominent alert when a customer booking arrives.
-  // Firestore notifications are the primary source; this works across open tabs/devices.
+  // A Firestore resync can introduce an old document as "added". Use the
+  // persisted order timestamp and current ticket state, not snapshot arrival.
   React.useEffect(() => {
-    if (currentUser?.role !== "operator") return;
-    const latest = notifications.find(n =>
-      n.type === "booking_new" && !n.isRead &&
-      Date.now() - new Date(n.timestamp).getTime() < 24 * 60 * 60 * 1000 &&
-      !operatorAlertedBookingsRef.current.has(n.metadata?.bookingId || n.id)
-    );
+    if (currentUser?.role !== "operator" || !isOperatorAuthenticated) return;
+    const latest = notifications.find(n => {
+      const id=n.metadata?.bookingId;
+      if(n.type!=="booking_new"||n.isRead||!id||!isRecentAlertTimestamp(n.timestamp)||operatorAlertedBookingsRef.current.has(id))return false;
+      try{if(localStorage.getItem("qt-new-booking-alert:"+id)==="1")return false;}catch{}
+      return isNewBookingAlertEligible(allBookings.find(b=>b.id===id));
+    });
     if (!latest) return;
-    operatorAlertedBookingsRef.current.add(latest.metadata?.bookingId || latest.id);
+    const id=latest.metadata!.bookingId!;
+    operatorAlertedBookingsRef.current.add(id);
+    try{localStorage.setItem("qt-new-booking-alert:"+id,"1")}catch{}
     setOperatorBookingAlert(latest);
     playNotificationChime();
-    sendSystemNotification(latest.title, latest.message);
-  }, [notifications, currentUser?.role]);
-
-  // Backup channel: when the booking document is created but notification write
-  // fails, the operator still sees the new order. Skip initial Firestore snapshot
-  // so existing bookings are not announced as new.
-  React.useEffect(() => {
-    if (currentUser?.role !== "operator") {
-      operatorAlertedBookingsRef.current.clear();
-      return;
-    }
-    let ready = false;
-    const unsubscribe = onSnapshot(collection(db, "bookings"), snapshot => {
-      if (!ready) { ready = true; return; }
-      const change = snapshot.docChanges().find(({type, doc: entry}) =>
-        type === "added" &&
-        entry.data()?.status !== "cancelled" &&
-        !operatorAlertedBookingsRef.current.has(entry.id)
-      );
-      if (!change) return;
-      const booking = change.doc.data() as Booking;
-      operatorAlertedBookingsRef.current.add(change.doc.id);
-      const message = `${booking.passengerName} đặt ${booking.routeSelection || booking.type}, ${booking.travelDate} ${booking.departureTime || ""}. ${booking.passengerPhone}`;
-      const alert: AppNotification = {
-        id: "booking_live_" + change.doc.id,
-        title: "🔔 CÓ KHÁCH MỚI ĐẶT VÉ",
-        message,
-        type: "booking_new",
-        isRead: false,
-        timestamp: new Date().toISOString(),
-        metadata: {
-          bookingId: change.doc.id, customerName: booking.passengerName,
-          customerPhone: booking.passengerPhone, travelDate: booking.travelDate,
-          departureTime: booking.departureTime, route: booking.routeSelection,
-          seats: booking.seatNumbers, totalPrice: booking.totalPrice,
-        },
-      };
-      setOperatorBookingAlert(alert);
-      playNotificationChime();
-      sendSystemNotification(alert.title, message);
-    }, error => console.warn("Admin booking alert subscription failed:", error));
-    return unsubscribe;
-  }, [currentUser?.role]);
+    // Web Push is delivered by the server; avoid a second native notification
+    // from the legacy portal for the same booking.
+  }, [notifications,allBookings,currentUser?.role,isOperatorAuthenticated]);
+  React.useEffect(()=>{
+    if(!operatorBookingAlert)return;
+    const check=()=>{if(!isNewBookingAlertEligible(allBookings.find(b=>b.id===operatorBookingAlert.metadata?.bookingId)))setOperatorBookingAlert(null)};
+    check();const timer=window.setInterval(check,15000);return()=>window.clearInterval(timer);
+  },[operatorBookingAlert,allBookings]);
 
   // Set App Badge when notifications change
   React.useEffect(() => {
@@ -1203,7 +1172,8 @@ export default function ExistingApp({ embedded = false, portalMode = "", onNavig
 
       {isOperatorAuthenticated && (
         <NotificationCenter 
-          notifications={notifications} 
+          notifications={notifications.filter(n=>n.type!=="booking_new"||isNewBookingAlertEligible(allBookings.find(b=>b.id===n.metadata?.bookingId)))} 
+          suppressBookingPopup={true}
           onMarkAsRead={markNotificationAsRead}
           onMarkAllAsRead={markAllNotificationsAsRead}
           onDeleteNotification={deleteNotification}

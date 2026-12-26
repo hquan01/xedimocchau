@@ -1,3 +1,4 @@
+import TicketPayerReconciliation from "./TicketPayerReconciliation";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   Banknote,
@@ -80,6 +81,7 @@ export default function FinanceReconciliationManagement({
   // Adjustment / refund modal
   const [isAdjustOpen, setIsAdjustOpen] = useState(false);
   const [adjustBookingId, setAdjustBookingId] = useState("");
+  const [expectedRefundDue,setExpectedRefundDue]=useState<number|undefined>(undefined);
   const [adjustType, setAdjustType] = useState<"refund" | "adjustment">("refund");
   const [adjustMethod, setAdjustMethod] = useState<"bank_transfer" | "cash">("bank_transfer");
   const [adjustAmount, setAdjustAmount] = useState("");
@@ -183,6 +185,7 @@ export default function FinanceReconciliationManagement({
         amount: Number(adjustAmount || 0),
         transactionCode: adjustTxCode.trim() || undefined,
         notes: adjustNotes.trim(),
+        expectedRefundDue,
       });
       setIsAdjustOpen(false);
       setNotice(`Đã lưu bút toán ${TX_TYPE_LABEL[res.transaction.type]} (${res.transaction.transactionCode}). Lịch sử cũ được giữ nguyên.`);
@@ -246,6 +249,7 @@ export default function FinanceReconciliationManagement({
           <button
             type="button"
             onClick={() => {
+              setExpectedRefundDue(undefined);
               setAdjustBookingId(bookings[0]?.id || "");
               setAdjustType("refund");
               setAdjustAmount("");
@@ -287,6 +291,12 @@ export default function FinanceReconciliationManagement({
           <span>{error}</span>
         </div>
       )}
+
+      <TicketPayerReconciliation onRefresh={async()=>{await loadReport();await onRefreshAll?.()}}/>
+      {report&&<section className="bg-white border border-amber-200 rounded-2xl p-4 space-y-3" aria-label="Chờ hoàn tiền"><h3 className="font-black text-stone-900">Chờ hoàn tiền / thu thừa</h3><p className="text-xs text-stone-600">Tự tính theo giá vé mới và sổ quỹ thực nhận. Chỉ xác nhận hoàn sau khi đã trả tiền thực tế; khoản dùng tín dụng bảo lưu cần đối soát riêng.</p>
+      <strong className="block text-lg text-amber-900">{fmtMoney(collectibleBookings.reduce((sum,x)=>sum+x.ledger.overpaidAmount,0))}</strong>
+      {collectibleBookings.filter(x=>x.ledger.overpaidAmount>0).length===0&&<p className="text-xs text-stone-500">Không có vé thu thừa.</p>}
+      {collectibleBookings.filter(x=>x.ledger.overpaidAmount>0).map(({booking:b,ledger})=><div key={b.id} className="flex flex-wrap gap-2 items-center justify-between border-t pt-2"><div className="text-sm"><b>{b.ticketCode||b.id} · {b.passengerName}</b><p className="text-xs">Giá vé {fmtMoney(b.totalPrice)} · Thực nhận {fmtMoney(ledger.netCashCollected)} · Thu thừa {fmtMoney(ledger.overpaidAmount)}</p></div>{ledger.refundableCash>0?<button type="button" onClick={()=>{setExpectedRefundDue(ledger.refundableCash);setAdjustBookingId(b.id);setAdjustType("refund");setAdjustAmount(String(ledger.refundableCash));setAdjustMethod("bank_transfer");setAdjustTxCode("");setAdjustNotes("Hoàn tiền thu thừa do điều chỉnh giá vé");setIsAdjustOpen(true)}} className="rounded-xl border border-amber-300 px-3 py-2 text-xs font-bold text-amber-900">Ghi nhận đã hoàn tiền</button>:<span className="text-xs text-amber-900">Cần xử lý tín dụng bảo lưu</span>}</div>)}</section>}
 
       {/* Filters */}
       <div className="bg-white p-4 rounded-2xl border border-stone-200 flex flex-wrap gap-2.5 items-center justify-between">
@@ -794,11 +804,13 @@ export default function FinanceReconciliationManagement({
             </p>
 
             <form onSubmit={handleSubmitAdjust} className="space-y-3">
+              {expectedRefundDue!==undefined&&<p className="rounded-xl bg-amber-50 p-2 text-xs text-amber-900">Chỉ bấm lưu sau khi đã hoàn tiền cho đúng người thanh toán. Hệ thống không tự chuyển khoản ngân hàng.</p>}
               <div>
                 <label className="text-xs font-bold text-stone-700 block mb-1">Chọn vé</label>
                 <select
                   required
                   value={adjustBookingId}
+                  disabled={expectedRefundDue!==undefined}
                   onChange={(e) => setAdjustBookingId(e.target.value)}
                   className="w-full p-2.5 bg-stone-50 border border-stone-300 rounded-xl text-xs font-bold text-stone-900"
                 >
@@ -816,6 +828,7 @@ export default function FinanceReconciliationManagement({
                   <label className="text-xs font-bold text-stone-700 block mb-1">Loại bút toán</label>
                   <select
                     value={adjustType}
+                    disabled={expectedRefundDue!==undefined}
                     onChange={(e) => setAdjustType(e.target.value as any)}
                     className="w-full p-2.5 bg-stone-50 border border-stone-300 rounded-xl text-xs font-bold text-stone-900"
                   >
@@ -843,6 +856,8 @@ export default function FinanceReconciliationManagement({
                 <input
                   type="number"
                   required
+                  min={expectedRefundDue!==undefined?1:undefined}
+                  max={expectedRefundDue}
                   value={adjustAmount}
                   onChange={(e) => setAdjustAmount(e.target.value)}
                   className="w-full p-2.5 bg-stone-50 border border-stone-300 rounded-xl text-sm font-mono font-bold text-stone-900"
@@ -853,6 +868,7 @@ export default function FinanceReconciliationManagement({
                 <label className="text-xs font-bold text-stone-700 block mb-1">Mã tham chiếu (nếu có)</label>
                 <input
                   type="text"
+                  required={expectedRefundDue!==undefined&&adjustMethod==="bank_transfer"}
                   value={adjustTxCode}
                   onChange={(e) => setAdjustTxCode(e.target.value)}
                   placeholder="Để trống để tự sinh mã ADJ_..."

@@ -1,3 +1,4 @@
+import {isRecentAlertTimestamp} from "../lib/newBookingAlert";
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   AlertTriangle,
@@ -19,6 +20,7 @@ import { enableAdminWebPush, getCurrentPushEndpoint } from "../lib/webPushClient
 
 interface NotificationCenterProps {
   notifications: AppNotification[];
+  suppressBookingPopup?:boolean;
   onMarkAsRead: (id: string) => void;
   onMarkAllAsRead: () => void;
   onDeleteNotification: (id: string) => void;
@@ -29,6 +31,7 @@ interface NotificationCenterProps {
 
 export default function NotificationCenter({
   notifications,
+  suppressBookingPopup=false,
   onMarkAsRead,
   onMarkAllAsRead,
   onDeleteNotification,
@@ -43,23 +46,23 @@ export default function NotificationCenter({
   const [alertError,setAlertError]=useState("");
   const [incoming,setIncoming]=useState<AdminAlertItem|null>(null);
   const busy=useRef(false),seen=useRef<Set<string>>(new Set());
-  const first=useRef(true);
+
 
   const refreshAlerts = useCallback(async () => {
     if(busy.current)return;
     busy.current=true;setLoadingAlerts(true);
     try {
       const res=await fetchAdminAlertsApi(),rows=res.alerts||[];
-      setAlerts(rows);setAlertError("");
-      const recent=rows.filter(a=>!a.isRead&&["booking_new","payment_proof","exception_ticket"].includes(a.type)&&!seen.current.has(a.id)&&(!first.current||Date.now()-Date.parse(a.timestamp)<24*3600_000));
+      setAlerts(rows);setAlertError("");setIncoming(prev=>prev&&rows.some(a=>a.id===prev.id&&!a.isRead)&&isRecentAlertTimestamp(prev.timestamp)?prev:null);
+      const recent=rows.filter(a=>!a.isRead&&["booking_new","payment_proof","exception_ticket"].includes(a.type)&&!seen.current.has(a.id)&&isRecentAlertTimestamp(a.timestamp)&&!(suppressBookingPopup&&a.type==="booking_new"&&a.targetModule==="limousine_bookings"));
       let item:AdminAlertItem|undefined;
-      for(const a of recent){seen.current.add(a.id);let already=false;try{already=sessionStorage.getItem("qt-admin-alert:"+a.id)==="1";if(!already)sessionStorage.setItem("qt-admin-alert:"+a.id,"1");}catch{}if(!already&&!item)item=a;}
-      first.current=false;
+      for(const a of recent){seen.current.add(a.id);let already=false;try{already=localStorage.getItem("qt-admin-alert:"+a.id)==="1";if(!already)localStorage.setItem("qt-admin-alert:"+a.id,"1");}catch{}if(!already&&!item)item=a;}
+
       if(item){setIncoming(item);if(document.hidden&&"Notification" in window&&Notification.permission==="granted"&&"serviceWorker" in navigator){const notice=item;void navigator.serviceWorker.getRegistration().then(reg=>reg?.showNotification(notice.title,{body:notice.message,tag:notice.type==="booking_new"?"booking-new-"+notice.relatedId:notice.id,data:{url:"/admin?module="+encodeURIComponent(notice.targetModule||"limousine_bookings")+"&relatedId="+encodeURIComponent(notice.relatedId||"")+"&kind="+notice.type}})).catch(()=>{});}}
     }catch(e:any){setAlertError(e.message||"Không đồng bộ được thông báo.");}
     finally {busy.current=false;setLoadingAlerts(false);}
     void getCurrentPushEndpoint().then(setPushEndpoint).catch(()=>{});
-  }, []);
+  }, [suppressBookingPopup]);
 
   useEffect(() => {
     void refreshAlerts();

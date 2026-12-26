@@ -1,4 +1,5 @@
 import {createSign,createHash,randomBytes,timingSafeEqual} from "node:crypto";
+import {pageOpportunities} from "../lib/seoGrowth.ts";
 const ROOT="https://www.googleapis.com/webmasters/v3/sites/";
 const SITEMAP="https://xedimocchau.com/sitemap.xml";
 const PT="America/Los_Angeles";
@@ -42,19 +43,33 @@ async function query(token:string,site:string,startDate:string,endDate:string,di
  const r=await google(ROOT+encodeURIComponent(site)+"/searchAnalytics/query",token,{method:"POST",body:JSON.stringify({startDate,endDate,type:"web",dataState:"final",dimensions,rowLimit})});
  const data=await r.json() as GscResult;return Array.isArray(data.rows)?data.rows:[];
 }
+// Exact URL filters, not a truncated top-query report. Absence of rows is not evidence of indexing.
+export async function getLifecyclePageMetrics(url:string,loadRefresh:()=>Promise<string|null>){
+ const u=new URL(url);if(u.origin!=="https://xedimocchau.com"||!/^\/(cam-nang\/[^/]+|kham-pha\/(explore|destinations)\/[^/]+)$/.test(u.pathname)||u.search||u.hash||u.username||u.password)throw Error("invalid-page");
+ const oauth=oauthConfigured(),credential=oauth?null:credentials(),refresh=oauth?await loadRefresh():null;
+ if(!credential&&!refresh)throw Error("not-configured");
+ const token=refresh?await refreshOAuthToken(refresh):await accessToken(credential!);
+ const range=searchConsoleRange(90);
+ const r=await google(ROOT+encodeURIComponent(property())+"/searchAnalytics/query",token,{method:"POST",body:JSON.stringify({startDate:range.previousStart,endDate:range.end,type:"web",dataState:"final",dimensions:["page"],dimensionFilterGroups:[{filters:[{dimension:"page",operator:"equals",expression:url}]}],rowLimit:10})});
+ const data=await r.json() as GscResult;
+ if(data.rows!==undefined&&!Array.isArray(data.rows))throw Error("invalid-report");
+ if((data.rows||[]).some(row=>row.keys?.[0]!==url))throw Error("invalid-report");
+ return {...searchConsoleMetrics(data.rows?.[0]),start:range.previousStart,end:range.end,observed:!!data.rows?.length};
+}
 async function fetchReport(days:7|28|90,loadRefresh?:()=>Promise<string|null>){
  const range=searchConsoleRange(days),oauth=oauthConfigured();
  const credential=oauth?null:credentials();
  const refresh=oauth&&loadRefresh?await loadRefresh():null;
  if(!credential&&!refresh)return {enabled:false as const,reason:oauth?"oauth-connect-required":"not-configured",...range};
  const site=property(),token=refresh?await refreshOAuthToken(refresh):await accessToken(credential!);
- const [total,prior,keywords,oldKeywords,daily,sitemap]=await Promise.all([
+ const [total,prior,keywords,oldKeywords,daily,sitemap,pageRows]=await Promise.all([
   query(token,site,range.start,range.end,[],1),query(token,site,range.previousStart,range.previousEnd,[],1),
   query(token,site,range.start,range.end,["query"],1000),query(token,site,range.previousStart,range.previousEnd,["query"],1000),
   query(token,site,range.start,range.end,["date"],100),
-  google(ROOT+encodeURIComponent(site)+"/sitemaps/"+encodeURIComponent(SITEMAP),token).then(r=>r.json()).then(s=>({status:"submitted",lastSubmitted:s.lastSubmitted||null,lastDownloaded:s.lastDownloaded||null,errors:Number(s.errors)||0,warnings:Number(s.warnings)||0,isPending:s.isPending===true})).catch(e=>({status:e instanceof Error&&e.message==="google-not-found"?"not-found":"unavailable"}))
+  google(ROOT+encodeURIComponent(site)+"/sitemaps/"+encodeURIComponent(SITEMAP),token).then(r=>r.json()).then(s=>({status:"submitted",lastSubmitted:s.lastSubmitted||null,lastDownloaded:s.lastDownloaded||null,errors:Number(s.errors)||0,warnings:Number(s.warnings)||0,isPending:s.isPending===true})).catch(e=>({status:e instanceof Error&&e.message==="google-not-found"?"not-found":"unavailable"})),
+  query(token,site,range.start,range.end,["query","page"],1000).catch(()=>null)
  ]);
- return {enabled:true as const,property:site,...range,generatedAt:new Date().toISOString(),totals:searchConsoleMetrics(total[0]),previous:searchConsoleMetrics(prior[0]),keywords:mergeKeywordRanks(keywords,oldKeywords),daily:daily.filter(r=>r.keys?.[0]).map(r=>({day:r.keys![0],...searchConsoleMetrics(r)})),sitemap,allowSubmit:!oauth&&process.env.GSC_ALLOW_SITEMAP_SUBMIT==="true",limit:1000};
+ return {enabled:true as const,property:site,...range,generatedAt:new Date().toISOString(),totals:searchConsoleMetrics(total[0]),previous:searchConsoleMetrics(prior[0]),keywords:mergeKeywordRanks(keywords,oldKeywords),daily:daily.filter(r=>r.keys?.[0]).map(r=>({day:r.keys![0],...searchConsoleMetrics(r)})),sitemap,pageOpportunityStatus:pageRows===null?"unavailable" as const:"available" as const,pageOpportunities:pageOpportunities(pageRows||[]),allowSubmit:!oauth&&process.env.GSC_ALLOW_SITEMAP_SUBMIT==="true",limit:1000};
 }
 type Report=Awaited<ReturnType<typeof fetchReport>>;
 const cache=new Map<number,{until:number;report:Report}>(),pending=new Map<number,Promise<Report>>();

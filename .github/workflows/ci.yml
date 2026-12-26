@@ -41,7 +41,7 @@ jobs:
       - name: Site appearance regression tests
         run: node --experimental-strip-types --test tests/siteAppearance.test.mjs
       - name: SEO audit regression tests
-        run: node --experimental-strip-types --test tests/seoAudit.test.mjs
+        run: node --experimental-strip-types --test tests/seoAudit.test.mjs tests/seoGrowth.test.mjs tests/autoArticleSeo.test.mjs tests/universalSeo.test.mjs
       - name: Booking channel analytics regression tests
         run: node --experimental-strip-types --test tests/bookingChannelAnalytics.test.mjs
       - name: Booking draft regression tests
@@ -56,6 +56,8 @@ jobs:
         run: npx tsx --test tests/travelWeather.test.mjs
       - name: Smart booking, dispatch and SEO regression tests
         run: npx tsx --test tests/smartBusiness.test.mjs tests/verifiedBackup.test.mjs
+      - name: Security and cache policy regression tests
+        run: node --test tests/securityHeaders.test.mjs
       - name: TypeScript validation
         run: npm run lint
       - name: Production build

@@ -1,18 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 174" fill="none">
-<title>Minh họa xe QT Limousine qua đồi chè</title>
+<title>Minh họa xe QT Limousine chạy qua cao nguyên</title>
+<style>@keyframes drive{0%{transform:translateX(-230px)}100%{transform:translateX(250px)}}@keyframes wheels{to{transform:rotate(360deg)}}@keyframes cloud{0%,100%{transform:translateX(-5px)}50%{transform:translateX(12px)}}@keyframes road{to{stroke-dashoffset:-21}}.drive{animation:drive 8s linear infinite}.wheel{transform-box:fill-box;transform-origin:center;animation:wheels .9s linear infinite}.cloud{animation:cloud 15s ease-in-out infinite}.road{animation:road .65s linear infinite}@media(prefers-reduced-motion:reduce){.drive,.wheel,.cloud,.road{animation:none}}</style>
 <defs><clipPath id="scene"><rect width="320" height="174" rx="25"/></clipPath></defs>
 <g clip-path="url(#scene)">
 <rect width="320" height="174" rx="25" fill="#e8f6e5"/>
 <circle cx="258" cy="39" r="22" fill="#f8ce74"/>
-<g fill="#fff" opacity=".95"><path d="M24 43c-8-15 12-24 22-14 2-18 31-17 33 2 14-6 25 11 11 18H36c-7 0-12-2-12-6Z"/><path d="M180 27c-4-10 9-17 16-9 4-12 24-9 26 3 10-5 17 7 7 12h-39c-7 0-10-2-10-6Z"/></g>
+<g class="cloud" fill="#fff" opacity=".95"><path d="M24 43c-8-15 12-24 22-14 2-18 31-17 33 2 14-6 25 11 11 18H36c-7 0-12-2-12-6Z"/><path d="M180 27c-4-10 9-17 16-9 4-12 24-9 26 3 10-5 17 7 7 12h-39c-7 0-10-2-10-6Z"/></g>
 <path d="M-10 103Q56 29 132 92Q208 25 333 104V175H0Z" fill="#91bd91"/>
 <path d="M-12 125Q58 58 157 116Q226 62 332 115V176H0Z" fill="#4a956c"/>
 <path d="M-5 141Q62 92 155 140Q239 94 330 135V175H0Z" fill="#247754"/>
 <g stroke="#b8df91" stroke-width="3" opacity=".8" stroke-linecap="round"><path d="M-5 135Q65 81 139 130"/><path d="M-4 150Q70 103 144 143"/><path d="M185 128Q247 86 330 124"/><path d="M205 141Q260 106 331 140"/></g>
 <path d="M-8 161Q162 128 330 161V181H-8Z" fill="#36564b"/>
-<path d="M-7 168Q155 139 330 168" stroke="#f9e2a0" stroke-width="2" stroke-dasharray="11 10"/>
+<path d="M-7 168Q155 139 330 168" stroke="#f9e2a0" stroke-width="2" stroke-dasharray="11 10" class="road"/>
 <g transform="translate(105 77)">
-<g id="van"><ellipse cx="58" cy="69" rx="65" ry="5" fill="#163e2d" opacity=".18"/>
+<g id="van" class="drive"><ellipse cx="58" cy="69" rx="65" ry="5" fill="#163e2d" opacity=".18"/>
 <path d="M5 22Q6 7 22 7H82Q94 7 104 22L118 39V59Q118 65 109 65H6Q0 65 0 56V29Z" fill="#fffdf5" stroke="#07543e" stroke-width="3" stroke-linejoin="round"/>
 <path d="M4 44H116V58Q116 63 108 63H7Q4 63 4 58Z" fill="#07543e"/>
 <rect x="10" y="14" width="23" height="22" rx="5" fill="#bde7e4" stroke="#07543e" stroke-width="2"/><rect x="38" y="14" width="24" height="22" rx="5" fill="#bde7e4" stroke="#07543e" stroke-width="2"/>
@@ -20,6 +21,6 @@
 <circle cx="92" cy="43" r="2" fill="#07543e"/><circle cx="106" cy="43" r="2" fill="#07543e"/><path d="M94 49q5 5 10 0" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
 <rect x="110" y="47" width="7" height="5" rx="2" fill="#ffda77"/>
 <text x="33" y="56" font-size="12" font-family="system-ui,sans-serif" font-weight="800" fill="white">QT</text>
-<g fill="#21382e" stroke="#f7f3dc" stroke-width="2.6"><circle cx="23" cy="63" r="10"/><circle cx="93" cy="63" r="10"/></g><g fill="#e5d7b3"><circle cx="23" cy="63" r="3"/><circle cx="93" cy="63" r="3"/></g></g></g>
+<g fill="#21382e" stroke="#f7f3dc" stroke-width="2.6"><circle cx="23" cy="63" r="10"/><circle cx="93" cy="63" r="10"/></g><g stroke="#e5d7b3" stroke-width="1.4"><g class="wheel"><path d="M17 63h12M23 57v12M19 59l8 8M27 59l-8 8"/></g><g class="wheel"><path d="M87 63h12M93 57v12M89 59l8 8M97 59l-8 8"/></g></g></g></g>
 <g fill="#fff7e2" stroke="#6c9b6b" stroke-width="1.4"><circle cx="36" cy="131" r="4"/><circle cx="42" cy="126" r="5"/><circle cx="47" cy="132" r="4"/><circle cx="279" cy="137" r="4"/><circle cx="285" cy="131" r="5"/><circle cx="290" cy="138" r="4"/></g>
 </g></svg>

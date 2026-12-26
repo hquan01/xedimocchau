@@ -1,0 +1,8 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {selectRelatedArticles} from '../src/lib/relatedArticleSeo.ts';
+const row=(id,title,category='guide',extra={})=>({id,title,category,...extra});const slug=r=>r.slug||r.id;
+const current=row('a','Săn mây Mộc Châu: đọc dự báo');
+test('meaningful cross-category link ranks above generic same category',()=>{const actual=selectRelatedArticles(current,[row('food','Quán ăn Mộc Châu'),row('cloud','Săn mây Pa Phách','season')],slug);assert.equal(actual[0].id,'cloud');});
+test('accent normalization and specific phrases',()=>{assert.equal(selectRelatedArticles(current,[row('cloud','San may Pa Phach','season')],slug)[0].id,'cloud');});
+test('exclude current, drafts, deleted, empty titles, dangerous slug and duplicate canonical',()=>{const rows=[current,row('b','Săn mây',{},{slug:'a'}),row('c','Săn mây','guide',{isPublished:false}),row('d','Săn mây','guide',{isDeleted:true}),row('e','Săn mây','guide',{slug:'../admin'}),row('f',''),row('g','Săn mây','guide',{slug:'cloud'}),row('h','Săn mây','guide',{slug:'cloud'})];assert.deepEqual(selectRelatedArticles(current,rows,slug).map(x=>x.id),['g']);});
+test('unrelated category with only place-name overlap is excluded',()=>{assert.deepEqual(selectRelatedArticles(current,[row('b','Du lịch Mộc Châu','food')],slug),[]);});
+test('limit, deterministic ties and no input mutation',()=>{const rows=['z','b','c'].map(id=>row(id,'Săn mây'));const before=JSON.stringify(rows);assert.deepEqual(selectRelatedArticles(current,rows,slug,2).map(x=>x.id),['b','c']);assert.equal(JSON.stringify(rows),before);assert.deepEqual(selectRelatedArticles(current,rows,slug,0),[]);});

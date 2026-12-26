@@ -217,12 +217,12 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       {id:"seo_center",name:"Smart SEO Center",shortName:"Trung tâm SEO",group:"content_community",description:"Rà soát tiêu đề, mô tả, Sitemap, URL và chất lượng nội dung công khai",icon:"TrendingUp",keywords:["seo","google","sitemap","kiem tra","meta","tu khoa"]},
       {
         id: "articles_guide",
-        name: "Danh mục & Cẩm nang du lịch",
-        shortName: "Cẩm nang & SEO",
+        name: "Quản lý bài viết & Tạp chí du lịch",
+        shortName: "Quản lý bài viết",
         group: "content_community",
         description: "Bài viết chia sẻ kinh nghiệm, lịch trình mẫu và thẻ SEO",
         icon: "Newspaper",
-        keywords: ["cam nang", "bai viet", "seo", "lich trinh mau", "tin tuc"]
+        keywords: ["quan ly bai viet", "nhap bai nhap", "smart content", "tap chi", "json", "cam nang", "bai viet", "seo", "lich trinh mau", "tin tuc"]
       },
       {
         id: "community_zalo",

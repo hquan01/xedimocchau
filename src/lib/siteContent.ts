@@ -5,7 +5,7 @@ import {cachedPublic,loadPublic,rememberPublic} from './publicContentCache';
 import {fetchAdminCmsApi,saveAdminCmsApi,uploadCmsImageApi} from './bookingApi';
 
 export interface HomeTile {id:string; title:string; subtitle:string; icon:string; target:string; visible:boolean}
-export interface HeroSlide {id:string; imageUrl:string; title:string; description:string; target:string; visible:boolean; ctaLabel?:string; advertising?:boolean}
+export interface HeroSlide {id:string; imageUrl:string; title:string; description:string; target:string; visible:boolean; ctaLabel?:string; advertising?:boolean; startDate?:string; endDate?:string}
 export interface FeaturedStory {id:string; title:string; description:string; imageUrl:string; label:string; target:string; visible:boolean}
 export interface AttractionTicket {id:string; name:string; adultPrice:string; childPrice:string; note:string; sourceUrl:string; visible:boolean}
 export interface SiteContent {

@@ -1,6 +1,21 @@
 {
   "redirects": [
     {
+      "source": "/tap-chi-du-lich/",
+      "destination": "/tap-chi-du-lich",
+      "permanent": true
+    },
+    {
+      "source": "/moc-chau-hom-nay/",
+      "destination": "/moc-chau-hom-nay",
+      "permanent": true
+    },
+    {
+      "source": "/seo-info/moc-chau-hom-nay.html",
+      "destination": "/moc-chau-hom-nay",
+      "permanent": true
+    },
+    {
       "source": "/kham-pha/mua-gi/",
       "destination": "/kham-pha/mua-gi",
       "permanent": true
@@ -279,6 +294,22 @@
   ],
   "rewrites": [
     {
+      "source": "/tap-chi-du-lich",
+      "destination": "/api/map/seo-magazine"
+    },
+    {
+      "source": "/moc-chau-hom-nay",
+      "destination": "/seo-info/moc-chau-hom-nay.html"
+    },
+    {
+      "source": "/wp-content/themes/blocksy/static/bundle",
+      "destination": "/api/map/seo-not-found"
+    },
+    {
+      "source": "/wp-content/themes/blocksy/static/bundle/",
+      "destination": "/api/map/seo-not-found"
+    },
+    {
       "source": "/kham-pha/mua-gi",
       "destination": "/api/map/seo-explore/mua-gi"
     },
@@ -459,15 +490,52 @@
     {
       "path": "/api/cron/cms-migration",
       "schedule": "0 9 * * *"
+    },
+    {
+      "path": "/api/cron/auto-seo",
+      "schedule": "0 1 * * *"
     }
   ],
   "headers": [
+    {
+      "source": "/:path*",
+      "headers": [
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), payment=(self), geolocation=(self)"
+        },
+        {
+          "key": "Content-Security-Policy-Report-Only",
+          "value": "default-src 'self' https:; script-src 'self' https: 'unsafe-inline'; style-src 'self' https: 'unsafe-inline'; img-src 'self' https: data: blob:; font-src 'self' https: data:; connect-src 'self' https: wss:; frame-src 'self' https:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'"
+        }
+      ]
+    },
     {
       "source": "/admin",
       "headers": [
         {
           "key": "X-Robots-Tag",
           "value": "noindex, nofollow"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
         }
       ]
     },
@@ -477,6 +545,10 @@
         {
           "key": "X-Robots-Tag",
           "value": "noindex, nofollow"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
         }
       ]
     },
@@ -486,6 +558,10 @@
         {
           "key": "X-Robots-Tag",
           "value": "noindex, nofollow"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
         }
       ]
     },
@@ -495,8 +571,35 @@
         {
           "key": "X-Robots-Tag",
           "value": "noindex, nofollow"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store"
+        }
+      ]
+    },
+    {
+      "source": "/assets/:path*",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, max-age=0, must-revalidate"
         }
       ]
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "mocchau-v6-combined-ci-20261216": false
+    }
+  }
 }

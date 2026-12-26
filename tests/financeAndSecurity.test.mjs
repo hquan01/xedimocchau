@@ -468,6 +468,46 @@ test("2. Server Admin Auth (scrypt + 30-day cookie + epoch revocation), Finance 
     assert.equal(restoreJson.preRestoreBackup.reason, "pre_restore");
     assert.equal(restoreJson.preRestoreBackup.counts.bookings, 2);
 
+    // Admin-only payer directory, ticket edits, and single-ledger settlement.
+    const headers={"content-type":"application/json","X-Admin-Session":"1",Cookie:adminCookie1};
+    const post=(url,body)=>fetch(baseUrl+url,{method:"POST",headers,body:JSON.stringify(body)});
+    const day=new Date(Date.now()+7*3600000+9*86400000).toISOString().slice(0,10);
+    const payer={name:"CTV kiểm thử",kind:"ctv"};
+    assert.equal((await fetch(baseUrl+"/admin/ticket-payers")).status,401);
+    const createdTicket=await post("/admin/bookings/manual-create",{type:"limousine",passengerName:"Khách kiểm thử",passengerPhone:"0912345678",travelDate:day,departureTime:"09:00",routeSelection:"Hà Nội ➔ Mộc Châu",pickupPoint:"Đón thử",dropoffPoint:"Trả thử",totalPrice:300000,depositAmount:0,seatCount:1,seatNumbers:["A1"],payer});
+    assert.equal(createdTicket.status,201);
+    const ticket=(await createdTicket.json()).booking;
+    assert.equal(ticket.payer,undefined,"private payer must not be embedded in customer ticket");
+    const lookupPayers=async()=>await (await fetch(baseUrl+"/admin/ticket-payers",{headers})).json();
+    let p=await lookupPayers();assert.equal(p.rows.find(r=>r.bookingId===ticket.id).remaining,300000);assert.equal(p.partners[0].name,payer.name);
+    const edit=await post("/admin/bookings/edit-details",{bookingId:ticket.id,patch:{passengerPhone:"0987654321",pickupPoint:"Đón mới",departureTime:"10:00"},expected:{passengerPhone:"0912345678",pickupPoint:"Đón thử",departureTime:"09:00"}});
+    assert.equal(edit.status,200);const edited=(await edit.json()).booking;assert.equal(edited.ticketCode,ticket.ticketCode);assert.equal(edited.pickupPoint,"Đón mới");assert.equal(edited.departureTime,"10:00");assert.equal(edited.totalPrice,300000);
+    const stale=await post("/admin/bookings/edit-details",{bookingId:ticket.id,patch:{pickupPoint:"Không ghi đè"},expected:{pickupPoint:"Đón thử"}});assert.equal(stale.status,409);
+    const seat=(count,totalPrice,expectedCount,expectedPrice,expectedSeatNumbers,seatNumbers)=>post("/admin/bookings/edit-details",{bookingId:ticket.id,patch:{},expected:{},seatEdit:{count,totalPrice,expectedCount,expectedPrice,expectedSeatNumbers,seatNumbers}});
+    const resize=await seat(3,900000,1,300000,["A1"],["A1","A2","A3"]);assert.equal(resize.status,200);const resized=(await resize.json()).booking;assert.equal(resized.seatCount,3);assert.equal(resized.totalPrice,900000);assert.equal(resized.ticketCode,ticket.ticketCode);assert.equal(resized.depositAmount,0);assert.equal(resized.requiredDepositAmount,450000);
+    p=await lookupPayers();assert.equal(p.rows.find(r=>r.bookingId===ticket.id).remaining,900000);assert.equal(p.rows.find(r=>r.bookingId===ticket.id).seatCount,3);
+    assert.equal((await seat(2,600000,1,300000,["A1"],["A1","A2"])).status,409,"stale quantity must be rejected");
+    assert.equal((await seat(10,3000000,3,900000,["A1","A2","A3"],Array.from({length:10},(_,i)=>"A"+(i+1)))).status,409,"capacity exceeded");
+    assert.equal((await seat(2,600000,3,900000,["A1","A2","A3"],["A1","A1"])).status,409,"duplicate assigned codes");
+    const pay=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:900000,method:"cash",type:"remaining_on_boarding",notes:"Đối soát kiểm thử"});assert.equal(pay.status,201);
+    p=await lookupPayers();assert.equal(p.rows.find(r=>r.bookingId===ticket.id).remaining,0);assert.equal(p.rows.find(r=>r.bookingId===ticket.id).paid,900000);
+    const duplicate=await post("/admin/finance/record-payment",{bookingId:ticket.id,amount:900000,method:"cash",type:"remaining_on_boarding"});assert.equal(duplicate.status,400);
+    const paidResize=await seat(2,600000,3,900000,["A1","A2","A3"],["A1","A2"]);const savedResize=await paidResize.json();assert.equal(paidResize.status,200,JSON.stringify(savedResize));assert.equal(savedResize.booking.seatCount,2);assert.equal(savedResize.booking.totalPrice,600000);assert.equal(savedResize.overpaidAmount,300000);assert.equal(savedResize.remainingDue,0);
+    p=await lookupPayers();let excess=p.rows.find(r=>r.bookingId===ticket.id);assert.equal(excess.paid,900000);assert.equal(excess.remaining,0);assert.equal(excess.overpaid,300000);assert.equal(excess.refundableCash,300000);
+    const refund=()=>post("/admin/finance/adjust",{bookingId:ticket.id,type:"refund",method:"cash",amount:300000,expectedRefundDue:300000,notes:"Hoàn khoản thu thừa kiểm thử"});
+    assert.equal((await refund()).status,201);p=await lookupPayers();excess=p.rows.find(r=>r.bookingId===ticket.id);assert.equal(excess.paid,600000);assert.equal(excess.overpaid,0);assert.equal((await refund()).status,409,"duplicate refund cannot be recorded");
+
+    const oldDay=new Date(Date.now()-3*86400000).toISOString().slice(0,10);
+    await withStoreLock(store=>{
+      const fixture={...store.bookings[ticket.id],bookingChannel:"online",status:"awaiting_payment",paymentReported:false,bookingDate:new Date().toISOString(),needsManualSurchargeCheck:false};
+      store.bookings["fixture-departed"]={...fixture,id:"fixture-departed",travelDate:oldDay};
+      store.bookings["fixture-future"]={...fixture,id:"fixture-future"};
+    });
+    const alertRes=await fetch(baseUrl+"/admin/alerts",{headers});assert.equal(alertRes.status,200);
+    const alertRows=(await alertRes.json()).alerts;
+    assert.equal(alertRows.some(a=>a.type==="booking_new"&&a.relatedId==="fixture-departed"),false);
+    assert.equal(alertRows.some(a=>a.type==="booking_new"&&a.relatedId==="fixture-future"),true);
+
     // 2f. Change Admin Password -> immediately revokes old cookie!
     const changePw = await fetch(`${baseUrl}/admin/auth/change-password`, {
       method: "POST",

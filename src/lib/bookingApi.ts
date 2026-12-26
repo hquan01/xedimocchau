@@ -37,10 +37,10 @@ const GUEST_TOKENS_KEY = "xemc_guest_lookup_tokens_v1";
 export function rememberGuestLookupToken(bookingId: string, token?: string): void {
   if (!bookingId || !token) return;
   try {
-    const raw = sessionStorage.getItem(GUEST_TOKENS_KEY);
+    const raw = (localStorage.getItem(GUEST_TOKENS_KEY)||sessionStorage.getItem(GUEST_TOKENS_KEY));
     const map: Record<string, string> = raw ? JSON.parse(raw) : {};
     map[bookingId] = token;
-    sessionStorage.setItem(GUEST_TOKENS_KEY, JSON.stringify(map));
+    localStorage.setItem(GUEST_TOKENS_KEY, JSON.stringify(map));
   } catch {
     // ignore
   }
@@ -48,7 +48,7 @@ export function rememberGuestLookupToken(bookingId: string, token?: string): voi
 
 export function getGuestLookupToken(bookingId: string): string | undefined {
   try {
-    const raw = sessionStorage.getItem(GUEST_TOKENS_KEY);
+    const raw = (localStorage.getItem(GUEST_TOKENS_KEY)||sessionStorage.getItem(GUEST_TOKENS_KEY));
     const map: Record<string, string> = raw ? JSON.parse(raw) : {};
     return map[bookingId];
   } catch {
@@ -212,17 +212,24 @@ export interface CreateBookingResponse {
 
 // Keep only the pending request in memory, never in localStorage. Retrying the
 // identical payload after an ambiguous network failure reuses the same key.
-const pendingBookingCreates=new Map<string,{body:string;key:string}>();
+const pendingBookingCreates=new Map<string,{body:string;signature:string;key:string}>();
 async function retryableBookingCreate<T>(url:string,payload:unknown):Promise<T>{
  const attribution=initialMarketingAttribution||captureMarketingAttribution();
- const body=JSON.stringify(attribution?{...(payload as object),marketingAttribution:attribution}:payload);
+ const original=attribution?{...(payload as object),marketingAttribution:attribution}:payload;
+ const signature=JSON.stringify(original);
  let pending=pendingBookingCreates.get(url);
- if(!pending||pending.body!==body){
-  const bytes=new Uint8Array(32);globalThis.crypto.getRandomValues(bytes);
-  pending={body,key:Date.now()+"."+Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")};
-  pendingBookingCreates.set(url,pending);
+ if(!pending||pending.signature!==signature){
+  let contentArticleId:string|null=null;
+  try{contentArticleId=(await import("./contentAttribution.js")).browserContentArticleId();}catch{}
+  pending=pendingBookingCreates.get(url);
+  if(!pending||pending.signature!==signature){
+   const body=JSON.stringify(contentArticleId?{...(original as object),contentArticleId}:original);
+   const bytes=new Uint8Array(32);globalThis.crypto.getRandomValues(bytes);
+   pending={body,signature,key:Date.now()+"."+Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")};
+   pendingBookingCreates.set(url,pending);
+  }
  }
- const response=await apiJson<T>(url,{method:"POST",body,headers:{"Idempotency-Key":pending.key}});
+ const response=await apiJson<T>(url,{method:"POST",body:pending.body,headers:{"Idempotency-Key":pending.key}});
  if(pendingBookingCreates.get(url)===pending)pendingBookingCreates.delete(url);
  return response;
 }
@@ -277,7 +284,7 @@ export function adminCreateManualBookingApi(payload: {
   passengerName: string; passengerPhone: string; travelDate: string; departureTime: string;
   routeSelection: string; pickupPoint: string; dropoffPoint: string; totalPrice: number;
   depositAmount: number; seatCount: number; seatNumbers: string[]; charterVehicle?: string;
-  paymentMethod: "cash" | "bank_transfer"; transactionCode?: string; notes?: string;
+  paymentMethod: "cash" | "bank_transfer"; transactionCode?: string; notes?: string; payer?:TicketPayer|null;
 }): Promise<{success:boolean;booking:Booking}> {
   return apiJson("/api/admin/bookings/manual-create", {method:"POST", body:JSON.stringify(payload)}, true);
 }
@@ -428,7 +435,7 @@ export function adminSetBookingStatusApi(payload: {
 
 export function adminProcessCancelApi(payload: {
   bookingId: string;
-  action: "auto" | "refund" | "reschedule_free" | "reserve_6_months" | "forfeit";
+  action: "cancel_archive" | "auto" | "refund" | "reschedule_free" | "reserve_6_months" | "forfeit";
   newTravelDate?: string;
   newDepartureTime?: string;
   note?: string;
@@ -654,6 +661,7 @@ export function recordFinanceAdjustmentApi(payload: {
   amount: number;
   transactionCode?: string;
   adjustmentOfTransactionId?: string;
+  expectedRefundDue?: number;
   notes: string;
 }): Promise<{ success: boolean; transaction: FinancialTransaction }> {
   return apiJson(
@@ -907,6 +915,8 @@ export function adminIssueCharterApi(bookingId:string){return apiJson<{success:b
 export type CharterEditFields=Pick<Booking,"passengerName"|"pickupPoint"|"dropoffPoint"|"travelDate"|"departureTime"|"charterVehicle"|"notes">;
 export function adminManageCharterApi(payload:{bookingId:string;action:"edit"|"cancel"|"archive"|"restore";patch?:Partial<CharterEditFields>;expected?:CharterEditFields}){return apiJson<{success:boolean;booking:Booking}>("/api/admin/bookings/charter-manage",{method:"POST",body:JSON.stringify(payload)},true);}
 
+export function fetchManagedTravelAdminApi(kind:string){return apiJson<{items:any[]}>("/api/admin/travel-content?kind="+encodeURIComponent(kind),{},true);}
+export function importArticleDraftsApi(changes:unknown[],previewOnly:boolean){return apiJson<{preview?:boolean;count?:number;projectedBytes?:number;projectedStoreBytes?:number;items:any[]}>("/api/admin/travel-content",{method:"POST",body:JSON.stringify({kind:"articles",changes,createOnly:true,previewOnly})},true);}
 export function saveManagedTravelApi(kind:string,changes:unknown[]){return apiJson<{items:any[]}>("/api/admin/travel-content",{method:"POST",body:JSON.stringify({kind,changes})},true);}
 export function fetchMemberDirectoryApi(){return apiJson<{members:User[];warning?:string}>("/api/admin/members/directory",{},true);}
 
@@ -956,8 +966,9 @@ export type VerifiedBackupInfo={id:string;verified:boolean;bytes:number;sha256:s
 export function fetchVerifiedBackupsApi(){return apiJson<{snapshots:VerifiedBackupInfo[];checkedDays:string[];readOnly:boolean}>("/api/admin/verified-backups",{},true);}
 export function createVerifiedBackupApi(){return apiJson<{snapshot:VerifiedBackupInfo}>("/api/admin/verified-backups",{method:"POST",body:JSON.stringify({confirm:true})},true);}
 
-export function fetchCampaignReportApi(days:7|30|90){return apiJson<ReturnType<typeof import("./marketingAttribution").campaignSummary>>("/api/admin/marketing/campaigns?days="+days,{},true);}
+export function fetchCampaignReportApi(days:7|30|90){return apiJson<ReturnType<typeof import("./marketingAttribution").campaignSummary>&{sources:ReturnType<typeof import("./contentAttribution.js").sourceTotals>}>("/api/admin/marketing/campaigns?days="+days,{},true);}
 
+export function fetchContentPerformanceApi(days:7|30){return apiJson<ReturnType<typeof import("./contentPerformance.js").contentPerformance>&{linked:ReturnType<typeof import("./contentAttribution.js").articleBookingSummary>}>("/api/admin/analytics/content?days="+days,{},true);}
 export function fetchBusinessAnalyticsApi(days:7|30|90){return apiJson<ReturnType<typeof import("./businessAnalytics").businessAnalytics>>("/api/admin/analytics/business?days="+days,{},true);}
 
 export type SearchConsoleReport=Awaited<ReturnType<typeof import("../server/searchConsole").getSearchConsoleReport>>|{enabled:false;reason:string};
@@ -967,3 +978,14 @@ export function submitSearchConsoleSitemapApi(){return apiJson<{submitted:boolea
 export function startSearchConsoleOAuthApi(){return apiJson<{url:string}>("/api/admin/search-console/oauth/start",{method:"POST"},true);}
 
 export function fetchTrafficSnapshotApi(){return apiJson<{snapshot:import("./trafficSnapshot").TrafficSnapshot|null;reason?:string}>("/api/admin/traffic-snapshot",{},true);}
+
+export type TicketPayer={name:string;kind:"ctv"|"homestay"|"other"};
+export type TicketPayerRow={bookingId:string;payer:TicketPayer;ticketCode:string;passengerName:string;passengerPhone:string;travelDate:string;departureTime?:string;routeSelection?:string;seatCount:number;type:Booking["type"];status:string;totalPrice:number;paid:number;remaining:number;overpaid:number;refundableCash:number};
+export type EditableTicketFields=Record<"passengerName"|"passengerPhone"|"passengerEmail"|"pickupPoint"|"dropoffPoint"|"travelDate"|"departureTime"|"routeSelection"|"notes"|"operatorNotes"|"charterVehicle",string>;
+export function fetchTicketPayersApi(){return apiJson<{rows:TicketPayerRow[];partners:TicketPayer[]}>("/api/admin/ticket-payers",{},true);}
+export type TicketSeatEdit={count:number;totalPrice:number;seatNumbers:string[];expectedCount:number;expectedPrice:number;expectedSeatNumbers:string[]};
+export function adminEditTicketDetailsApi(payload:{seatEdit?:TicketSeatEdit;bookingId:string;patch:Partial<EditableTicketFields>;expected:EditableTicketFields;payer?:TicketPayer|null;expectedPayer?:TicketPayer|null}){return apiJson<{success:boolean;booking:Booking;remainingDue?:number;overpaidAmount?:number}>("/api/admin/bookings/edit-details",{method:"POST",body:JSON.stringify(payload)},true);}
+
+export type TicketAddressOverride={scope:string;name:string;hidden:boolean};
+export function fetchTicketAddressesApi(){return apiJson<{items:TicketAddressOverride[]}>("/api/admin/ticket-addresses",{},true);}
+export function saveTicketAddressApi(scope:string,name:string,previous?:string){return apiJson<{items:TicketAddressOverride[]}>("/api/admin/ticket-addresses",{method:"POST",body:JSON.stringify({scope,name,previous})},true);}

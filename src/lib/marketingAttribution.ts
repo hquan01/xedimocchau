@@ -9,13 +9,21 @@ export function normalizeMarketingAttribution(input:unknown):MarketingAttributio
 }
 const KEY="qt-campaign-session-v1";
 export function googleReferral(referrer:string){try{const u=new URL(referrer);return (u.protocol==="https:"||u.protocol==="http:")&&/^(?:www\.)?google\.(?:com|com\.vn|vn|co\.uk|co\.jp|com\.au|de|fr|ca|co\.kr|co\.in|com\.sg|co\.th)$/.test(u.hostname.toLowerCase())?{source:"google",campaign:"google-referral"}:null;}catch{return null;}}
+export function socialReferral(referrer:string):MarketingAttribution|null{
+ try{const u=new URL(referrer);if(!["https:","http:"].includes(u.protocol))return null;const host=u.hostname.toLowerCase();
+ for(const [domain,source] of [["facebook.com","facebook"],["fb.com","facebook"],["tiktok.com","tiktok"],["zalo.me","zalo"],["instagram.com","instagram"]]){
+  if(host===domain||host.endsWith("."+domain))return {source,campaign:source+"-referral"};
+ }
+ return null;
+ }catch{return null}
+}
 export function captureMarketingAttribution():MarketingAttribution|null{
  if(typeof window==="undefined")return null;
  try{
   const existing=normalizeMarketingAttribution(JSON.parse(sessionStorage.getItem(KEY)||"null"));
   if(existing)return existing;
   const params=new URLSearchParams(window.location.search);
-  const attribution=normalizeMarketingAttribution({source:params.get("utm_source"),campaign:params.get("utm_campaign")})||googleReferral(document.referrer);
+  const attribution=normalizeMarketingAttribution({source:params.get("utm_source"),campaign:params.get("utm_campaign")})||googleReferral(document.referrer)||socialReferral(document.referrer);
   if(attribution)sessionStorage.setItem(KEY,JSON.stringify(attribution));
   return attribution;
  }catch{return null;}

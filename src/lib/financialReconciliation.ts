@@ -196,6 +196,8 @@ export interface BookingLedgerBreakdown {
   netCashCollected: number;
   reservedCreditUsed: number;
   remainingDue: number;
+  overpaidAmount: number;
+  refundableCash: number;
 }
 
 /**
@@ -251,7 +253,11 @@ export function computeBookingLedgerBreakdown(
     ? Math.max(0, expectedTotal - netCashCollected - reservedCreditUsed)
     : 0;
 
+  const overpaidAmount = countsAsReceivable ? Math.max(0,netCashCollected+reservedCreditUsed-expectedTotal) : 0;
+  // A mixed cash/credit balance must be reviewed before refunding cash.
+  const refundableCash = reservedCreditUsed>0 ? 0 : Math.min(netCashCollected,overpaidAmount);
   return {
+    overpaidAmount,refundableCash,
     depositPaid,
     onBoardingPaid: onBoardingPaid + extraSurchargePaid,
     extraSurchargePaid,

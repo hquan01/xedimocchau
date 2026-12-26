@@ -1,3 +1,4 @@
+import {createTicketPng} from "../lib/manualTicketPng";
 import React, { useState, useEffect, useMemo } from "react";
 import { BlockedSeat, Booking, Seat, LimousineTrip, TourCombo, LimousineConfig, SharedCarConfig, Coupon, LocationPoint, Accommodation, Destination, GuideArticle, User as UserType, AppNotification, Driver, ZaloGroup, VehicleItem, TripOperationConfig } from "../types";
 import { Check, X, Shield, Calendar, Clock, ArrowRight, User, Phone, Tag, Trash2, ListFilter, Search, Award, Lock, Unlock, Compass, ShieldCheck, Newspaper, MapPin, Star, Edit3, DollarSign, FileText, Banknote, Calculator, CalendarDays, ArrowUpDown, Layers, Bus, TrendingUp, Car, PhoneCall, UserCheck, MessageSquare, AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
@@ -309,12 +310,12 @@ export default function OperatorPanel({
     community_zalo:"zaloCommunity"
   } as const;
   const panelTab = modulePanels[activeModuleId as keyof typeof modulePanels] ?? null;
-  const [activeContentTab, setActiveContentTab] = useState<"destinations" | "articles">("destinations");
+  const [activeContentTab, setActiveContentTab] = useState<"destinations" | "articles" | "explore">("explore");
   const [userToDelete, setUserToDelete] = useState<any>(null);
 
   const handleSelectModule = (modId: string) => {
     setActiveModuleId(modId);setFocusedService("");setFocusedCharter("");
-    if (modId === "destinations") setActiveContentTab("destinations");
+    if (modId === "destinations") setActiveContentTab("explore");
     if (modId === "articles_guide") setActiveContentTab("articles");
     // Each selection begins at the heading of its own workspace.
     workspaceRef.current?.scrollTo({top:0,behavior:"auto"});
@@ -328,6 +329,7 @@ export default function OperatorPanel({
 
   // Booking filtering states
   const [searchTerm, setSearchTerm] = useState("");
+  const [globalTicketQuery,setGlobalTicketQuery]=useState("");
   const [focusedTrip,setFocusedTrip]=useState<{date:string;time:string;route:string;type?:string}|null>(null);
   const [pendingOnly,setPendingOnly]=useState(false);
   const [focusNotice,setFocusNotice]=useState("");
@@ -625,12 +627,12 @@ export default function OperatorPanel({
   const resetFocus=()=>{setFocusedTrip(null);setPendingOnly(false);setFocusNotice("");setSearchTerm("");setDateFilter("");setTypeFilter("all");setStatusFilter("all");};
   // Filtered booking lists
   const filteredBookings = scopedBookings.filter((bk) => {
-    const sTerm = searchTerm.toLowerCase();
+    const sTerm = searchTerm.trim().toLowerCase();
     const matchesSearch =
       (bk.passengerName || "").toLowerCase().includes(sTerm) ||
       (bk.passengerPhone || "").includes(sTerm) ||
       (bk.seatNumbers && bk.seatNumbers.join(", ").toLowerCase().includes(sTerm)) ||
-      ((bk.ticketCode || "").toLowerCase().includes(sTerm)) ||
+      ((bk.ticketCode || "").toLowerCase().replace(/\s/g,"").includes(sTerm.replace(/^#/,"").replace(/\s/g,""))) ||
       ((bk.id || "").toLowerCase().includes(sTerm)) ||
       ((bk.driverName || "").toLowerCase().includes(sTerm)) ||
       ((bk.driverPhone || "").includes(sTerm)) ||
@@ -847,7 +849,15 @@ export default function OperatorPanel({
   };
   const handleDeleteBooking=(bookingId:string)=>void archiveBookings([bookingId],ticketScope==="trash"?"restore":"archive");
   const handleBulkDeleteBookings=()=>void archiveBookings(selectedBookingIds,ticketScope==="trash"?"restore":"archive");
-  const archiveControl=(bk:Booking)=>archiveEligible(bk)?<><button type="button" disabled={archiveBusy} onClick={()=>handleDeleteBooking(bk.id)} className={"min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 "+(ticketScope==="trash"?"bg-emerald-50 border-emerald-200 text-emerald-900":"bg-red-50 border-red-200 text-red-700")}>{ticketScope==="trash"?<Check className="w-4 h-4"/>:<Trash2 className="w-4 h-4"/>}{ticketScope==="trash"?"Khôi phục":"Xóa vé"}</button>{ticketScope!=="trash"&&closedTicket(bk)&&!archivedTicket(bk)&&<button type="button" disabled={archiveBusy} onClick={()=>setHistoryEdit(bk)} className="min-h-[38px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 text-xs font-bold flex items-center gap-1.5"><Edit3 className="w-4 h-4"/>Chỉnh sửa vé</button>}</>:null;
+  const cancelAndArchive=async(bk:Booking)=>{
+    if(archiveBusy)return;
+    if(!window.confirm("Hủy vé "+(bk.ticketCode||bk.id)+" và chuyển vào thùng rác? Ghế sẽ được giải phóng; tiền cọc không tự hoàn hoặc bảo lưu, cần đối soát riêng."))return;
+    setArchiveBusy(true);setArchiveMessage("");
+    try{const result=await adminProcessCancelApi({bookingId:bk.id,action:"cancel_archive"});setArchiveOverrides(prev=>({...prev,[bk.id]:result.booking.adminArchivedAt??null}));setArchiveMessage("Đã hủy vé và chuyển vào thùng rác.");await onRefreshServerState();}
+    catch(err){alert((err as Error)?.message||"Không hủy được vé.");}finally{setArchiveBusy(false);}
+  };
+  const exportTicketAgain=async(bk:Booking)=>{try{const url=await createTicketPng(bk);const a=document.createElement("a");a.href=url;a.download="Phieu-ve-"+bk.ticketCode+".png";document.body.appendChild(a);a.click();a.remove();}catch{window.alert("Không xuất được ảnh vé. Vui lòng thử lại.");}};
+  const archiveControl=(bk:Booking)=><>{!!bk.ticketCode&&bk.type!=="combo"&&<button type="button" onClick={()=>void exportTicketAgain(bk)} className="min-h-[38px] px-3 rounded-xl border border-emerald-200 bg-white text-emerald-900 text-xs font-bold">Tải lại ảnh vé (PNG)</button>}{archiveEligible(bk)&&<><button type="button" disabled={archiveBusy} onClick={()=>handleDeleteBooking(bk.id)} className={"min-h-[38px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 disabled:opacity-50 "+(ticketScope==="trash"?"bg-emerald-50 border-emerald-200 text-emerald-900":"bg-red-50 border-red-200 text-red-700")}>{ticketScope==="trash"?<Check className="w-4 h-4"/>:<Trash2 className="w-4 h-4"/>}{ticketScope==="trash"?"Khôi phục":"Xóa vé"}</button></>}{ticketScope!=="trash"&&!!bk.ticketCode&&bk.type!=="combo"&&!archivedTicket(bk)&&<button type="button" disabled={archiveBusy} onClick={()=>setHistoryEdit(bk)} className="min-h-[38px] px-3 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-900 text-xs font-bold flex items-center gap-1.5"><Edit3 className="w-4 h-4"/>Chỉnh sửa vé</button>}</>;
 
   // Toggle seat blocking:
   const getBlockedItemForSeat = (seatId: string) => {
@@ -1148,7 +1158,8 @@ export default function OperatorPanel({
         />
 
         <main className="p-3 sm:p-6 lg:p-8 pb-[calc(10rem+env(safe-area-inset-bottom,0px))] sm:pb-[calc(10rem+env(safe-area-inset-bottom,0px))] xl:pb-8 shrink-0 max-w-7xl w-full mx-auto space-y-6">
-          <AdminQuickAccess active={activeModuleId} onSelect={handleSelectModule}/>
+          <section className="rounded-2xl border border-emerald-100 bg-white p-3 space-y-3" aria-label="Tìm vé toàn hệ thống"><h2 className="font-black text-emerald-950">Tìm vé nhanh</h2><label className="flex items-center gap-2 rounded-xl border px-3"><Search size={19}/><input type="search" aria-label="Tìm tên khách, số điện thoại hoặc mã vé" value={globalTicketQuery} onChange={e=>setGlobalTicketQuery(e.target.value)} placeholder="Tên khách, SĐT, mã vé..." className="w-full min-w-0 min-h-[48px] text-base outline-none"/></label>{globalTicketQuery.trim()&&(()=>{const q=globalTicketQuery.trim().toLowerCase();const digits=q.replace(/\D/g,"");const found=bookings.filter(b=>[b.ticketCode,b.charterRequestCode,b.id,b.passengerName,b.passengerPhone].some(v=>String(v||"").toLowerCase().includes(q))||(digits.length>=4&&/^[+\d\s.()-]+$/.test(q)&&String(b.passengerPhone||"").replace(/\D/g,"").includes(digits)));return <div className="space-y-2"><p className="text-xs text-stone-600">{found.length} kết quả{found.length>20?" · Hiển thị 20 vé đầu, nhập thêm để thu hẹp":""}</p>{found.slice(0,20).map(b=><button type="button" key={b.id} onClick={()=>{openBooking(b.id);setGlobalTicketQuery("");}} className="w-full text-left rounded-xl border p-3 min-h-[48px]"><b>{b.ticketCode||b.charterRequestCode||b.id} · {b.passengerName}</b><p className="text-xs">{b.passengerPhone} · {b.travelDate} {b.departureTime} · {getBookingStatusMeta(b.status,b.paymentReported).shortLabel}{archivedTicket(b)?" · Thùng rác":""}</p></button>)}</div>})()}<div className="grid grid-cols-2 sm:grid-cols-4 gap-2"><button type="button" onClick={()=>{handleSelectModule("limousine_bookings");setBookingsSubView("daily");}} className="rounded-xl bg-emerald-900 text-white p-3 min-h-[48px] font-bold text-sm">Lịch xe / Tạo vé</button><button type="button" onClick={()=>{resetFocus();setActiveModuleId("limousine_bookings");setBookingsSubView("legacy_list");setTicketScope("all");}} className="rounded-xl border p-3 min-h-[48px] font-bold text-sm">Tất cả vé</button><button type="button" onClick={()=>openPending()} className="rounded-xl border p-3 min-h-[48px] font-bold text-sm">Chờ xử lý ({pendingBookingsCount})</button><button type="button" onClick={()=>{handleSelectModule("limousine_bookings");setBookingsSubView("operations");}} className="rounded-xl border p-3 min-h-[48px] font-bold text-sm">Điều phối / Đối soát</button></div></section><details className="rounded-xl border bg-white p-2"><summary className="cursor-pointer p-2 text-sm font-bold text-emerald-900">Các chức năng quản trị khác</summary><AdminQuickAccess active={activeModuleId} onSelect={handleSelectModule}/></details>
+          <button type="button" onClick={()=>handleSelectModule("destinations")} className="w-full flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-3 text-left min-h-[48px]"><Compass size={22} className="shrink-0 text-emerald-800"/><span className="flex-1"><strong className="block text-sm text-emerald-950">Quản lý Khám phá</strong><span className="text-xs text-stone-600">Thêm nhà hàng, điểm chơi, nơi ở, dịch vụ, combo, đặc sản</span></span><ArrowRight size={18}/></button>
           {/* Sub Navigation banner on mobile for quick feedback */}
           <div className="md:hidden flex items-center justify-between bg-white px-4 py-2.5 rounded-2xl border border-stone-200 shadow-2xs">
             <span className="text-xs font-bold text-stone-600 truncate">
@@ -1427,8 +1438,8 @@ export default function OperatorPanel({
             </span>
           </div>
 
-          {bookingsSubView==="daily"?<><SmartDispatchSummary bookings={bookings.filter(b=>!archivedTicket(b))} today={today} now={clockNow} onOpen={openBooking} onPending={()=>openPending()}/><DailyDispatchBoard bookings={bookings.filter(b=>!archivedTicket(b))} today={today} now={clockNow} onOpen={openBooking} onRefresh={onRefreshServerState}/><AdminManualBookingForm onCreated={onRefreshServerState}/><DailyWorkPanel onOpenWork={openWork}/><button type="button" onClick={()=>handleSelectModule("charter_quotes")} className="min-h-[44px] px-4 rounded-xl border text-sm font-bold text-emerald-900">Yêu cầu báo giá bao xe chưa phát hành vé →</button></>:<>
-          <AdminManualBookingForm onCreated={onRefreshServerState} />
+          {bookingsSubView==="daily"?<><SmartDispatchSummary bookings={bookings.filter(b=>!archivedTicket(b))} today={today} now={clockNow} onOpen={openBooking} onPending={()=>openPending()}/><DailyDispatchBoard bookings={bookings.filter(b=>!archivedTicket(b))} today={today} now={clockNow} onOpen={openBooking} onRefresh={onRefreshServerState}/><AdminManualBookingForm onCreated={onRefreshServerState} bookings={bookings} locations={locations} limousineConfig={limousineConfig} sharedCarConfig={sharedCarConfig}/><DailyWorkPanel onOpenWork={openWork}/><button type="button" onClick={()=>handleSelectModule("charter_quotes")} className="min-h-[44px] px-4 rounded-xl border text-sm font-bold text-emerald-900">Yêu cầu báo giá bao xe chưa phát hành vé →</button></>:<>
+          <AdminManualBookingForm onCreated={onRefreshServerState} bookings={bookings} locations={locations} limousineConfig={limousineConfig} sharedCarConfig={sharedCarConfig}/>
           <div className="flex flex-wrap items-center gap-2 bg-white rounded-2xl border p-3">
             {([{id:"upcoming",label:"Đơn mới & chưa đi",count:bookings.filter(b=>isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"all",label:"Tất cả vé",count:bookings.filter(b=>!isQuoteRequest(b)&&!archivedTicket(b)).length},{id:"history",label:"Lịch sử",count:bookings.filter(b=>!isQuoteRequest(b)&&!isUpcomingTicket(b)&&!archivedTicket(b)).length},{id:"trash",label:"Thùng rác",count:bookings.filter(b=>!isQuoteRequest(b)&&archivedTicket(b)).length}] as const).map(t=><button key={t.id} type="button" onClick={()=>{resetFocus();setTicketScope(t.id);setBookingsSubView("legacy_list");}} className={`min-h-[42px] px-3 rounded-xl font-bold text-xs ${ticketScope===t.id?"bg-emerald-800 text-white":"bg-stone-100"}`}>{t.label} ({t.count})</button>)}
             <span className="w-full text-xs text-stone-500">{ticketScope==="trash"?"Vé đã xóa khỏi danh sách quản trị. Có thể khôi phục; doanh thu và lịch sử khách hàng được giữ nguyên.":"Có thể chỉnh sửa hoặc xóa vé hoàn thành, không đến, đã hủy. Vé chưa đi và chờ đối soát được bảo vệ."}</span>
@@ -1462,7 +1473,7 @@ export default function OperatorPanel({
                 type="text"
                 placeholder="Tìm tên, SĐT, ghế ngồi, mã vé..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => {setSearchTerm(e.target.value);if(e.target.value.trim()){setTicketScope("all");setTypeFilter("all");setStatusFilter("all");setDateFilter("");setFocusedTrip(null);setPendingOnly(false);}}}
                 className="w-full pl-9 pr-4 py-2 bg-white border border-stone-200 rounded-xl text-xs font-semibold text-stone-800 placeholder-stone-400 focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -2197,7 +2208,7 @@ export default function OperatorPanel({
                                                 Không đến
                                               </button>
                                               <button
-                                                onClick={() => setBookingsSubView("operations")}
+                                                disabled={archiveBusy} onClick={() => void cancelAndArchive(bk)}
                                                 className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-red-600 hover:border-red-200 text-[10px] cursor-pointer"
                                                 title="Xử lý hủy/bảo lưu theo chính sách"
                                               >
@@ -2503,7 +2514,7 @@ export default function OperatorPanel({
                                         Không đến
                                       </button>
                                       <button
-                                        onClick={() => setBookingsSubView("operations")}
+                                        disabled={archiveBusy} onClick={() => void cancelAndArchive(bk)}
                                         className="px-2 py-1 border border-stone-200 text-stone-500 rounded-md hover:text-red-600 hover:border-red-200 text-[10px] cursor-pointer"
                                         title="Xử lý hủy/bảo lưu"
                                       >
@@ -3548,18 +3559,19 @@ export default function OperatorPanel({
           />
         </div>
       )}
-      {panelTab === "content" && (
+      {activeModuleId === "articles_guide" && <section id="article_manager_section" className="rounded-2xl border bg-white p-3 sm:p-5 space-y-3"><h2 className="font-black text-xl text-emerald-950">Quản lý bài viết</h2><p className="text-xs text-stone-600">Tạp chí du lịch · Biên tập, nhập JSON và kiểm duyệt trước khi xuất bản.</p><ManagedTravelStudio key="articles-direct" initial="articles" articlesOnly/></section>}
+      {panelTab === "content" && activeModuleId !== "articles_guide" && (
         <div className="bg-white rounded-3xl border border-stone-200 shadow-sm overflow-hidden" id="content_manager_section">
           <div className="flex border-b border-stone-100 bg-stone-50/50">
             <button
-              onClick={() => setActiveContentTab("destinations")}
+              onClick={() => setActiveContentTab("explore")}
               className={`flex-1 py-4 flex items-center justify-center gap-2 text-xs font-black uppercase tracking-widest transition-all cursor-pointer ${
-                activeContentTab === "destinations"
+                activeContentTab === "explore"
                   ? "bg-white text-emerald-800 border-b-2 border-emerald-600 shadow-sm"
                   : "text-stone-400 hover:text-stone-600"
               }`}
             >
-              <MapPin className={`w-4 h-4 ${activeContentTab === "destinations" ? "text-emerald-600" : "text-stone-300"}`} />
+              <MapPin className={`w-4 h-4 ${activeContentTab === "explore" ? "text-emerald-600" : "text-stone-300"}`} />
               Khám phá Mộc Châu
             </button>
             <button
@@ -3576,7 +3588,7 @@ export default function OperatorPanel({
           </div>
 
           <div className="p-6 sm:p-8">
-            <ManagedTravelStudio key={activeContentTab} initial={activeContentTab}/>
+            <ManagedTravelStudio key={activeContentTab} initial={activeContentTab} onTrust={()=>handleSelectModule("trust_management")}/>
           </div>
         </div>
       )}
@@ -3967,7 +3979,7 @@ export default function OperatorPanel({
           </div>
         </div>
       )}
-      {historyEdit&&<HistoryBookingEditor key={historyEdit.id} booking={historyEdit} onClose={()=>setHistoryEdit(null)} onSaved={async()=>{setArchiveMessage("Đã lưu thay đổi vé cũ.");await onRefreshServerState()}}/>}
+      {historyEdit&&<HistoryBookingEditor key={historyEdit.id} booking={historyEdit} bookings={bookings} onClose={()=>setHistoryEdit(null)} onSaved={async(_,balance)=>{setArchiveMessage(balance?.overpaidAmount?"Đã lưu vé. Thu thừa "+balance.overpaidAmount.toLocaleString("vi-VN")+"đ; đã chuyển sang mục Tài chính → Chờ hoàn tiền.":"Đã lưu thay đổi vé.");await onRefreshServerState()}}/>}
     </div>
   );
 }

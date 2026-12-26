@@ -1,3 +1,4 @@
+import {isNewBookingAlertEligible} from "../lib/newBookingAlert";
 import { useRef, useState, useEffect, useCallback } from "react";
 import { collection, doc, onSnapshot, setDoc, query, where } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
@@ -555,11 +556,10 @@ export function useFirebaseSync() {
           applyAdminServerState(state);
           const next = new Map((state.bookings || []).map(b => [b.id, b.status]));
           if (seen) {
-            const incoming = (state.bookings || []).find(b => !seen!.has(b.id) || (seen!.get(b.id) !== b.status && b.status === "pending_admin_confirmation"));
+            const incoming = (state.bookings || []).find(b => !seen!.has(b.id) && isNewBookingAlertEligible(b));
             if (incoming) {
-              const notice: AppNotification = { id: "server-booking-" + incoming.id + "-" + incoming.status, title: incoming.paymentReported ? "Khách báo đã chuyển cọc" : "Có khách đặt xe mới", message: `${incoming.ticketCode || incoming.id} · ${incoming.travelDate} ${incoming.departureTime || ""} · ${incoming.passengerName} · ${incoming.seatCount || 1} ghế`, timestamp: new Date().toISOString(), type: "booking_new", isRead: false, deviceId: getDeviceId(), metadata: { bookingId: incoming.id, travelDate: incoming.travelDate, departureTime: incoming.departureTime, customerName: incoming.passengerName, totalPrice: incoming.totalPrice } };
+              const notice: AppNotification = { id: "server-booking-" + incoming.id, title: "🔔 CÓ KHÁCH MỚI ĐẶT VÉ", message: `${incoming.ticketCode || incoming.id} · ${incoming.travelDate} ${incoming.departureTime || ""} · ${incoming.passengerName} · ${incoming.seatCount || 1} ghế`, timestamp: incoming.bookingDate, type: "booking_new", isRead: false, deviceId: getDeviceId(), metadata: { bookingId: incoming.id, travelDate: incoming.travelDate, departureTime: incoming.departureTime, customerName: incoming.passengerName, customerPhone:incoming.passengerPhone,seats:[(incoming.seatCount||1)+" chỗ"],totalPrice: incoming.totalPrice } };
               setNotifications(prev => [notice, ...prev.filter(n => n.id !== notice.id)].slice(0, 50));
-              if ("Notification" in window && Notification.permission === "granted") { try { new Notification(notice.title, {body: notice.message}); } catch {} }
             }
           }
           seen = next;
