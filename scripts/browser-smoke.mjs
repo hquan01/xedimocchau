@@ -52,19 +52,19 @@ try{
    const chunks=[];page.on("request",r=>{if(r.url().includes("/assets/"))chunks.push(r.url())});
    try{
     await page.goto(origin+"/",{waitUntil:"domcontentloaded"});
-    await page.getByRole("heading",{name:"Đặt xe Hà Nội – Mộc Châu"}).waitFor({timeout:20000});
+    await page.getByRole("region",{name:"Đặt xe Hà Nội – Mộc Châu"}).getByRole("heading",{name:"Hà Nội ⇄ Mộc Châu",exact:true}).waitFor({timeout:20000});
     assert.ok(!chunks.some(url=>/ExistingApp-|OperatorPanel-/.test(url)),"admin portal loaded on home");
-    const intro=page.getByRole("region",{name:"Chào mừng đến Mộc Châu"});
+    const intro=page.getByRole("region",{name:"Thông tin nổi bật"});
     await intro.getByRole("heading",{name:/Đặt QT Limousine.*An tâm lên xe.*thảnh thơi khám phá/}).waitFor();
     const pause=intro.getByRole("button",{name:"Tạm dừng banner",exact:true});
     await pause.waitFor();
     const card=page.locator("#home-booking-card"),before=await card.boundingBox();
     const artwork=await intro.locator("[data-premium-banner]").boundingBox(),strip=await intro.locator("[data-slogan-strip]").boundingBox(),slogan=await intro.getByRole("heading",{name:/Đặt QT Limousine.*An tâm lên xe/}).boundingBox();
     const controls=await intro.locator("[data-banner-controls]").boundingBox();
-    assert.ok(before.y>=artwork.y+artwork.height,"booking card covers artwork");
-    assert.ok(before.y<strip.y+strip.height,"booking panel should overlap strip bottom");
-    assert.ok(before.y>=slogan.y+slogan.height,"booking card obscures slogan");
-    assert.ok(before.y>=controls.y+controls.height,"booking card covers pause");
+    assert.ok(before.y+before.height<=artwork.y,"booking-first layout must not overlap artwork");
+    assert.ok(artwork.y+artwork.height<=strip.y+1,"banner artwork overlaps slogan strip");
+    assert.ok(slogan.y>=strip.y&&slogan.y+slogan.height<=strip.y+strip.height,"slogan outside strip");
+    assert.ok(controls.y>=strip.y&&controls.y+controls.height<=strip.y+strip.height,"pause control outside strip");
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"page overflows viewport");
     assert.equal(await intro.locator('[aria-label="Vị trí banner"]').count(),0);
     assert.equal(await intro.getByRole("button",{name:"Banner sau",exact:true}).count(),0);
@@ -96,7 +96,7 @@ try{
     assert.equal(await quick.getByRole("link",{name:"Tạp chí du lịch →"}).getAttribute("href"),"/tap-chi-du-lich");
     for(const name of ["Ăn gì?","Chơi gì?","Ở đâu?","Đi bằng gì?","Mua gì?","Tra cứu vé","Bản đồ","Lịch trình","Thời tiết","Cẩm nang","Cộng đồng","Check uy tín"])assert.equal(await quick.getByRole("button",{name,exact:true}).count(),1);
     assert.equal(await page.getByRole("region",{name:"Tạp chí du lịch",exact:true}).count(),0);
-    assert.equal(await intro.locator("#home-booking-card").count(),1,"booking must be inside the hero");
+    assert.equal(await page.getByRole("region",{name:"Đặt xe Hà Nội – Mộc Châu"}).locator("#home-booking-card").count(),1,"booking must be in the dedicated booking-first section");
     assert.ok(!chunks.some(url=>/GuideLibrary-/.test(url)),"home eagerly loaded article feed");
     assert.ok(!requests.some(r=>r.path==="/api/map/content"),"home eagerly fetched catalogs");
     assert.ok(await quick.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+1),"navigation overflows viewport");
@@ -138,7 +138,7 @@ try{
    // Local fixture only: no production CMS changes or external browsing.
    await ctx.route("**/api/public-content/site",route=>route.fulfill({status:200,json:{content:{heroTitle:"Banner đặt xe kiểm thử",heroTarget:"booking",heroImageUrl:"/mocchau-hero-v5.jpg",heroVisible:true,heroSlides:[{id:"article-test",title:"Banner bài viết kiểm thử",imageUrl:"/mocchau-flower-v5.jpg",description:"",target:"article:guide-4",visible:true},{id:"external-test",title:"Banner liên kết kiểm thử",imageUrl:"/mocchau-tea-v5.jpg",description:"",target:"https://example.com/banner-test",visible:true}]}}}));
    await page.goto(origin+"/",{waitUntil:"domcontentloaded"});
-   const hero=page.getByRole("region",{name:"Chào mừng đến Mộc Châu"});
+   const hero=page.getByRole("region",{name:"Thông tin nổi bật"});
    await hero.locator('[data-banner-link][data-banner-target="booking"]').click();
    await page.locator("#booking-form").waitFor();
    await page.getByRole("button",{name:"Trang chủ",exact:true}).last().click();
@@ -323,7 +323,7 @@ try{
    assert.ok(await destinations.locator("article").count()<=6,"default destination preview exceeds six cards");
    const card=service.locator("article").first(),details=card.locator("details");
    assert.equal(await details.getAttribute("open"),null);
-   assert.ok(await card.locator("p.line-clamp-2").count()===1);
+   const summary=card.locator("p.line-clamp-3");assert.equal(await summary.count(),1);assert.equal(await summary.evaluate(el=>getComputedStyle(el).webkitLineClamp),"3");
    await details.locator("summary").click();
    assert.equal(await details.evaluate(el=>el.open),true);
    await card.getByRole("button",{name:"Hỏi đặt dịch vụ"}).waitFor();
@@ -362,6 +362,34 @@ try{
    assert.ok(!requests.some(r=>r.method==="POST"&&r.path.startsWith("/api/bookings/")));
    assert.deepEqual(errors,[]);
   }finally{await ctx.close()}
+ });
+
+ await scenario("CTV payment dialog: isolated partial payment, API failure and full settlement",async()=>{
+  const {createServer}=await import("vite"),entry="/__payer_fixture.tsx";
+  const vite=await createServer({configFile:false,plugins:[{name:"payer-fixture",resolveId(id){if(id===entry)return id},load(id){if(id===entry)return 'import React from "react";import {createRoot} from "react-dom/client";import Panel from "/src/components/operator/TicketPayerReconciliation.tsx";createRoot(document.getElementById("root")).render(React.createElement(Panel));'}}],server:{host:"127.0.0.1",port:0},logLevel:"error"});
+  await vite.listen();const local="http://127.0.0.1:"+vite.httpServer.address().port;
+  try{for(const viewport of [{width:390,height:844},{width:1440,height:900}]){
+   const ctx=await browser.newContext({viewport,serviceWorkers:"block"}),payer={name:"Đối tác kiểm thử",kind:"homestay"};
+   let row={bookingId:"fixture-payment",payer,ticketCode:"TEST-PAYMENT",passengerName:"Khách kiểm thử",passengerPhone:"0000000000",travelDate:"2026-12-24",departureTime:"09:00",routeSelection:"HN_MC",seatCount:1,type:"limousine",status:"completed",totalPrice:300000,paid:0,remaining:300000,overpaid:0,refundableCash:0},posts=0,fail=true;
+   try{
+    await ctx.route("**/*",async route=>{const u=new URL(route.request().url());if(u.origin!==local)return route.abort();
+     if(u.pathname==="/__payer_fixture")return route.fulfill({contentType:"text/html",body:'<!doctype html><html><body><div id="root"></div><script type="module">import "/__payer_fixture.tsx";</script></body></html>'});
+     if(u.pathname==="/api/admin/ticket-payers")return route.fulfill({json:{rows:[row],partners:[payer]}});
+     if(u.pathname==="/api/admin/finance/record-payment"){posts++;const body=route.request().postDataJSON();assert.equal(body.bookingId,row.bookingId);assert.equal(body.type,"remaining_on_boarding");assert.equal(body.method,"cash");if(fail)return route.fulfill({status:409,json:{error:"fixture payment conflict"}});assert.ok(body.amount>0&&body.amount<=row.remaining);row={...row,paid:row.paid+body.amount,remaining:row.remaining-body.amount};return route.fulfill({status:201,json:{success:true,transaction:{amount:body.amount},booking:{id:row.bookingId}}});}
+     if(u.pathname.startsWith("/api/"))return route.fulfill({status:403,json:{error:"isolated fixture"}});
+     return route.continue();
+    });
+    const page=await ctx.newPage(),errors=[];page.on("pageerror",e=>errors.push(e.message));
+    await page.goto(local+"/__payer_fixture");
+    const open=page.getByRole("button",{name:"Xác nhận thanh toán",exact:true});await open.click();
+    const dialog=page.getByRole("dialog",{name:"Xác nhận thanh toán"});await dialog.waitFor();
+    assert.equal(await dialog.evaluate(el=>el.open&&el.matches(":modal")),true);assert.equal(posts,0);
+    await dialog.getByLabel("Hình thức").selectOption("cash");await dialog.getByLabel("Số tiền thực nhận").fill("100000");
+    await dialog.getByRole("button",{name:"Xác nhận đã nhận tiền"}).click();await dialog.getByRole("alert").getByText(/fixture payment conflict/).waitFor();assert.equal(row.paid,0);
+    fail=false;await dialog.getByRole("button",{name:"Xác nhận đã nhận tiền"}).click();await dialog.waitFor({state:"detached"});await page.getByText("Còn: 200.000đ",{exact:true}).waitFor();
+    await open.click();await dialog.waitFor();await dialog.getByLabel("Hình thức").selectOption("cash");assert.equal(await dialog.getByLabel("Số tiền thực nhận").inputValue(),"200000");await dialog.getByRole("button",{name:"Xác nhận đã nhận tiền"}).click();await dialog.waitFor({state:"detached"});await page.getByText("✓ Đã thanh toán",{exact:true}).waitFor();assert.equal(posts,3);assert.equal(row.remaining,0);assert.deepEqual(errors,[]);
+   }finally{await ctx.close();}
+  }}finally{await vite.close();}
  });
 
  await scenario("Auto SEO admin controls: toggle, refresh, conflict and read failure on desktop and mobile",async()=>{
