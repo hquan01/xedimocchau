@@ -430,39 +430,54 @@ async function githubStoreRequest(method: "GET" | "PUT", body?: unknown) {
       "Content-Type": "application/json",
       "User-Agent": "QT-Limousine-Booking-Engine",
     },
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(method === "GET" ? 20000 : 12000),
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
   return { response, cfg };
 }
 
+// Cache only immutable, verified ciphertext; metadata and write locks are always refreshed.
+let bookingBlobCache: {repo:string;sha:string;bytes:Buffer} | undefined;
 async function decodeGitHubBookingFile(file: { content?: string; sha?: string; size?: number; encoding?: string; type?: string }, cfg: {repo:string;token:string}): Promise<{bytes:Buffer;sha:string}> {
   if (file.type !== 'file' || !file.sha || !/^[a-f0-9]{40}$/i.test(file.sha)) throw new Error('Kho dữ liệu đặt vé thiếu mã phiên bản hợp lệ.');
   let bytes: Buffer;
   if (file.encoding === 'base64' && file.content) {
     bytes = Buffer.from(file.content, 'base64');
+  } else if (bookingBlobCache?.repo === cfg.repo && bookingBlobCache.sha === file.sha) {
+    bytes = bookingBlobCache.bytes;
   } else {
     // Fetch the immutable blob, not the mutable branch, to preserve the optimistic write lock.
     const blob = await fetch(`https://api.github.com/repos/${cfg.repo}/git/blobs/${file.sha}`, {
       headers: { Authorization: `Bearer ${cfg.token}`, Accept: 'application/vnd.github.raw+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'QT-Limousine-Booking-Engine' },
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(20000),
     });
-    if (!blob.ok) throw new Error(`Không đọc được dữ liệu đặt vé (GitHub ${blob.status}).`);
+    if (!blob.ok) throw Object.assign(new Error(`Không đọc được dữ liệu đặt vé (GitHub ${blob.status}).`),{githubStatus:blob.status});
     bytes = Buffer.from(await blob.arrayBuffer());
   }
   if (!bytes.length || (typeof file.size === 'number' && bytes.length !== file.size) || createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex') !== file.sha.toLowerCase()) {
     throw new Error('Kho dữ liệu đặt vé không khớp phiên bản hoặc nội dung bị thiếu.');
   }
+  bookingBlobCache = {repo:cfg.repo,sha:file.sha,bytes};
   return { bytes, sha: file.sha };
 }
 
-async function readEncryptedGitHubStore(): Promise<{ store: BookingEngineStore; sha?: string }> {
+async function readEncryptedGitHubStoreOnce(): Promise<{ store: BookingEngineStore; sha?: string }> {
   const { response, cfg } = await githubStoreRequest('GET');
   // Never initialize an empty production store on a missing/inaccessible data file.
-  if (!response.ok) throw new Error(`Không đọc được kho dữ liệu đặt vé (GitHub ${response.status}).`);
+  if (!response.ok) throw Object.assign(new Error(`Không đọc được kho dữ liệu đặt vé (GitHub ${response.status}).`),{githubStatus:response.status});
   const file = await response.json();
   const {bytes,sha} = await decodeGitHubBookingFile(file,cfg);
   return { store: decryptBookingStore(bytes.toString('utf8'), cfg.key), sha };
+}
+async function readEncryptedGitHubStore(): Promise<{ store: BookingEngineStore; sha?: string }> {
+  // Only retry safe reads on transient transport/upstream failures; never repeat an uncertain write.
+  try { return await readEncryptedGitHubStoreOnce(); } catch (err: any) {
+    const transient = ['TimeoutError','AbortError','TypeError'].includes(err?.name) || [502,503,504].includes(err?.githubStatus);
+    if (!transient) throw err;
+    console.warn('[BookingEngine] Transient store read failed; retrying once');
+    await new Promise(resolve=>setTimeout(resolve,350));
+    return await readEncryptedGitHubStoreOnce();
+  }
 }
 async function loadEncryptedGitHubStore(): Promise<BookingEngineStore> {
   return (await readEncryptedGitHubStore()).store;
