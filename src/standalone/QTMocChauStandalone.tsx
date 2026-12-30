@@ -1429,13 +1429,74 @@ export default function QTMocChauDemo({role = 'guest', ownerLoginHint = false, o
       {activeTab==="map"&&<main className="max-w-[1600px] mx-auto px-2 sm:px-4 pt-2 space-y-2"><div className="sticky top-14 z-20 bg-[#FAFAF7] flex flex-wrap justify-between items-center gap-2 px-2 py-2 rounded-xl"><button type="button" onClick={()=>switchTab("home")} className="min-h-[44px] rounded-xl border border-emerald-200 bg-white px-3 text-sm font-black text-emerald-900">← Trang chủ</button><div className="flex-1 min-w-[125px]"><h1 className="text-sm sm:text-lg font-black text-[#064E3B]">Bản đồ du lịch Mộc Châu – Vân Hồ</h1><p className="hidden sm:block text-xs text-stone-600">Khám phá địa điểm · lập lịch trình · xem đường đi</p></div><a className="text-xs font-bold text-emerald-800 underline" href="/ban-do-du-lich/index.html" target="_blank" rel="noreferrer">Toàn màn hình</a></div><iframe title="Bản đồ du lịch Mộc Châu V19.3" src="/ban-do-du-lich/index.html?v=193" allow="geolocation; clipboard-read; clipboard-write" className="w-full rounded-2xl border border-emerald-200 bg-white" style={{height:"max(240px, calc(100dvh - 175px))"}}/></main>}
       {activeTab==="review"&&<CommunityReview onHome={()=>switchTab("home")} onMap={()=>switchTab("map")}/>}
       {activeTab === 'home' && (
-        <main className="max-w-5xl mx-auto px-3 sm:px-5 pt-3 space-y-5">
-          <HomeBanner onTarget={openBannerTarget}/>
-          <section aria-label="Lối vào nhanh" className="grid grid-cols-3 sm:grid-cols-6 gap-2 rounded-2xl bg-white p-2.5 sm:p-4 border border-stone-200">
-            {[{label:"Đặt vé xe",icon:Bus,color:"bg-[#064E3B] text-white",go:()=>{handleSelectService('limousine');switchTab('booking')}},{label:"Bản đồ",icon:MapPin,color:"bg-emerald-50 text-emerald-900",go:()=>switchTab('map')},{label:"Cẩm nang",icon:Compass,color:"bg-amber-50 text-amber-800",go:()=>switchTab('guide')},{label:"Review",icon:MessageCircle,color:"bg-sky-50 text-sky-800",go:()=>switchTab('review')},{label:"Travel Plan",icon:Calendar,color:"bg-violet-50 text-violet-800",go:()=>switchTab("travel_plan")},{label:"Check uy tín",icon:ShieldCheck,color:"bg-emerald-50 text-emerald-900",go:()=>switchTab("trust_check")}].map(item=><button key={item.label} type="button" onClick={item.go} className="flex min-w-0 flex-col items-center justify-center gap-1.5 min-h-[76px] text-center rounded-xl hover:bg-stone-50"><span className={"w-11 h-11 sm:w-13 sm:h-13 rounded-xl flex items-center justify-center "+item.color}><item.icon size={22}/></span><span className="text-[11px] sm:text-sm font-bold text-stone-800 leading-tight">{item.label}</span></button>)}
+        <main className="mx-auto max-w-[1320px] px-4 pt-5 sm:px-7 sm:pt-8 lg:px-10" id="mocchau-editorial-home">
+          <style>{`
+            #mocchau-editorial-home { --mc-ink:#153c2d; --mc-paper:#f8f6ef; --mc-line:#dedfd3; color:var(--mc-ink); }
+            #mocchau-editorial-home .mc-editorial-title { font-family:Georgia,"Times New Roman",serif; font-weight:400; letter-spacing:-.045em; text-wrap:balance; }
+            #mocchau-editorial-home .mc-editorial-hero { display:grid; grid-template-columns:minmax(0,1fr); background:#e9eee1; border:1px solid var(--mc-line); overflow:hidden; border-radius:8px 8px 36px 8px; }
+            #mocchau-editorial-home .mc-editorial-image { min-height:220px; position:relative; overflow:hidden; background:#315743; isolation:isolate; }
+            #mocchau-editorial-home .mc-editorial-image img { display:block; width:100%; height:100%; position:absolute; inset:0; object-fit:cover; }
+            #mocchau-editorial-home .mc-editorial-image::after { content:""; position:absolute; inset:0; background:linear-gradient(0deg,rgba(12,36,25,.68),transparent 45%); pointer-events:none; }
+            #mocchau-editorial-home .mc-editorial-image-caption { position:absolute; z-index:1; bottom:1.25rem; left:1.25rem; right:1.25rem; color:white; }
+            #mocchau-editorial-home .mc-editorial-hero-copy { padding:clamp(24px,4vw,64px); min-width:0; }
+            #mocchau-editorial-home .mc-editorial-cta { display:inline-flex; align-items:center; justify-content:center; gap:.6rem; min-height:48px; padding:.8rem 1.15rem; border-radius:6px; font-weight:700; font-size:.875rem; text-align:center; }
+            #mocchau-editorial-home .mc-editorial-primary { background:#153c2d; color:white; border:1px solid #153c2d; }
+            #mocchau-editorial-home .mc-editorial-secondary { border:1px solid #75907b; color:#153c2d; background:transparent; }
+            #mocchau-editorial-home .mc-editorial-tile { display:flex; gap:.8rem; align-items:center; min-height:80px; min-width:0; padding:1rem .8rem; background:#fffdf8; border:1px solid var(--mc-line); border-radius:6px; text-align:left; color:var(--mc-ink); }
+            #mocchau-editorial-home .mc-editorial-tile svg { flex:none; }
+            #mocchau-editorial-home .mc-editorial-photo { position:relative; display:block; overflow:hidden; border-radius:6px 6px 20px 6px; background:#234b38; min-height:176px; aspect-ratio:4/3; color:white; isolation:isolate; }
+            #mocchau-editorial-home .mc-editorial-photo img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+            #mocchau-editorial-home .mc-editorial-photo::after { content:""; position:absolute; inset:0; background:linear-gradient(0deg,rgba(7,29,19,.91),transparent 75%); pointer-events:none; }
+            #mocchau-editorial-home .mc-editorial-photo span { position:absolute; z-index:1; left:1rem; right:1rem; bottom:1rem; font-weight:700; }
+            #mocchau-editorial-home :is(button,a):focus-visible { outline:3px solid #a25c20; outline-offset:3px; }
+            @media(min-width:768px) { #mocchau-editorial-home .mc-editorial-hero { grid-template-columns: minmax(0,1fr) minmax(0,1.12fr); } #mocchau-editorial-home .mc-editorial-image { min-height:400px; } }
+            @media(max-width:390px) { #mocchau-editorial-home .mc-editorial-tile { padding:.7rem .5rem; gap:.45rem; } #mocchau-editorial-home .mc-editorial-cta { width:100%; } }
+            @media(prefers-reduced-motion:no-preference) { #mocchau-editorial-home .mc-editorial-cta,#mocchau-editorial-home .mc-editorial-tile { transition:background-color 180ms ease, border-color 180ms ease, transform 180ms ease; } #mocchau-editorial-home .mc-editorial-photo img { transition:transform 400ms ease; } @media(hover:hover) { #mocchau-editorial-home .mc-editorial-cta:hover,#mocchau-editorial-home .mc-editorial-tile:hover { transform:translateY(-2px); } #mocchau-editorial-home .mc-editorial-photo:hover img { transform:scale(1.04); } } }
+            #mocchau-editorial-home .mc-editorial-primary:hover { background:#24533e; }
+            #mocchau-editorial-home .mc-editorial-secondary:hover,#mocchau-editorial-home .mc-editorial-tile:hover { background:#e5eddf; }
+          `}</style>
+          <section className="mc-editorial-hero" aria-labelledby="mc-editorial-title">
+            <div className="mc-editorial-hero-copy flex flex-col justify-center">
+              <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.2em]"><span className="h-px w-8 bg-[#56745b]" aria-hidden="true"/> Nhật ký cao nguyên · 01</p>
+              <h1 id="mc-editorial-title" className="mc-editorial-title mt-5 text-[clamp(2.5rem,5.1vw,4.6rem)] leading-[1.05]">Mộc Châu,<br/><em>mình đi thôi.</em></h1>
+              <p className="mt-5 max-w-[38ch] text-[15px] leading-relaxed text-[#365345] sm:text-base">Từ Hà Nội đến những đồi chè, bản làng và mùa hoa Tây Bắc. Chọn chuyến xe, tìm nơi ở và tự viết hành trình của riêng bạn.</p>
+              <div className="mt-7 flex flex-wrap gap-2.5">
+                <button type="button" className="mc-editorial-cta mc-editorial-primary" onClick={()=>{handleSelectService('limousine');switchTab('booking')}}><Bus size={19} aria-hidden="true"/> Tìm chuyến xe <span aria-hidden="true">↗</span></button>
+                <button type="button" className="mc-editorial-cta mc-editorial-secondary" onClick={()=>switchTab('travel_plan')}><Calendar size={18} aria-hidden="true"/> Lập lịch trình</button>
+              </div>
+              <p className="mt-6 text-xs font-medium text-[#365345]">QT Limousine · Hà Nội ⇄ Mộc Châu</p>
+            </div>
+            <div className="mc-editorial-image">
+              <img src="/mocchau-tea-v5.jpg" alt="Đồi chè trên cao nguyên Mộc Châu" width={1280} height={720} fetchPriority="high" decoding="async"/>
+              <div className="mc-editorial-image-caption"><p className="text-[10px] uppercase font-bold tracking-[.19em]">Sơn La · Tây Bắc</p><p className="mt-1 text-sm font-medium">Một chuyến đi, nhiều câu chuyện.</p></div>
+            </div>
           </section>
-          <div id="home-weather" className="scroll-mt-20"><TravelWeatherCard/></div>
-          <GuideLibrary onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>
+          <section aria-labelledby="mc-editorial-tools" className="mt-8 sm:mt-12">
+            <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+              <div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#52705b]">01 / Chuẩn bị hành trình</p><h2 id="mc-editorial-tools" className="mc-editorial-title mt-1 text-3xl sm:text-4xl">Đi theo cách của bạn.</h2></div>
+              <p className="text-sm text-[#526659]">Mọi thứ cần cho chuyến đi, ở một nơi.</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+              {[{label:"Đặt vé xe",note:"Tra cứu chuyến",icon:Bus,go:()=>{handleSelectService('limousine');switchTab('booking')}},{label:"Bản đồ",note:"Tìm điểm đến",icon:MapPin,go:()=>switchTab('map')},{label:"Cẩm nang",note:"Đọc trước khi đi",icon:Compass,go:()=>switchTab('guide')},{label:"Review",note:"Chia sẻ trải nghiệm",icon:MessageCircle,go:()=>switchTab('review')},{label:"Travel Plan",note:"Lịch trình của bạn",icon:Calendar,go:()=>switchTab("travel_plan")},{label:"Check uy tín",note:"Kiểm tra thông tin",icon:ShieldCheck,go:()=>switchTab("trust_check")}].map(item=><button key={item.label} type="button" onClick={item.go} className="mc-editorial-tile"><item.icon size={22} strokeWidth={1.7} aria-hidden="true"/><span className="min-w-0"><strong className="block text-[13px] leading-snug">{item.label}</strong><small className="mt-1 block text-[11px] leading-snug text-[#526659]">{item.note}</small></span></button>)}
+            </div>
+          </section>
+          <section aria-labelledby="mc-editorial-explore" className="mt-10 sm:mt-14">
+            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+              <div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#52705b]">02 / Khám phá cao nguyên</p><h2 id="mc-editorial-explore" className="mc-editorial-title mt-1 text-3xl sm:text-4xl">Có hẹn với Mộc Châu.</h2></div>
+              <a href="/dia-diem-du-lich" className="text-sm font-bold underline underline-offset-4">Tất cả điểm đến ↗</a>
+            </div>
+            <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
+              {[{title:"Mùa hoa cao nguyên",note:"01 · Theo mùa",image:"/mocchau-flower-v5.jpg",href:"/dia-diem-du-lich"},{title:"Đồi chè xanh",note:"02 · Thiên nhiên",image:"/mocchau-tea-v5.jpg",href:"/dia-diem-du-lich"},{title:"Thác Dải Yếm",note:"03 · Trải nghiệm",image:"/mocchau-waterfall-v5.jpg",href:"/dia-diem-du-lich"},{title:"Một nơi để nghỉ",note:"04 · Lưu trú",image:"/mocchau-stay-v5.jpg",href:"/kinh-nghiem-chon-noi-luu-tru"}].map(item=><a key={item.title} href={item.href} className="mc-editorial-photo"><img src={item.image} alt="" loading="lazy" decoding="async" width={640} height={480}/><span><small className="block text-[10px] font-medium uppercase tracking-[.12em] text-white/90">{item.note}</small><strong className="mt-1 block text-lg leading-tight">{item.title} ↗</strong></span></a>)}
+            </div>
+          </section>
+          <div className="mt-10 grid gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-start sm:mt-14">
+            <section aria-label="Thông tin và ưu đãi từ QT Limousine" className="min-w-0">
+              <p className="mb-3 text-[10px] font-bold uppercase tracking-[.18em] text-[#52705b]">03 / Tin từ QT Limousine</p>
+              <HomeBanner onTarget={openBannerTarget}/>
+            </section>
+            <div id="home-weather" className="min-w-0 scroll-mt-20"><p className="mb-3 text-[10px] font-bold uppercase tracking-[.18em] text-[#52705b]">04 / Nhịp sống cao nguyên</p><TravelWeatherCard/></div>
+          </div>
+          <div className="mt-10 sm:mt-14"><p className="mb-3 text-[10px] font-bold uppercase tracking-[.18em] text-[#52705b]">05 / Sổ tay du lịch</p><GuideLibrary onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/></div>
         </main>
       )}
       {activeTab==="guide"&&<GuideLibrary all openArticleId={guideArticleId} onArticleClosed={clearGuideArticle} onAll={()=>switchTab("guide")} onHome={()=>switchTab("home")} onBooking={()=>switchTab("booking")} onMap={()=>switchTab("map")}/>}
